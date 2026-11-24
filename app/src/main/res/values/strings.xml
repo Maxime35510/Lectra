@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Lectra</string>
+    <string name="tagline">From lectures to knowledge.</string>
+
+    <!-- Common -->
+    <string name="settings">Settings</string>
+    <string name="back">Back</string>
+    <string name="coming_in_phase">Not implemented yet · Phase %1$d</string>
+
+    <!-- Lecture section -->
+    <string name="section_lecture">Lecture</string>
+    <string name="url_label">Blackboard lecture URL</string>
+    <string name="url_placeholder" translatable="false">https://psbacademyedu.blackboard.com/…</string>
+    <string name="url_helper">Paste a link, or share it to Lectra from your browser.</string>
+    <string name="url_received_from_share">Link received from the Share menu. Check it, then tap Detect lecture.</string>
+    <string name="url_share_without_link">The shared text did not contain a web link.</string>
+    <string name="detect_lecture">Detect lecture</string>
+
+    <string name="url_error_empty">Enter a Blackboard lecture URL.</string>
+    <string name="url_error_too_long">This URL is too long.</string>
+    <string name="url_error_malformed">This is not a valid web address.</string>
+    <string name="url_error_not_https">Only secure https:// links are accepted.</string>
+    <string name="url_error_wrong_host">Only links on %1$s are supported.</string>
+    <string name="url_error_credentials">Links containing a user name or password are not accepted.</string>
+    <string name="url_error_port">Links with a custom port are not accepted.</string>
+
+    <!-- Mode section -->
+    <string name="section_mode">Processing mode</string>
+    <string name="mode_quick_study">Quick Study</string>
+    <string name="mode_quick_study_desc">Transcript only. Uses existing captions when available.</string>
+    <string name="mode_full_archive">Full Archive</string>
+    <string name="mode_full_archive_desc">Video, audio and transcript.</string>
+    <string name="mode_custom">Custom</string>
+    <string name="mode_custom_desc">Choose any combination below.</string>
+
+    <!-- Outputs section -->
+    <string name="section_outputs">Outputs</string>
+    <string name="output_video">Video (MP4)</string>
+    <string name="output_audio">Audio (M4A)</string>
+    <string name="output_transcript">Transcript (TXT)</string>
+    <string name="outputs_locked_hint">Outputs are set by the selected mode. Choose Custom to change them.</string>
+    <string name="outputs_empty_error">Select at least one output.</string>
+
+    <!-- Destination section -->
+    <string name="section_destination">Save to</string>
+    <string name="destination_phone">Phone</string>
+    <string name="destination_drive">Drive</string>
+    <string name="destination_both">Both</string>
+    <string name="destination_phone_desc">Phone: Downloads/Lectra/</string>
+    <string name="destination_drive_desc">Google Drive: Lectra/</string>
+    <string name="destination_both_desc">Phone: Downloads/Lectra/ and Google Drive: Lectra/</string>
+
+    <!-- Google account section -->
+    <string name="section_google_account">Google account</string>
+    <string name="google_account_none">No Google account connected.</string>
+    <string name="google_account_connect">Connect Google account</string>
+    <string name="google_account_required_hint">Google Drive is selected, but Drive upload is not available yet.</string>
+
+    <!-- Status section -->
+    <string name="section_status">Status</string>
+    <string name="status_idle">Idle. Nothing is running.</string>
+    <string name="status_url_valid_detection_unavailable">The link is a valid Blackboard URL. Automatic lecture detection is not implemented yet, so no lecture was detected and no network request was made.</string>
+    <string name="start_processing">Start processing</string>
+    <string name="start_processing_unavailable">Processing is not implemented yet. Nothing will be downloaded, transcribed or uploaded.</string>
+
+    <!-- Settings screen -->
+    <string name="settings_about">About</string>
+    <string name="settings_version">Version %1$s</string>
+    <string name="settings_storage">Storage</string>
+    <string name="settings_phone_folder">Phone folder</string>
+    <string name="settings_phone_folder_value" translatable="false">Downloads/Lectra/</string>
+    <string name="settings_drive_folder">Google Drive folder</string>
+    <string name="settings_drive_folder_value" translatable="false">Lectra/</string>
+    <string name="settings_features">Features</string>
+    <string name="settings_blackboard_session">Blackboard sign-in and sign-out</string>
+    <string name="settings_transcription_model">Transcription model</string>
+    <string name="settings_google_account">Google account</string>
+    <string name="settings_saved_preferences">Remembered preferences</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_value">Follows the system light or dark setting.</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_privacy_value">This version has no internet permission. Nothing you enter leaves your phone.</string>
+</resources>

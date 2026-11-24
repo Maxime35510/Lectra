@@ -1,0 +1,57 @@
+# Dependencies
+
+All versions are pinned in `gradle/libs.versions.toml` (libraries and
+plugins), `gradle/wrapper/gradle-wrapper.properties` (Gradle) and
+`.github/workflows/android.yml` (actions pinned by commit SHA).
+Versions were checked against Google Maven, Maven Central, the Gradle
+Plugin Portal and services.gradle.org on 2026-11-24.
+
+## Build toolchain
+
+| Component | Version | Licence | Notes |
+|---|---|---|---|
+| Gradle (wrapper) | 9.9.2 | Apache 2.0 | Distribution SHA-256 pinned; wrapper JAR checksum matches the official one |
+| Android Gradle Plugin | 9.5.2 | Apache 2.0 | Supports API levels up to 37; requires Gradle 9.6.0+ and JDK 17+; built-in Kotlin support |
+| Kotlin (Compose compiler plugin) | 2.4.21 | Apache 2.0 | Overrides AGP's bundled Kotlin Gradle Plugin (2.2.10) |
+| JDK (CI) | Temurin 21 | GPLv2 + CE | Build-time only |
+| Android SDK | platform 37.2, build-tools 36.0.0 | Android SDK licence | compileSdk 37.2 is required by Compose 1.13 |
+
+## Runtime libraries (in the APK)
+
+| Library | Version | Licence | Why |
+|---|---|---|---|
+| Compose BOM | 2026.11.01 | Apache 2.0 | Aligns Compose library versions |
+| `androidx.compose.ui:ui` | from BOM | Apache 2.0 | Compose UI |
+| `androidx.compose.foundation:foundation` | from BOM | Apache 2.0 | Layout, scrolling, selection |
+| `androidx.compose.material3:material3` | from BOM | Apache 2.0 | Material 3 components |
+| `androidx.activity:activity-compose` | 1.13.0 | Apache 2.0 | `setContent`, edge-to-edge, back handling |
+| `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.1 | Apache 2.0 | `collectAsStateWithLifecycle` |
+| `androidx.lifecycle:lifecycle-viewmodel` | 2.11.1 | Apache 2.0 | `ViewModel` |
+
+Icons are two hand-copied Material Icons vectors (Apache 2.0), so the large
+icon libraries are not needed.
+
+## Test libraries
+
+| Library | Version | Licence |
+|---|---|---|
+| JUnit | 4.13.2 | EPL 1.0 |
+
+## GitHub Actions
+
+| Action | Version | Commit |
+|---|---|---|
+| actions/checkout | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| actions/setup-java | v6.3.0 | `d1374f8ac74474200d16ef8ecee22c7ae7a51880` |
+| gradle/actions/setup-gradle | v6.4.1 | `8da46b539cd8fe6ab27ca75128919a18d757604c` |
+| actions/upload-artifact | v7.0.2 | `cf430e030ddbb5b0abf93d22962f4752f3646cd9` |
+| actions/download-artifact | v8.0.2 | `9000827ccba6bdab643e8b6fd33ac0654aef8333` |
+
+## Explicitly excluded
+
+| Component | Reason |
+|---|---|
+| FFmpeg / FFmpegKit forks | Upstream retired; large native code; LGPL/GPL. Only with a verified need. |
+| yt-dlp / youtubedl-android | Embeds Python; would need session cookies. Only with a verified need. |
+| Hilt, Navigation, Room | Not justified at the current size. |
+| Analytics / crash reporting SDKs | Privacy. |

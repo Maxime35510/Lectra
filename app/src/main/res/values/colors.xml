@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="lectra_brand">#4338CA</color>
+    <color name="lectra_window_light">#FBF8FF</color>
+    <color name="lectra_window_dark">#12131A</color>
+</resources>

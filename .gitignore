@@ -1,0 +1,80 @@
+# ---- Gradle / build output ----
+.gradle/
+.kotlin/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# ---- IDE / OS ----
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ---- Machine-specific configuration ----
+local.properties
+
+# ---- Signing material and secrets: NEVER commit ----
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+*.der
+*.b64
+keystore.properties
+signing.properties
+secrets.properties
+google-services.json
+client_secret*.json
+credentials*.json
+service-account*.json
+.env
+.env.*
+
+# ---- Build outputs that must be published by CI, not committed ----
+*.apk
+*.aab
+*.apks
+output-metadata.json
+
+# ---- Course content: lectures, media and transcripts stay on the phone ----
+*.mp4
+*.m4a
+*.mp3
+*.aac
+*.wav
+*.ogg
+*.opus
+*.webm
+*.mkv
+*.mov
+*.m3u8
+*.ts
+*.mpd
+*.vtt
+*.srt
+transcripts/
+lectures/
+recordings/
+# Small synthetic fixtures for parser tests are allowed:
+!app/src/test/resources/**/*.vtt
+!app/src/test/resources/**/*.srt
+
+# ---- AI model binaries ----
+*.bin
+*.gguf
+*.ggml
+*.onnx
+*.tflite
+models/
+
+# ---- Logs, dumps, traces ----
+*.log
+*.hprof
+*.trace
+logs/

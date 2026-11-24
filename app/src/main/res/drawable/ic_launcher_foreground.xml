@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lectra mark: a bold "L" whose corner holds transcript lines.
+     Drawn inside the 66dp adaptive-icon safe zone of the 108dp canvas. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M38,32h9v35h27v9h-36z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M52,34h22v5h-22z M52,45h18v5h-18z M52,56h22v5h-22z" />
+</vector>

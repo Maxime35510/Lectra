@@ -1,0 +1,80 @@
+# Lectra
+
+*From lectures to knowledge.*
+
+Lectra is a personal Android app for turning university Blackboard lecture
+recordings into study material: timestamped transcripts first, and optionally
+audio and video, saved on the phone and/or in Google Drive. It is built for
+personal, authorized study only and respects institutional access controls.
+
+## Status
+
+**Version 0.1.0, Phase 1: user interface skeleton only.**
+
+| Feature | Status |
+|---|---|
+| Blackboard URL input and validation, Share-menu link reception | Implemented |
+| Mode, output and destination selection (not remembered yet) | Implemented |
+| Light and dark themes | Implemented |
+| Blackboard sign-in and session | Not implemented (Phase 2) |
+| Lecture detection | Not implemented (Phase 3) |
+| Media and transcript acquisition | Not implemented (Phase 4) |
+| Local Whisper transcription | Not implemented (Phase 5) |
+| Google Drive | Not implemented (Phase 6) |
+| Processing workflow, notifications, history | Not implemented (Phases 7 to 9) |
+
+This version requests no Android permissions, not even internet access.
+
+## Install the APK from an Android phone
+
+Every push builds the app on GitHub Actions. Two ways to get the APK:
+
+**A. From a prerelease (recommended: direct APK download)**
+
+1. In the GitHub app or in your phone's browser (signed in to GitHub), open
+   the repository, then **Actions › Android build › Run workflow**.
+2. Choose the branch, tick **Publish the APK as a GitHub prerelease**, then
+   run it. Wait for the green check (about 5 to 10 minutes).
+3. Open the repository's **Releases** page, open the newest
+   `Lectra v0.1.0-build.N` prerelease and tap the `lectra-…-debug.apk` file.
+
+**B. From a workflow artifact (ZIP)**
+
+1. Open **Actions**, then the latest successful **Android build** run.
+2. Under **Artifacts**, download **lectra-apk** (a ZIP file).
+3. Open the ZIP in the **Files** app, extract it, then tap the `.apk`.
+
+**Installing**
+
+1. When Android asks, allow your browser or Files app to install unknown apps
+   (Settings › Apps › Special app access › Install unknown apps).
+2. Tap **Install**. Google Play Protect may warn about an unknown developer.
+   This is expected for a personal build; check that the file came from this
+   repository before continuing.
+3. **Debug builds are signed with a temporary key that changes on every
+   build.** Uninstall the previous Lectra before installing a new debug build,
+   otherwise Android reports "App not installed". Stable signing is described
+   in [docs/SIGNING.md](docs/SIGNING.md).
+
+## Build (CI)
+
+`.github/workflows/android.yml` runs `lint` (warnings are errors),
+`testDebugUnitTest` and `assembleDebug` on Ubuntu with JDK 21, and uploads the
+APK, its SHA-256 checksums, and the lint and test reports.
+
+Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
+9.5.2, Kotlin 2.4.21, compileSdk 37.2, targetSdk 37, minSdk 29
+(Android 10). Dependency versions live in `gradle/libs.versions.toml`.
+
+## Project documents
+
+- [CLAUDE.md](CLAUDE.md): engineering, security and process rules.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture and open technical decisions.
+- [docs/SIGNING.md](docs/SIGNING.md): how stable release signing will be set up.
+- [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
+
+## Privacy
+
+Lectra never sends lectures to external transcription services, never stores
+Blackboard passwords, and never exports cookies or tokens. Course content
+stays on the phone and in the user's own Google Drive.

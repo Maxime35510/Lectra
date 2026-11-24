@@ -1,0 +1,102 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+// Release signing is optional and comes exclusively from environment variables
+// injected by CI from GitHub Secrets. No key material or password ever lives in
+// the repository. When the variables are absent, release builds stay unsigned
+// and only the debug APK (signed with a throwaway debug key) is distributed.
+// See docs/SIGNING.md.
+val releaseKeystorePath = providers.environmentVariable("LECTRA_KEYSTORE_PATH").orNull
+val releaseKeystorePassword = providers.environmentVariable("LECTRA_KEYSTORE_PASSWORD").orNull
+val releaseKeyAlias = providers.environmentVariable("LECTRA_KEY_ALIAS").orNull
+val releaseKeyPassword = providers.environmentVariable("LECTRA_KEY_PASSWORD").orNull
+val hasReleaseSigning = listOf(
+    releaseKeystorePath,
+    releaseKeystorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+
+// CI passes the workflow run number so that successive builds signed with the
+// same stable key can be installed as upgrades. Local builds default to 1.
+val ciVersionCode = providers.environmentVariable("LECTRA_VERSION_CODE").orNull?.toIntOrNull()
+
+android {
+    namespace = "com.lectra.app"
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 2
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.lectra.app"
+        minSdk = 29
+        targetSdk = 37
+        versionCode = ciVersionCode ?: 1
+        versionName = "0.1.0"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+
+    lint {
+        abortOnError = true
+        warningsAsErrors = true
+        checkReleaseBuilds = true
+        // Version-update notices are informational; updates are done deliberately.
+        informational += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+    }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel)
+
+    testImplementation(libs.junit)
+}

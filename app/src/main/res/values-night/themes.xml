@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Lectra" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/lectra_window_dark</item>
+    </style>
+</resources>
