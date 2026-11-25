@@ -165,6 +165,28 @@ files.
    uninstalling**: Android offers **Update**, the app opens, and Settings shows
    the higher build number.
 
+## Phase 1.5 validation result
+
+**Completed on 2026-11-25 on the owner's HONOR 600 Pro (Android 17 / API 37).**
+
+| Check | Result | Evidence |
+|---|---|---|
+| Four signing secrets configured | Pass | GitHub lists `LECTRA_KEYSTORE_BASE64`, `LECTRA_KEYSTORE_PASSWORD`, `LECTRA_KEY_ALIAS` and `LECTRA_KEY_PASSWORD`; secret values were never read. |
+| Certificate pin configured | Pass | `LECTRA_RELEASE_CERT_SHA256` matches the release certificate SHA-256 fingerprint. |
+| First signed release | Pass | GitHub Actions run `45540926274` produced version code 4 and published prerelease `v0.1.0-build.4`. |
+| APK checksum | Pass | The downloaded build 4 release APK matched the workflow's `SHA256SUMS.txt` (`2bff5ed50fba23641d9c2de14eaba9e06229cc047e902e34fff24625f7d9adb8`). |
+| APK signature | Pass | `apksigner` verified one RSA 4096-bit signer, subject `CN=Lectra`, using APK Signature Scheme v2. SHA-256: `10:51:BD:63:95:D8:57:F2:7C:4E:07:5B:52:BD:71:DF:C6:06:58:2D:ED:8D:7B:12:FC:FF:43:7A:C9:B5:86:A6`. |
+| Migration from the Phase 1 debug-signed app | Pass | The old `com.lectra.app` certificate differed, so the owner explicitly approved its one-time uninstall. Build 4 then installed successfully through ADB. |
+| First launch | Pass | `com.lectra.app/.MainActivity` became the top resumed activity, the main screen rendered correctly, and Logcat contained no fatal exception. |
+| Second signed release | Pass | GitHub Actions run `45541885201` produced version code 5 and published prerelease `v0.1.0-build.5`. |
+| Signed update without uninstall | Pass | `adb install -r` updated version code 4 to 5 successfully. The app data directory remained `/data/user/0/com.lectra.app`, and `firstInstallTime` remained `2026-11-25 11:41:44`; only `lastUpdateTime` changed. |
+| Local-data preservation | Pass, within Phase 1 scope | Android retained the same application data container. Phase 1 does not yet persist lecture selections or processing jobs, so there was no user-created persistent record to compare. |
+| Collaborate synthetic-token handling | Pass | `LectureLinkTest` and `MainViewModelTest` ran 41 tests with zero failures. They verify accepted `au.bbcollab.com` playback links, immediate removal of synthetic access tokens from parsed links and UI state, and rejection of unapproved hosts, regions, schemes and paths. |
+
+The stable signing identity is now established. Future release builds must keep
+using this keystore and certificate. Phase 2 requires explicit product-owner
+approval before implementation starts.
+
 ## Android developer verification
 
 Google enforces developer verification in Singapore for installs from

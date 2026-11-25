@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phase 1 complete; Phase 1.5 (stable signing) in progress.**
+**Version 0.1.0, Phases 1 and 1.5 complete. Phase 2 has not started.**
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
