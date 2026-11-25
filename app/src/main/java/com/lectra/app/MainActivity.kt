@@ -17,7 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.lectra.app.settings.DataStorePreferencesStore
 import com.lectra.app.ui.main.MainScreen
+import com.lectra.app.work.ProcessingJobs
+import kotlinx.coroutines.flow.MutableStateFlow
 import com.lectra.app.ui.media.MediaScreen
 import com.lectra.app.ui.media.MediaViewModel
 import com.lectra.app.ui.catalog.BlackboardCatalogScreen
@@ -35,17 +40,25 @@ import com.lectra.app.web.BlackboardWebPolicy
  */
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModels {
+        viewModelFactory { initializer { MainViewModel(DataStorePreferencesStore(applicationContext)) } }
+    }
     private val sessionViewModel: BlackboardSessionViewModel by viewModels()
     private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
     private val mediaViewModel: MediaViewModel by viewModels()
+
+    /** Incremented when a processing notification asks to show the processing screen. */
+    private val openProcessingRequests = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         // Only consume the launch intent once (not again after rotation).
-        if (savedInstanceState == null) handleShareIntent(intent)
+        if (savedInstanceState == null) {
+            handleShareIntent(intent)
+            handleOpenProcessing(intent)
+        }
 
         setContent {
             LectraTheme {
@@ -59,6 +72,11 @@ class MainActivity : ComponentActivity() {
                 // A link shared while Settings is open brings the user back to the
                 // main screen. The handled id survives rotation, so each share
                 // event acts exactly once.
+                val openProcessing by openProcessingRequests.collectAsStateWithLifecycle()
+                LaunchedEffect(openProcessing) { if (openProcessing > 0) screen = AppScreen.MEDIA }
+                val processing by ProcessingJobs.state.collectAsStateWithLifecycle()
+                val mediaState by mediaViewModel.state.collectAsStateWithLifecycle()
+
                 var handledShareEventId by rememberSaveable { mutableIntStateOf(0) }
                 LaunchedEffect(state.shareEventId) {
                     if (state.shareEventId != handledShareEventId) {
@@ -98,7 +116,6 @@ class MainActivity : ComponentActivity() {
                         onDetectLecture = {
                             viewModel.onDetectLecture()?.let(openBrowser)
                         },
-                        onModeSelected = viewModel::onModeSelected,
                         onOutputToggled = viewModel::onOutputToggled,
                         onDestinationSelected = viewModel::onDestinationSelected,
                         onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
@@ -113,6 +130,8 @@ class MainActivity : ComponentActivity() {
                         },
                         onOpenSettings = { screen = AppScreen.SETTINGS },
                         onOpenLocalMedia = { screen = AppScreen.MEDIA },
+                        processing = processing,
+                        interruptedTitle = mediaState.resumable?.title?.takeUnless { processing.running },
                     )
                 }
             }
@@ -122,6 +141,14 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShareIntent(intent)
+        handleOpenProcessing(intent)
+    }
+
+    private fun handleOpenProcessing(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PROCESSING, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_PROCESSING)
+            openProcessingRequests.value += 1
+        }
     }
 
     private fun handleShareIntent(intent: Intent?) {
@@ -133,4 +160,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG, MEDIA }
+
+    companion object {
+        const val EXTRA_OPEN_PROCESSING = "com.lectra.app.extra.OPEN_PROCESSING"
+    }
 }

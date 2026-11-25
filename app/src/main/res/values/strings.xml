@@ -50,20 +50,12 @@
     <string name="blackboard_renderer_error">The secure browser stopped unexpectedly. Close it and try again.</string>
 
     <!-- Mode section -->
-    <string name="section_mode">Processing mode</string>
-    <string name="mode_quick_study">Quick Study</string>
-    <string name="mode_quick_study_desc">Transcript only. Uses existing captions when available.</string>
-    <string name="mode_full_archive">Full Archive</string>
-    <string name="mode_full_archive_desc">Video, audio and transcript.</string>
-    <string name="mode_custom">Custom</string>
-    <string name="mode_custom_desc">Choose any combination below.</string>
 
     <!-- Outputs section -->
     <string name="section_outputs">Outputs</string>
     <string name="output_video">Video (MP4)</string>
     <string name="output_audio">Audio (M4A)</string>
     <string name="output_transcript">Transcript (TXT)</string>
-    <string name="outputs_locked_hint">Outputs are set by the selected mode. Choose Custom to change them.</string>
     <string name="outputs_empty_error">Select at least one output.</string>
 
     <!-- Destination section -->

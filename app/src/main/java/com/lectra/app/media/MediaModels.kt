@@ -5,6 +5,7 @@ enum class MediaOutput(val fileSuffix: String, val label: String, val mimeType: 
     VIDEO_MP4(".mp4", "Video (MP4)", "video/mp4"),
     AUDIO_M4A(".m4a", "Audio (M4A)", "audio/mp4"),
     WHISPER_WAV("_16k_mono.wav", "Transcription audio (WAV 16 kHz mono)", "audio/x-wav"),
+    TRANSCRIPT_TXT("_transcript.txt", "Transcript (TXT)", "text/plain"),
 }
 
 data class TrackInfo(
@@ -64,7 +65,7 @@ object MediaCapabilities {
                     OutputAvailability.Unavailable("Audio codec ${codecLabel(audio.mime)} cannot be stored in M4A without re-encoding.")
                 else -> OutputAvailability.Available
             }
-            MediaOutput.WHISPER_WAV ->
+            MediaOutput.WHISPER_WAV, MediaOutput.TRANSCRIPT_TXT ->
                 if (audio == null) OutputAvailability.Unavailable("The file has no audio track.")
                 else OutputAvailability.Available
         }
@@ -93,6 +94,8 @@ data class MediaJobSpec(
     val sourceUri: String,
     val displayName: String,
     val outputs: Set<MediaOutput>,
+    /** Required when [outputs] contains [MediaOutput.TRANSCRIPT_TXT]. */
+    val transcription: com.lectra.app.transcription.TranscriptionSpec? = null,
 )
 
 data class MediaProgress(
@@ -122,6 +125,9 @@ data class MediaOutputFile(
     val wavReport: WavReport? = null,
     /** Wall-clock processing time of this output, for performance reporting. */
     val elapsedMs: Long = 0,
+    val transcript: com.lectra.app.transcription.TranscriptReport? = null,
+    /** True for a transcript saved after a cancellation or an error. */
+    val partial: Boolean = false,
     /** MediaStore entry in Downloads/Lectra/, set once the file is published. */
     val contentUri: String? = null,
 )

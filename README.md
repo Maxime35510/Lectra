@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1 to 4 complete. Phase 5 (Whisper) awaits approval.**
+**Version 0.1.0, Phases 1 to 5 complete. Phase 6 (Google Drive) awaits approval.**
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
@@ -18,19 +18,23 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 |---|---|
 | Blackboard and Collaborate link input and validation, Share-menu reception | Implemented |
 | Removal of Collaborate access tokens from pasted links | Implemented |
-| Mode, output and destination selection (not remembered yet) | Implemented |
+| Output checkboxes (Video MP4, Audio M4A, Transcript TXT) and destination, remembered | Implemented (Phase 5) |
 | Light and dark themes | Implemented |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Shown as observed; download not detected yet (`unknown`) |
 | Local media processing: import, lossless MP4/M4A, 16 kHz WAV for Whisper, saved to Downloads/Lectra | Implemented (Phase 4) |
 | Collaborate media download | Blocked: the instructor has not enabled recording downloads (see docs/PHASE_4.md) |
-| Local Whisper transcription | Not implemented (Phase 5) |
+| Local Whisper transcription (`base.en`, English, automatic settings), timestamped UTF-8 TXT, preview and sharing | Implemented (Phase 5) |
+| Background processing: foreground service, silent progress notifications, cancel, checkpoint and resume | Implemented (Phase 5) |
 | Google Drive | Not implemented (Phase 6) |
-| Processing workflow, notifications, history | Not implemented (Phases 7 to 9) |
+| Queue, history, Drive upload workflow | Not implemented (Phases 7 to 9) |
 
-This version requests only Android's Internet permission. Authentication is
-performed inside the institution's real Blackboard and Microsoft pages.
+Permissions: Internet (Blackboard pages and the one-time speech model
+download), foreground service, notifications (optional) and wake lock, the last
+three only for running a transcription in the background
+([docs/PHASE_5.md](docs/PHASE_5.md)). Authentication is performed inside the
+institution's real Blackboard and Microsoft pages.
 
 ## Install the APK from an Android phone
 
@@ -84,6 +88,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_2.md](docs/PHASE_2.md): authenticated Blackboard WebView design and validation.
 - [docs/PHASE_3.md](docs/PHASE_3.md): course and recording catalog, Collaborate player access, observations.
 - [docs/PHASE_4.md](docs/PHASE_4.md): Collaborate media investigation, media pipeline, silent validation.
+- [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 
 ## Privacy

@@ -1,9 +1,13 @@
 package com.lectra.app.ui.main
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.lectra.app.settings.PreferencesStore
+import com.lectra.app.settings.UserPreferences
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.lectra.app.model.OutputType
 import com.lectra.app.model.BlackboardRecording
-import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.model.toggle
 import com.lectra.app.web.LectureLink
@@ -18,7 +22,7 @@ import kotlinx.coroutines.flow.update
  * State holder for the main screen. It only validates input and keeps UI
  * selections; it performs no I/O and never reports a result it did not obtain.
  */
-class MainViewModel : ViewModel() {
+class MainViewModel(private val preferencesStore: PreferencesStore? = null) : ViewModel() {
 
     private val _state = MutableStateFlow(MainUiState())
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -102,18 +106,29 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun onModeSelected(mode: ProcessingMode) {
-        _state.update { it.copy(mode = mode) }
+    init {
+        preferencesStore?.let { store ->
+            viewModelScope.launch {
+                val saved = store.preferences.first()
+                _state.update { it.copy(outputs = saved.outputs, destination = saved.destination) }
+            }
+        }
     }
 
     fun onOutputToggled(type: OutputType) {
-        _state.update {
-            if (!it.outputsEditable) it else it.copy(customOutputs = it.customOutputs.toggle(type))
-        }
+        _state.update { it.copy(outputs = it.outputs.toggle(type)) }
+        persist()
     }
 
     fun onDestinationSelected(destination: StorageDestination) {
         _state.update { it.copy(destination = destination) }
+        persist()
+    }
+
+    private fun persist() {
+        val store = preferencesStore ?: return
+        val s = _state.value
+        viewModelScope.launch { store.save(UserPreferences(s.outputs, s.destination)) }
     }
 
     fun onRecordingSelected(recording: BlackboardRecording) {

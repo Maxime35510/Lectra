@@ -2,7 +2,6 @@ package com.lectra.app.ui.main
 
 import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.BlackboardRecording
-import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.web.LectureLinks
 
@@ -33,22 +32,12 @@ data class MainUiState(
     val linkNotice: LinkNotice? = null,
     /** Incremented on every Share-menu event so the UI can react exactly once. */
     val shareEventId: Int = 0,
-    val mode: ProcessingMode = ProcessingMode.QUICK_STUDY,
-    /** Remembered so that switching away from Custom and back keeps the user's choice. */
-    val customOutputs: OutputSelection = OutputSelection.QUICK_STUDY,
+    /** Independent outputs; remembered between launches. */
+    val outputs: OutputSelection = OutputSelection.DEFAULT,
     val destination: StorageDestination = StorageDestination.PHONE,
     val status: StatusMessage = StatusMessage.IDLE,
     val selectedRecording: BlackboardRecording? = null,
 ) {
-    val outputs: OutputSelection
-        get() = when (mode) {
-            ProcessingMode.QUICK_STUDY -> OutputSelection.QUICK_STUDY
-            ProcessingMode.FULL_ARCHIVE -> OutputSelection.FULL_ARCHIVE
-            ProcessingMode.CUSTOM -> customOutputs
-        }
-
-    val outputsEditable: Boolean get() = mode == ProcessingMode.CUSTOM
-
     val canDetect: Boolean get() = urlInput.isNotBlank()
 
     /** Always false until processing is implemented. */

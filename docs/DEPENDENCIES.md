@@ -15,6 +15,8 @@ Plugin Portal and services.gradle.org on 2026-11-24.
 | Kotlin (Compose compiler plugin) | 2.4.21 | Apache 2.0 | Overrides AGP's bundled Kotlin Gradle Plugin (2.2.10) |
 | JDK (CI) | Temurin 21 | GPLv2 + CE | Build-time only |
 | Android SDK | platform 37.2, build-tools 36.0.0 | Android SDK licence | compileSdk 37.2 is required by Compose 1.13 |
+| Android NDK | 28.2.13676358 | Android SDK licence | Builds whisper.cpp and the JNI bridge (Phase 5), `arm64-v8a` only |
+| CMake | 3.31.6 | BSD 3-Clause | Native build; installed by the SDK manager in CI |
 
 ## Runtime libraries (in the APK)
 
@@ -27,6 +29,22 @@ Plugin Portal and services.gradle.org on 2026-11-24.
 | `androidx.activity:activity-compose` | 1.13.0 | Apache 2.0 | `setContent`, edge-to-edge, back handling |
 | `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.1 | Apache 2.0 | `collectAsStateWithLifecycle` |
 | `androidx.lifecycle:lifecycle-viewmodel` | 2.11.1 | Apache 2.0 | `ViewModel` |
+| `androidx.core:core-ktx` | 1.19.0 | Apache 2.0 | `NotificationCompat` for the processing notifications, `toUri()` (Phase 5) |
+| `androidx.datastore:datastore-preferences` | 1.3.0 | Apache 2.0 | Remembers the chosen outputs and destination (Phase 5) |
+| whisper.cpp (native, static) | v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037` | MIT | On-device speech recognition (Phase 5). Fetched by CMake `FetchContent`, archive checked by SHA-256 `ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720`. Adds 1.8 MB (`liblectra_whisper.so`, uncompressed) to the APK |
+
+### Speech models (downloaded after install, never in the APK or the repository)
+
+| Model | File | Size | Licence | Use |
+|---|---|---|---|---|
+| Whisper `base.en` q5_1 | `ggml-base.en-q5_1.bin` | 57 MB | MIT (OpenAI weights, ggml conversion by ggerganov) | Default for every user |
+
+Source: `huggingface.co/ggerganov/whisper.cpp` at pinned revision
+`5359861c739e955e79d9a303bcbc70fb988958b1`. The download is confirmed by the
+user, resumable, and verified by size and SHA-256 before installation and
+before each use. Other catalogued models (`tiny.en`, `small.en`, multilingual
+`base`, `small`) were used for the benchmark only and are not offered in the
+interface.
 
 Phase 4 media processing adds **no dependency**. It uses Android's
 `MediaExtractor`, `MediaMuxer`, `MediaCodec` and `MediaStore`, plus pure
