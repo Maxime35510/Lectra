@@ -28,6 +28,13 @@ Plugin Portal and services.gradle.org on 2026-11-24.
 | `androidx.lifecycle:lifecycle-runtime-compose` | 2.11.1 | Apache 2.0 | `collectAsStateWithLifecycle` |
 | `androidx.lifecycle:lifecycle-viewmodel` | 2.11.1 | Apache 2.0 | `ViewModel` |
 
+Phase 4 media processing adds **no dependency**. It uses Android's
+`MediaExtractor`, `MediaMuxer`, `MediaCodec` and `MediaStore`, plus pure
+Kotlin DSP. Coroutines (`kotlinx-coroutines-android` 1.9.0) come transitively
+from Lifecycle 2.11.1. Media3 and FFmpeg were evaluated and rejected (see
+docs/PHASE_4.md). ffmpeg on the developer PC was used only to generate and
+analyse synthetic test files, never in the app.
+
 Icons are two hand-copied Material Icons vectors (Apache 2.0), so the large
 icon libraries are not needed.
 

@@ -201,3 +201,13 @@ https://au.bbcollab.com/collab/ui/session/playback/load/<recording ID>?authToken
    still checked against the host allowlist. First observation: the
    recording menu offers Watch now and Get link, no download, and the
    recording has no captions. See [PHASE_3.md](PHASE_3.md).
+9. **Media (Phase 4).** The Collaborate player streams an unencrypted
+   progressive MP4 (H.264 Baseline + AAC 48 kHz stereo) from its CDN using
+   time-limited CloudFront cookies. Recording download is an instructor setting
+   ("Allow recording downloads"), and it is off for the owner's recordings, so
+   Lectra does not acquire Collaborate media. The `media` package processes
+   authorized local files with platform APIs only: `MediaExtractor` and
+   `MediaMuxer` for lossless MP4/M4A, `MediaCodec` plus a Kotlin polyphase
+   resampler for the 16 kHz mono WAV that Whisper needs. Results are written
+   privately, then published to Downloads/Lectra/ through MediaStore. See
+   [PHASE_4.md](PHASE_4.md).
