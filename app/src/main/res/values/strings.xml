@@ -32,6 +32,7 @@
     <string name="connect_blackboard">Connect Blackboard</string>
     <string name="browse_courses">Browse my courses</string>
     <string name="my_courses">My Courses / My Recordings</string>
+    <string name="process_local_media">Process a local media file</string>
     <string name="disconnect_blackboard">Disconnect Blackboard</string>
     <string name="blackboard_status_not_checked">Session not checked. Open Blackboard to verify it.</string>
     <string name="blackboard_status_checking">Checking the Blackboard session…</string>

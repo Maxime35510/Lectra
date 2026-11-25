@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1, 1.5, 2 and 3 complete. Phase 4 awaits approval.**
+**Version 0.1.0, Phases 1 to 4 complete. Phase 5 (Whisper) awaits approval.**
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
@@ -23,7 +23,8 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Shown as observed; download not detected yet (`unknown`) |
-| Media and transcript acquisition | Not implemented (Phase 4) |
+| Local media processing: import, lossless MP4/M4A, 16 kHz WAV for Whisper, saved to Downloads/Lectra | Implemented (Phase 4) |
+| Collaborate media download | Blocked: the instructor has not enabled recording downloads (see docs/PHASE_4.md) |
 | Local Whisper transcription | Not implemented (Phase 5) |
 | Google Drive | Not implemented (Phase 6) |
 | Processing workflow, notifications, history | Not implemented (Phases 7 to 9) |
@@ -82,6 +83,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/SIGNING.md](docs/SIGNING.md): how stable release signing will be set up.
 - [docs/PHASE_2.md](docs/PHASE_2.md): authenticated Blackboard WebView design and validation.
 - [docs/PHASE_3.md](docs/PHASE_3.md): course and recording catalog, Collaborate player access, observations.
+- [docs/PHASE_4.md](docs/PHASE_4.md): Collaborate media investigation, media pipeline, silent validation.
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 
 ## Privacy

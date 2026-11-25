@@ -67,6 +67,7 @@ fun MainScreen(
     onOpenMyCourses: () -> Unit,
     onDisconnectBlackboard: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenLocalMedia: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -112,7 +113,7 @@ fun MainScreen(
                 onOpenMyCourses = onOpenMyCourses,
                 onDisconnect = onDisconnectBlackboard,
             )
-            LectureSection(state, onUrlChange, onDetectLecture)
+            LectureSection(state, onUrlChange, onDetectLecture, onOpenLocalMedia)
             ModeSection(state.mode, onModeSelected)
             OutputsSection(state, onOutputToggled)
             DestinationSection(state.destination, onDestinationSelected)
@@ -169,6 +170,7 @@ private fun LectureSection(
     state: MainUiState,
     onUrlChange: (String) -> Unit,
     onDetectLecture: () -> Unit,
+    onOpenLocalMedia: () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
     val detect = {
@@ -219,6 +221,9 @@ private fun LectureSection(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.detect_lecture))
+        }
+        OutlinedButton(onClick = onOpenLocalMedia, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.process_local_media))
         }
     }
 }

@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.ui.main.MainScreen
+import com.lectra.app.ui.media.MediaScreen
+import com.lectra.app.ui.media.MediaViewModel
 import com.lectra.app.ui.catalog.BlackboardCatalogScreen
 import com.lectra.app.ui.catalog.BlackboardCatalogViewModel
 import com.lectra.app.ui.main.MainViewModel
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val sessionViewModel: BlackboardSessionViewModel by viewModels()
     private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
+    private val mediaViewModel: MediaViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -70,6 +73,7 @@ class MainActivity : ComponentActivity() {
                 }
                 when (screen) {
                     AppScreen.SETTINGS -> SettingsScreen(onBack = { screen = AppScreen.MAIN })
+                    AppScreen.MEDIA -> MediaScreen(viewModel = mediaViewModel, onBack = { screen = AppScreen.MAIN })
                     AppScreen.BROWSER -> BlackboardBrowserScreen(
                         initialUrl = browserInitialUrl ?: BlackboardWebPolicy.BLACKBOARD_HOME,
                         sessionViewModel = sessionViewModel,
@@ -108,6 +112,7 @@ class MainActivity : ComponentActivity() {
                             }
                         },
                         onOpenSettings = { screen = AppScreen.SETTINGS },
+                        onOpenLocalMedia = { screen = AppScreen.MEDIA },
                     )
                 }
             }
@@ -127,5 +132,5 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
     }
 
-    private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG }
+    private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG, MEDIA }
 }
