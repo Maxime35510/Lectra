@@ -37,6 +37,21 @@ android {
         targetSdk = 37
         versionCode = ciVersionCode ?: 1
         versionName = "0.1.0"
+
+        // whisper.cpp is built for 64-bit ARM phones only (the owner's phone
+        // and nearly every Android 10+ phone). See docs/PHASE_5.md.
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
+    }
+
+    // Native whisper.cpp (pinned, hash-verified source) and its JNI bridge.
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     signingConfigs {
@@ -86,6 +101,9 @@ android {
         checkReleaseBuilds = true
         // Version-update notices are informational; updates are done deliberately.
         informational += setOf("GradleDependency", "AndroidGradlePluginVersion", "NewerVersionAvailable")
+        // Lectra targets arm64 phones only (whisper.cpp is built for arm64-v8a);
+        // ChromeOS/x86 support is out of scope. See docs/PHASE_5.md.
+        disable += "ChromeOsAbiSupport"
     }
 
     packaging {

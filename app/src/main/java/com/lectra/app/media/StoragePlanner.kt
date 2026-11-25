@@ -26,6 +26,8 @@ object StoragePlanner {
                 probe.sizeBytes?.let { minOf(it, audioBytes) } ?: audioBytes
             }
             MediaOutput.WHISPER_WAV -> wavBytes(probe.durationUs)
+            // The temporary WAV plus the text (generously 40 bytes per second).
+            MediaOutput.TRANSCRIPT_TXT -> wavBytes(probe.durationUs) + (seconds * 40).toLong()
         }
     }
 

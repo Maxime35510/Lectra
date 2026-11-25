@@ -27,7 +27,7 @@ concurrency:
 env:
   # Android SDK packages required by the build (see app/build.gradle.kts and
   # the AGP default build-tools version).
-  ANDROID_PACKAGES: "platforms;android-37.2 build-tools;36.0.0"
+  ANDROID_PACKAGES: "platforms;android-37.2 build-tools;36.0.0 ndk;28.2.13676358 cmake;3.31.6"
 
 jobs:
   build:

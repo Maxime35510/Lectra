@@ -3,7 +3,21 @@ package com.lectra.app.ui.media
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import android.content.Context
+import android.content.Intent
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.core.net.toUri
+import com.lectra.app.media.MediaOutputFile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -46,6 +60,9 @@ import java.util.Locale
 @Composable
 fun MediaScreen(viewModel: MediaViewModel, onBack: () -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val transcription by viewModel.transcription.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val transcriptSelected = MediaOutput.TRANSCRIPT_TXT in state.selected
     BackHandler(onBack = onBack)
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.onFileChosen(uri)
@@ -131,22 +148,55 @@ fun MediaScreen(viewModel: MediaViewModel, onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.error,
                         )
                     }
+                    if (transcriptSelected && MediaOutput.WHISPER_WAV !in state.selected) {
+                        Text(
+                            "The 16 kHz WAV used for transcription is temporary and deleted afterwards. Tick it above to keep it.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                if (transcriptSelected) TranscriptionCard(transcription, viewModel, enabled = !state.running)
+
+                SectionCard(title = "Run") {
                     if (state.running) {
                         val p = state.progress
                         Text(
                             if (p == null) "Starting…"
-                            else String.format(Locale.US, "Step %d/%d: %s · %.0f%%", p.stepIndex + 1, p.stepCount, p.output.label, p.fraction * 100),
+                            else String.format(Locale.US, "Step %d/%d: %s · %.1f%%", p.stepIndex + 1, p.stepCount, p.output.label, p.fraction * 100),
                         )
                         LinearProgressIndicator(progress = { p?.overall ?: 0f }, modifier = Modifier.fillMaxWidth())
                         Text("Keep Lectra open until processing finishes.", style = MaterialTheme.typography.bodySmall)
+                        if (state.liveLines.isNotEmpty()) {
+                            Text("Transcript so far", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                state.liveLines.joinToString("\n"),
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                            )
+                        }
                         OutlinedButton(onClick = viewModel::cancel, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
                     } else {
-                        Button(onClick = viewModel::start, enabled = state.canStart, modifier = Modifier.fillMaxWidth()) { Text("Start") }
+                        val modelMissing = transcriptSelected && !transcription.ready
+                        if (modelMissing) {
+                            Text("Download the selected Whisper model to start.", color = MaterialTheme.colorScheme.error)
+                        }
+                        Button(
+                            onClick = viewModel::start,
+                            enabled = state.canStart && !modelMissing,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Start") }
                     }
                 }
             }
 
-            if (state.cancelled) Text("Processing cancelled. Partial files were deleted.")
+            if (state.cancelled) {
+                Text(
+                    if (state.transcriptResult?.partial == true) "Processing cancelled. The transcript so far was saved; other partial files were deleted."
+                    else "Processing cancelled. Partial files were deleted.",
+                )
+            }
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
             if (state.results.isNotEmpty()) {
@@ -158,6 +208,18 @@ fun MediaScreen(viewModel: MediaViewModel, onBack: () -> Unit) {
                                 String.format(Locale.US, "processed in %.1f s", file.elapsedMs / 1000.0),
                             style = MaterialTheme.typography.bodySmall,
                         )
+                        if (file.partial) {
+                            Text("Partial transcript (processing did not finish)", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        file.transcript?.let { r ->
+                            Text(
+                                String.format(
+                                    Locale.US, "%s · %s audio · %.1f× real time · %d segments · %d threads",
+                                    r.modelId, MediaFormatting.duration(r.audioMs * 1000), r.speedFactor, r.segments, r.threads,
+                                ),
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         file.wavReport?.let { r ->
                             Text(
                                 "${r.sampleRate / 1000} kHz mono · ${MediaFormatting.duration(r.durationUs)} · " +
@@ -171,8 +233,122 @@ fun MediaScreen(viewModel: MediaViewModel, onBack: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    state.transcriptResult?.let { transcript ->
+                        state.transcriptPreview?.let { preview ->
+                            Text("Transcript preview", style = MaterialTheme.typography.titleSmall)
+                            Box(
+                                Modifier.fillMaxWidth().heightIn(max = 320.dp)
+                                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.small)
+                                    .verticalScroll(rememberScrollState()).padding(8.dp),
+                            ) {
+                                SelectionContainer {
+                                    Text(preview, style = MaterialTheme.typography.bodySmall, fontFamily = FontFamily.Monospace)
+                                }
+                            }
+                        }
+                        Button(
+                            onClick = { shareTranscript(context, transcript) },
+                            enabled = transcript.contentUri != null,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Share transcript") }
+                    }
                     OutlinedButton(onClick = viewModel::deleteResults, modifier = Modifier.fillMaxWidth()) { Text("Delete these files") }
                 }
+            }
+        }
+    }
+}
+
+private fun shareTranscript(context: Context, file: MediaOutputFile) {
+    val uri = file.contentUri?.toUri() ?: return
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_SUBJECT, file.fileName)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(send, "Share transcript"))
+}
+
+@Composable
+private fun TranscriptionCard(t: TranscriptionUiState, viewModel: MediaViewModel, enabled: Boolean) {
+    SectionCard(title = "Transcription (on this phone)") {
+        Text(
+            "Whisper runs entirely on the phone. Models are downloaded once from Hugging Face " +
+                "(whisper.cpp project) and checked with SHA-256.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        t.models.forEach { status ->
+            val model = status.model
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                RadioButton(
+                    selected = t.selectedModelId == model.id,
+                    onClick = { viewModel.selectModel(model.id) },
+                    enabled = enabled,
+                )
+                Column(Modifier.weight(1f)) {
+                    Text("${model.displayName} · ${MediaFormatting.bytes(model.sizeBytes)}")
+                    val stateText = when {
+                        status.installed -> "Ready (verified)"
+                        status.downloading -> String.format(
+                            Locale.US, "Downloading… %.0f%%", 100.0 * status.downloadedBytes / model.sizeBytes,
+                        )
+                        status.downloadedBytes > 0 -> "Partly downloaded (${MediaFormatting.bytes(status.downloadedBytes)})"
+                        else -> "Not downloaded"
+                    }
+                    Text("${model.note} · $stateText", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                when {
+                    status.downloading -> TextButton(onClick = viewModel::cancelDownload) { Text("Pause") }
+                    status.installed -> TextButton(onClick = { viewModel.deleteModel(model.id) }, enabled = enabled) { Text("Delete") }
+                    else -> TextButton(
+                        onClick = { viewModel.downloadModel(model.id) },
+                        enabled = enabled && t.models.none { it.downloading },
+                    ) { Text(if (status.downloadedBytes > 0) "Resume" else "Download") }
+                }
+            }
+            if (status.downloading) {
+                LinearProgressIndicator(
+                    progress = { (status.downloadedBytes.toFloat() / model.sizeBytes).coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        t.modelError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+
+        if (t.selected?.model?.englishOnly == false) {
+            Text("Language", style = MaterialTheme.typography.titleSmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("en" to "English", "fr" to "French", "auto" to "Auto-detect").forEach { (code, label) ->
+                    FilterChip(
+                        selected = t.language == code,
+                        onClick = { viewModel.setLanguage(code) },
+                        label = { Text(label) },
+                        enabled = enabled,
+                    )
+                }
+            }
+        }
+
+        OutlinedTextField(
+            value = t.prompt,
+            onValueChange = viewModel::setPrompt,
+            label = { Text("Vocabulary hints") },
+            supportingText = { Text("Spellings Whisper should keep, e.g. Python, Cyber Security, SQL injection.") },
+            enabled = enabled,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Text("CPU threads", style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TranscriptionUiState.THREAD_CHOICES.forEach { n ->
+                FilterChip(
+                    selected = t.threads == n,
+                    onClick = { viewModel.setThreads(n) },
+                    label = { Text("$n") },
+                    enabled = enabled,
+                )
             }
         }
     }

@@ -50,7 +50,9 @@ class MediaRulesTest {
         assertEquals(527_862_950L, video)
         val audio = StoragePlanner.estimate(p, setOf(MediaOutput.AUDIO_M4A))
         assertTrue(audio in 150_000_000L..160_000_000L) // 128 kbit/s x 9435 s x 1.05
-        assertEquals(wavOnly + video + audio, StoragePlanner.estimate(p, MediaOutput.entries.toSet()))
+        val transcript = StoragePlanner.estimate(p, setOf(MediaOutput.TRANSCRIPT_TXT))
+        assertTrue(transcript > wavOnly) // temporary WAV + text
+        assertEquals(wavOnly + video + audio + transcript, StoragePlanner.estimate(p, MediaOutput.entries.toSet()))
     }
 
     @Test
