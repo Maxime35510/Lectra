@@ -1,12 +1,5 @@
 package com.lectra.app.model
 
-/** How a lecture is processed. Each mode except [CUSTOM] fixes the outputs. */
-enum class ProcessingMode {
-    QUICK_STUDY,
-    FULL_ARCHIVE,
-    CUSTOM,
-}
-
 /** The files the user wants to obtain for a lecture. */
 data class OutputSelection(
     val video: Boolean,
@@ -16,8 +9,8 @@ data class OutputSelection(
     val isEmpty: Boolean get() = !video && !audio && !transcript
 
     companion object {
-        val QUICK_STUDY = OutputSelection(video = false, audio = false, transcript = true)
-        val FULL_ARCHIVE = OutputSelection(video = true, audio = true, transcript = true)
+        /** First launch: a transcript only. Later launches restore the user's last choice. */
+        val DEFAULT = OutputSelection(video = false, audio = false, transcript = true)
     }
 }
 

@@ -45,10 +45,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.lectra.app.R
 import com.lectra.app.model.OutputType
-import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.ui.components.NotImplementedBadge
 import com.lectra.app.ui.components.SectionCard
+import com.lectra.app.work.JobState
+import com.lectra.app.work.ProcessingNotifications
+import androidx.compose.material3.LinearProgressIndicator
 import com.lectra.app.web.BlackboardSessionState
 import com.lectra.app.web.LectureLinks
 
@@ -59,7 +61,6 @@ fun MainScreen(
     sessionState: BlackboardSessionState,
     onUrlChange: (String) -> Unit,
     onDetectLecture: () -> Unit,
-    onModeSelected: (ProcessingMode) -> Unit,
     onOutputToggled: (OutputType) -> Unit,
     onDestinationSelected: (StorageDestination) -> Unit,
     onConnectBlackboard: () -> Unit,
@@ -68,6 +69,8 @@ fun MainScreen(
     onDisconnectBlackboard: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLocalMedia: () -> Unit,
+    processing: JobState = JobState(),
+    interruptedTitle: String? = null,
 ) {
     Scaffold(
         topBar = {
@@ -113,8 +116,25 @@ fun MainScreen(
                 onOpenMyCourses = onOpenMyCourses,
                 onDisconnect = onDisconnectBlackboard,
             )
+            if (processing.running) {
+                SectionCard(title = "Processing") {
+                    Text(processing.title, style = MaterialTheme.typography.titleSmall)
+                    Text(ProcessingNotifications.progressText(processing), style = MaterialTheme.typography.bodyMedium)
+                    LinearProgressIndicator(progress = { processing.overallProgress }, modifier = Modifier.fillMaxWidth())
+                    OutlinedButton(onClick = onOpenLocalMedia, modifier = Modifier.fillMaxWidth()) { Text("Show progress") }
+                }
+            }
+            if (interruptedTitle != null) {
+                SectionCard(title = "Interrupted processing") {
+                    Text(interruptedTitle, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "The phone stopped this job before it finished. The work done so far is saved.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(onClick = onOpenLocalMedia, modifier = Modifier.fillMaxWidth()) { Text("Resume or discard") }
+                }
+            }
             LectureSection(state, onUrlChange, onDetectLecture, onOpenLocalMedia)
-            ModeSection(state.mode, onModeSelected)
             OutputsSection(state, onOutputToggled)
             DestinationSection(state.destination, onDestinationSelected)
             GoogleAccountSection(state.destination)
@@ -246,69 +266,21 @@ private fun urlProblemText(problem: LectureLinks.Problem): String = when (proble
 }
 
 @Composable
-private fun ModeSection(selected: ProcessingMode, onModeSelected: (ProcessingMode) -> Unit) {
-    SectionCard(title = stringResource(R.string.section_mode)) {
-        Column(Modifier.selectableGroup()) {
-            ModeRow(
-                title = stringResource(R.string.mode_quick_study),
-                description = stringResource(R.string.mode_quick_study_desc),
-                selected = selected == ProcessingMode.QUICK_STUDY,
-                onClick = { onModeSelected(ProcessingMode.QUICK_STUDY) },
-            )
-            ModeRow(
-                title = stringResource(R.string.mode_full_archive),
-                description = stringResource(R.string.mode_full_archive_desc),
-                selected = selected == ProcessingMode.FULL_ARCHIVE,
-                onClick = { onModeSelected(ProcessingMode.FULL_ARCHIVE) },
-            )
-            ModeRow(
-                title = stringResource(R.string.mode_custom),
-                description = stringResource(R.string.mode_custom_desc),
-                selected = selected == ProcessingMode.CUSTOM,
-                onClick = { onModeSelected(ProcessingMode.CUSTOM) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun ModeRow(title: String, description: String, selected: Boolean, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(selected = selected, onClick = onClick, role = Role.RadioButton)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Column(Modifier.padding(start = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-@Composable
 private fun OutputsSection(state: MainUiState, onOutputToggled: (OutputType) -> Unit) {
     val outputs = state.outputs
     SectionCard(title = stringResource(R.string.section_outputs)) {
         Column {
-            OutputRow(stringResource(R.string.output_video), outputs.video, state.outputsEditable) {
+            OutputRow(stringResource(R.string.output_video), outputs.video, true) {
                 onOutputToggled(OutputType.VIDEO)
             }
-            OutputRow(stringResource(R.string.output_audio), outputs.audio, state.outputsEditable) {
+            OutputRow(stringResource(R.string.output_audio), outputs.audio, true) {
                 onOutputToggled(OutputType.AUDIO)
             }
-            OutputRow(stringResource(R.string.output_transcript), outputs.transcript, state.outputsEditable) {
+            OutputRow(stringResource(R.string.output_transcript), outputs.transcript, true) {
                 onOutputToggled(OutputType.TRANSCRIPT)
             }
         }
         when {
-            !state.outputsEditable -> HintText(stringResource(R.string.outputs_locked_hint))
             outputs.isEmpty -> Text(
                 text = stringResource(R.string.outputs_empty_error),
                 style = MaterialTheme.typography.bodySmall,

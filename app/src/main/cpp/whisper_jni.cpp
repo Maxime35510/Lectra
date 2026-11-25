@@ -136,7 +136,7 @@ Java_com_lectra_app_transcription_WhisperNative_nativeSystemInfo(JNIEnv * env, j
 // times passed to the callback are in centiseconds relative to `samples`.
 JNIEXPORT jint JNICALL
 Java_com_lectra_app_transcription_WhisperNative_nativeTranscribe(
-    JNIEnv * env, jobject, jlong handle, jfloatArray samples, jint n_threads,
+    JNIEnv * env, jobject, jlong handle, jfloatArray samples, jint sample_count, jint n_threads,
     jstring language, jstring prompt, jobject callback) {
     LectraWhisper * h = from_handle(handle);
     if (h == nullptr || samples == nullptr || callback == nullptr) return -1;
@@ -186,7 +186,9 @@ Java_com_lectra_app_transcription_WhisperNative_nativeTranscribe(
     params.abort_callback = should_abort;
     params.abort_callback_user_data = h;
 
-    const jsize n = env->GetArrayLength(samples);
+    const jsize length = env->GetArrayLength(samples);
+    if (sample_count < 0 || sample_count > length) return -4;
+    const jsize n = sample_count;
     jfloat * pcm = env->GetFloatArrayElements(samples, nullptr);
     if (pcm == nullptr) return -3;
     const int result = whisper_full(h->ctx, params, pcm, n);

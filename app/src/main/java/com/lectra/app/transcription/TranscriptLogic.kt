@@ -60,14 +60,26 @@ class WavChunkReader(file: File) : Closeable {
         totalSamples = length / 2
     }
 
+    private val block = ByteArray(64 * 1024)
+
     /** Reads samples [from, from + count) as floats in [-1, 1]. */
-    fun read(from: Long, count: Int): FloatArray {
-        require(from >= 0 && count >= 0 && from + count <= totalSamples)
-        val bytes = ByteArray(count * 2)
+    fun read(from: Long, count: Int): FloatArray = FloatArray(count).also { read(from, count, it) }
+
+    /**
+     * Reads samples [from, from + count) into the start of [into], through a
+     * small block buffer, so a long chunk needs no extra copy in memory.
+     */
+    fun read(from: Long, count: Int, into: FloatArray) {
+        require(from >= 0 && count >= 0 && from + count <= totalSamples && count <= into.size)
         raf.seek(dataOffset + from * 2)
-        raf.readFully(bytes)
-        val shorts = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        return FloatArray(count) { shorts.get(it) / 32768f }
+        val shorts = ByteBuffer.wrap(block).order(ByteOrder.LITTLE_ENDIAN)
+        var done = 0
+        while (done < count) {
+            val n = minOf(count - done, block.size / 2)
+            raf.readFully(block, 0, n * 2)
+            for (i in 0 until n) into[done + i] = shorts.getShort(i * 2) / 32768f
+            done += n
+        }
     }
 
     override fun close() = raf.close()
@@ -100,6 +112,52 @@ object ChunkPlanner {
         var s = 0.0
         for (i in 0 until count) s += samples[i] * samples[i]
         return sqrt(s / count)
+    }
+}
+
+/**
+ * Checks Whisper segments against the audio level of the chunk.
+ *
+ * Measured on a 2 h 12 min file with 66 silences of 20 to 45 s: Whisper wrote
+ * about 20 invented sentences inside silences, and started some real
+ * sentences up to 17 s before the voice. The level is relative to the voice in
+ * the same chunk (its 90th-percentile window), so a quietly recorded lecture
+ * is not mistaken for silence.
+ */
+class SpeechActivity private constructor(private val windows: FloatArray, private val windowSamples: Int, val threshold: Float) {
+    /**
+     * Returns the start (in samples, within the chunk) of the first window with
+     * sound between [from] and [to], or null when the span is silent.
+     */
+    fun speechStart(from: Long, to: Long): Long? {
+        if (windows.isEmpty()) return from
+        val first = (from / windowSamples).toInt().coerceIn(0, windows.size - 1)
+        val last = ((to - 1).coerceAtLeast(from) / windowSamples).toInt().coerceIn(first, windows.size - 1)
+        for (w in first..last) {
+            if (windows[w] >= threshold) return maxOf(from, w.toLong() * windowSamples)
+        }
+        return null
+    }
+
+    companion object {
+        /** Voice is louder than this fraction of the chunk's speech level (-20 dB). */
+        const val RELATIVE_LEVEL = 0.1f
+
+        /** Never treat anything above about -60 dBFS as silence. */
+        const val FLOOR = 0.001f
+
+        fun of(samples: FloatArray, count: Int, windowSamples: Int): SpeechActivity {
+            val n = count / windowSamples + if (count % windowSamples != 0) 1 else 0
+            val windows = FloatArray(n) { w ->
+                val start = w * windowSamples
+                val end = minOf(count, start + windowSamples)
+                var s = 0.0
+                for (i in start until end) s += samples[i] * samples[i]
+                sqrt(s / (end - start)).toFloat()
+            }
+            val reference = if (n == 0) 0f else windows.sorted()[((n - 1) * 0.9).toInt()]
+            return SpeechActivity(windows, windowSamples, maxOf(FLOOR, reference * RELATIVE_LEVEL))
+        }
     }
 }
 
@@ -160,14 +218,20 @@ object TranscriptFormat {
  * Appends transcript lines as UTF-8 and forces them to storage after each
  * chunk, so the text already produced survives a cancellation or crash.
  */
-class TranscriptWriter(file: File, header: String) : Closeable {
-    private val stream = FileOutputStream(file, false)
+class TranscriptWriter(
+    file: File,
+    header: String,
+    /** Resume: keep the existing text and continue after it. */
+    append: Boolean = false,
+    existingSegments: Int = 0,
+) : Closeable {
+    private val stream = FileOutputStream(file, append)
     private val writer = OutputStreamWriter(stream, Charsets.UTF_8)
-    var segmentCount = 0
+    var segmentCount = existingSegments
         private set
 
     init {
-        writer.write(header)
+        if (!append) writer.write(header)
         checkpoint()
     }
 

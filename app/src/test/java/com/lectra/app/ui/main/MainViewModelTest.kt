@@ -2,7 +2,6 @@ package com.lectra.app.ui.main
 
 import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.OutputType
-import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.web.LectureLinks
 import org.junit.Assert.assertEquals
@@ -21,10 +20,9 @@ class MainViewModelTest {
         "https://au.bbcollab.com/collab/ui/session/playback/load/0123456789abcdef0123456789abcdef"
 
     @Test
-    fun `defaults are Quick Study, transcript only, saved to phone, idle`() {
+    fun `defaults are transcript only, saved to phone, idle`() {
         val state = MainViewModel().state.value
-        assertEquals(ProcessingMode.QUICK_STUDY, state.mode)
-        assertEquals(OutputSelection.QUICK_STUDY, state.outputs)
+        assertEquals(OutputSelection(video = false, audio = false, transcript = true), state.outputs)
         assertEquals(StorageDestination.PHONE, state.destination)
         assertEquals(StatusMessage.IDLE, state.status)
         assertFalse(state.canDetect)
@@ -35,7 +33,7 @@ class MainViewModelTest {
         val vm = MainViewModel()
         vm.onUrlChange(validUrl)
         vm.onDetectLecture()
-        vm.onModeSelected(ProcessingMode.FULL_ARCHIVE)
+        vm.onOutputToggled(OutputType.VIDEO)
         assertFalse(vm.state.value.canStartProcessing)
     }
 
@@ -109,34 +107,18 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `fixed modes lock outputs and ignore toggles`() {
+    fun `outputs are three independent checkboxes`() {
         val vm = MainViewModel()
         vm.onOutputToggled(OutputType.VIDEO)
-        assertEquals(OutputSelection.QUICK_STUDY, vm.state.value.outputs)
-
-        vm.onModeSelected(ProcessingMode.FULL_ARCHIVE)
-        assertEquals(OutputSelection.FULL_ARCHIVE, vm.state.value.outputs)
-        assertFalse(vm.state.value.outputsEditable)
-    }
-
-    @Test
-    fun `custom mode toggles outputs and remembers them across mode changes`() {
-        val vm = MainViewModel()
-        vm.onModeSelected(ProcessingMode.CUSTOM)
-        assertTrue(vm.state.value.outputsEditable)
         vm.onOutputToggled(OutputType.AUDIO)
-        val expected = OutputSelection(video = false, audio = true, transcript = true)
-        assertEquals(expected, vm.state.value.outputs)
-
-        vm.onModeSelected(ProcessingMode.QUICK_STUDY)
-        vm.onModeSelected(ProcessingMode.CUSTOM)
-        assertEquals(expected, vm.state.value.outputs)
+        assertEquals(OutputSelection(video = true, audio = true, transcript = true), vm.state.value.outputs)
+        vm.onOutputToggled(OutputType.TRANSCRIPT)
+        assertEquals(OutputSelection(video = true, audio = true, transcript = false), vm.state.value.outputs)
     }
 
     @Test
-    fun `custom mode can become empty, which the UI reports`() {
+    fun `outputs can become empty, which the UI reports`() {
         val vm = MainViewModel()
-        vm.onModeSelected(ProcessingMode.CUSTOM)
         vm.onOutputToggled(OutputType.TRANSCRIPT)
         assertTrue(vm.state.value.outputs.isEmpty)
     }

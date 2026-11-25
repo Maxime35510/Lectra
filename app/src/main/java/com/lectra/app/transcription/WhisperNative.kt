@@ -26,10 +26,11 @@ object WhisperNative {
 
     external fun nativeSystemInfo(): String
 
-    /** 0 = success, 1 = aborted, other values = failure. */
+    /** Transcribes the first [sampleCount] samples. 0 = success, 1 = aborted, other values = failure. */
     external fun nativeTranscribe(
         handle: Long,
         samples: FloatArray,
+        sampleCount: Int,
         threads: Int,
         language: String,
         prompt: String,

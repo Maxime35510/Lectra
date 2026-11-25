@@ -118,6 +118,24 @@ Planned design (Phase 6, **to validate** on device):
 4. The job state (spec + checkpoints) is persisted, so any of the above can be
    killed and resumed without redoing completed work.
 
+**Implemented in Phase 5 (local media and transcription):** step 1 and step 4
+exist. `work/ProcessingService` is a foreground service of type
+`mediaProcessing` (Android 15+) or `dataSync` (Android 10 to 14), started only
+from a tap on Start while Lectra is visible, holding a partial wake lock
+bounded to 10 hours. `work/ProcessingJobs` holds the process-wide
+`StateFlow<JobState>` that screens and the notification observe, so the job
+does not depend on any screen or ViewModel. `media/JobCheckpoint` is written
+atomically after each step and each transcribed chunk. On `onTimeout`, service
+destruction or process death the work folder is kept, and the user resumes
+from the app (Resume / Save the text transcribed so far / Discard). There is no
+automatic restart from the background. On the owner's HONOR phone the vendor
+memory manager killed the foreground service twice in a 2-hour job, so this
+path is the normal case, not an edge case. `work/InterruptionWatchdog` (an
+inexact alarm pushed back every minute while a job runs) posts "Processing
+interrupted · Tap to resume" a few minutes after such a kill. The one-time model download currently
+runs inside the same service. Moving network transfers to UIDT jobs is
+deferred to the Drive upload work (Phases 6 and 7).
+
 ## Jobs, queue and history (architecture correction 3)
 
 One active job at a time. Each job has a stable ID, an immutable `JobSpec`

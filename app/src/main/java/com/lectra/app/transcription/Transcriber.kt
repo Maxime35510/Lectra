@@ -52,6 +52,11 @@ class Transcriber(
         sourceName: String,
         onProgress: (Float) -> Unit,
         onSegment: (TranscriptSegment) -> Unit,
+        /** Resume point (in 16 kHz samples) from a previous, interrupted run. */
+        startSample: Long = 0,
+        existingSegments: Int = 0,
+        /** Called after each chunk is safely on disk: next sample and segment count. */
+        onCheckpoint: (Long, Int) -> Unit = { _, _ -> },
     ): TranscriptReport = coroutineScope {
         val started = SystemClock.elapsedRealtime()
         val handle = WhisperNative.nativeInit(modelFile.absolutePath)
@@ -76,43 +81,55 @@ class Transcriber(
             WavChunkReader(wav).use { reader ->
                 require(reader.sampleRate == SAMPLE_RATE) { "Expected 16 kHz audio" }
                 val total = reader.totalSamples
-                TranscriptWriter(output, TranscriptFormat.header(sourceName, model, language, created)).use { writer ->
-                    var start = 0L
+                val resume = startSample > 0 && output.isFile
+                TranscriptWriter(
+                    output, TranscriptFormat.header(sourceName, model, language, created),
+                    append = resume, existingSegments = if (resume) existingSegments else 0,
+                ).use { writer ->
+                    var start = if (resume) startSample.coerceIn(0, total) else 0L
+                    // One buffer for the whole job: allocating new arrays for
+                    // every 5-minute chunk raised peak memory by about 50 MB,
+                    // and phones kill the biggest processes first.
+                    val chunk = FloatArray(minOf(total - start, chunkSeconds.toLong() * SAMPLE_RATE).toInt().coerceAtLeast(1))
                     while (start < total) {
                         ensureActive()
                         val target = minOf(total - start, chunkSeconds.toLong() * SAMPLE_RATE).toInt()
-                        val samples = reader.read(start, target)
+                        reader.read(start, target, chunk)
                         val length = if (start + target >= total) {
                             target
                         } else {
-                            ChunkPlanner.quietestCut(samples, target - searchSeconds * SAMPLE_RATE, target, SAMPLE_RATE / 2)
+                            ChunkPlanner.quietestCut(chunk, target - searchSeconds * SAMPLE_RATE, target, SAMPLE_RATE / 2)
                         }
-                        val chunk = if (length == samples.size) samples else samples.copyOf(length)
                         val chunkStart = start
                         chunks++
-                        if (ChunkPlanner.rms(chunk) < silenceRms) {
+                        if (ChunkPlanner.rms(chunk, length) < silenceRms) {
                             skipped++
                         } else {
+                            val activity = SpeechActivity.of(chunk, length, SAMPLE_RATE / 4)
                             val callback = object : WhisperNative.Callback {
                                 override fun onProgress(progress: Int) {
                                     onProgress(((chunkStart + length * progress / 100.0) / total).toFloat())
                                 }
 
                                 override fun onSegment(t0: Long, t1: Long, text: String, noSpeechProbability: Float) {
+                                    // t0 and t1 are centiseconds: 160 samples each at 16 kHz.
+                                    val voice = activity.speechStart(t0 * 160, maxOf(t1, t0 + 1) * 160) ?: return
                                     if (!filter.accept(text, noSpeechProbability)) return
                                     val offsetMs = chunkStart * 1000 / SAMPLE_RATE
-                                    val segment = TranscriptSegment(offsetMs + t0 * 10, offsetMs + t1 * 10, text.trim())
+                                    val startMs = minOf(voice * 1000 / SAMPLE_RATE, t1 * 10)
+                                    val segment = TranscriptSegment(offsetMs + startMs, offsetMs + t1 * 10, text.trim())
                                     writer.append(segment)
                                     onSegment(segment)
                                 }
                             }
-                            val status = WhisperNative.nativeTranscribe(handle, chunk, spec.threads, language, prompt, callback)
+                            val status = WhisperNative.nativeTranscribe(handle, chunk, length, spec.threads, language, prompt, callback)
                             ensureActive()
                             if (status == 1) throw CancellationException("Transcription cancelled")
                             if (status != 0) throw TranscriptionException("Whisper failed on the audio at ${TranscriptFormat.timestamp(chunkStart * 1000 / SAMPLE_RATE)} (code $status).")
                         }
                         writer.checkpoint()
                         start += length
+                        onCheckpoint(start, writer.segmentCount)
                         onProgress((start.toDouble() / total).toFloat())
                     }
                     TranscriptReport(
