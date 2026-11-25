@@ -6,6 +6,7 @@ import java.net.URI
 object BlackboardWebPolicy {
     const val BLACKBOARD_HOME = "https://${LectureLinks.BLACKBOARD_HOST}/"
     const val BLACKBOARD_COURSES = "https://${LectureLinks.BLACKBOARD_HOST}/ultra/course"
+    const val COLLABORATE_LTI_HOST = "au-lti.bbcollab.com"
 
     /**
      * Authentication hosts observed in the normal Microsoft Entra sign-in flow.
@@ -33,6 +34,7 @@ object BlackboardWebPolicy {
         return when (uri.host.lowercase()) {
             LectureLinks.BLACKBOARD_HOST -> Location.BLACKBOARD
             LectureLinks.COLLABORATE_HOST -> Location.COLLABORATE
+            COLLABORATE_LTI_HOST -> Location.COLLABORATE
             in microsoftAuthenticationHosts -> Location.MICROSOFT_AUTHENTICATION
             else -> Location.BLOCKED
         }

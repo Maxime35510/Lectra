@@ -13,7 +13,9 @@ Collaborate links. It does not download media or captions.
   Blackboard Learn, Collaborate, and Microsoft authentication hosts.
 - TLS errors are cancelled. Safe Browsing remains enabled. Cleartext traffic,
   local file/content access, mixed content, file pickers, geolocation, media
-  permissions, and arbitrary popup windows are denied.
+  permissions, and unreviewed popup windows are denied. A user-initiated
+  Collaborate "Watch now" popup is accepted only after exact-host HTTPS
+  validation and is moved into the existing WebView.
 - JavaScript and DOM storage are enabled because Blackboard requires them.
 - First- and third-party cookies are accepted for the institutional SSO journey,
   flushed to Android's app-private WebView profile, and never read or exported
@@ -54,6 +56,7 @@ Validated on the USB-connected Android phone on 2026-11-25:
 |---|---|
 | Microsoft SSO and MFA in the official pages | Pass |
 | Blackboard Ultra Courses and institution pages | Pass |
+| Collaborate recordings list and user-initiated Watch now navigation | Pass |
 | Session after Activity recreation/configuration changes | Pass |
 | Session after `am force-stop` and process restart | Pass |
 | Session after repeated `adb install -r` debug upgrades | Pass |
@@ -66,5 +69,7 @@ Validated on the USB-connected Android phone on 2026-11-25:
 | Unit tests, Android lint, and debug build | Pass |
 | Fatal WebView, TLS, or renderer errors in sanitized Logcat | None observed |
 
-The stable signed release and certificate are additionally validated by the CI
-workflow and `apksigner` before Phase 2 is closed.
+CI run 45547521002 produced signed release build 7. Its signature was verified
+by `apksigner`, it installed over the existing stable package with `adb
+install -r`, and it launched successfully. A subsequent signed update validates
+the popup correction without replacing the established signing identity.

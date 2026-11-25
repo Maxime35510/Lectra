@@ -17,6 +17,10 @@ class BlackboardWebPolicyTest {
             BlackboardWebPolicy.classify("https://au.bbcollab.com/collab/ui/session/playback/load/id"),
         )
         assertEquals(
+            BlackboardWebPolicy.Location.COLLABORATE,
+            BlackboardWebPolicy.classify("https://au-lti.bbcollab.com/collab/ui/scheduler/recording"),
+        )
+        assertEquals(
             BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION,
             BlackboardWebPolicy.classify("https://login.microsoftonline.com/common/oauth2/authorize"),
         )

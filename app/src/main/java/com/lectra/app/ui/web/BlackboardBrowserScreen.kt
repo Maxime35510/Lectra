@@ -142,7 +142,7 @@ fun BlackboardBrowserScreen(
                             allowUniversalAccessFromFileURLs = false
                             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
                             javaScriptCanOpenWindowsAutomatically = false
-                            setSupportMultipleWindows(false)
+                            setSupportMultipleWindows(true)
                             mediaPlaybackRequiresUserGesture = true
                             safeBrowsingEnabled = true
                             cacheMode = WebSettings.LOAD_DEFAULT
@@ -181,7 +181,40 @@ fun BlackboardBrowserScreen(
                                 isDialog: Boolean,
                                 isUserGesture: Boolean,
                                 resultMsg: Message?,
-                            ): Boolean = false
+                            ): Boolean {
+                                val parent = view ?: return false
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport
+                                    ?: return false
+                                if (!isUserGesture) return false
+
+                                // Collaborate opens "Watch now" in a new window.
+                                // A short-lived child receives the target, but the
+                                // reviewed HTTPS URL is immediately moved into the
+                                // main WebView. It is never logged or persisted.
+                                val popup = WebView(context)
+                                popup.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(
+                                        child: WebView,
+                                        request: WebResourceRequest,
+                                    ): Boolean {
+                                        if (!request.isForMainFrame) return false
+                                        val target = request.url.toString()
+                                        if (BlackboardWebPolicy.isAllowedTopLevelNavigation(target)) {
+                                            parent.loadUrl(target)
+                                        } else {
+                                            securityMessage = context.getString(
+                                                R.string.blackboard_navigation_blocked,
+                                            )
+                                            sessionViewModel.onError()
+                                        }
+                                        child.destroy()
+                                        return true
+                                    }
+                                }
+                                transport.webView = popup
+                                resultMsg.sendToTarget()
+                                return true
+                            }
                         }
 
                         webViewClient = object : WebViewClient() {
