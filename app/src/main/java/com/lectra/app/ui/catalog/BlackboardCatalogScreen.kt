@@ -619,7 +619,7 @@ private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then:
                 // Never replace the saved catalog with an empty list read from a page that did not render.
                 model.error()
             } else {
-                // The signed-in user's name only separates accounts: it is hashed, never stored.
+                // The signed-in user's ID only separates accounts: it is hashed, never stored.
                 view.evaluateJavascript(ACCOUNT_SCRIPT) { identity ->
                     model.coursesLoaded(courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
                     then()
@@ -712,11 +712,15 @@ private val COURSES_SCRIPT = """
     }))))()
 """.trimIndent()
 
-/** Name shown in Blackboard's own navigation, used only to keep accounts apart (hashed). */
+/**
+ * Blackboard's internal user ID (for example "_12345_1") from the page's own
+ * initial context, used only to keep accounts apart: it is hashed at once and
+ * never stored. No other field is read. (The side menu that shows the user's
+ * name is not rendered at phone width, measured on the owner's phone.)
+ */
 private val ACCOUNT_SCRIPT = """
-    (() => { const pick = s => (document.querySelector(s)?.innerText || '').replace(/\s+/g, ' ').trim();
-      return (pick('#side-menu .user-name') || pick('.base-navigation-button-content .name') ||
-        pick('a[href*="/ultra/profile"]') || pick('[ng-click*="profile"]')).slice(0, 200); })()
+    (() => { const id = window.__initialContext && window.__initialContext.user && window.__initialContext.user.id;
+      return (typeof id === 'string' && /^_[0-9]+_[0-9]+${'$'}/.test(id)) ? id : ''; })()
 """.trimIndent()
 
 private val OPEN_COLLABORATE_FRAME = """

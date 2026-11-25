@@ -91,7 +91,7 @@ object RecordingStatuses {
         of(recording, jobs) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
 }
 
-/** Separates accounts without storing the identity itself: a short SHA-256 of it. */
+/** Separates accounts without storing the identity (Blackboard user ID) itself: a short SHA-256 of it. */
 object AccountKey {
     const val UNKNOWN = "unknown"
 

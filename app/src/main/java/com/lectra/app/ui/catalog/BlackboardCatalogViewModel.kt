@@ -70,7 +70,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
 
     fun loadingCourses() = _state.update { it.copy(loadingCourses = true, error = false) }
 
-    /** Course list read from "My Courses". [identity] separates accounts and is only hashed. */
+    /** Course list read from "My Courses". [identity] (Blackboard user ID) separates accounts and is only hashed. */
     fun coursesLoaded(courses: List<BlackboardCourse>, identity: String?) {
         val key = AccountKey.of(identity)
         viewModelScope.launch {

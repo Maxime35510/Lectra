@@ -103,8 +103,11 @@ silent single sign-on.
 - `catalog/CatalogState`: per-account snapshot (courses, recordings per
   module, scan times, known recording IDs with first-seen time, NEW IDs),
   stored in `files/catalog/<account key>.catalog`, app-private. The
-  **account key** is the first 16 hex characters of SHA-256 of the name shown
-  in Blackboard's navigation. The name itself is never stored.
+  **account key** is the first 16 hex characters of SHA-256 of Blackboard's
+  internal user ID (for example `_12345_1`). Lectra reads that single field
+  from the page's own initial context and never stores it. The first
+  version read the name from Blackboard's side menu, but that menu is not
+  rendered at phone width: every account got the key `unknown` (measured).
 - **NEW** is separate from **Not processed**. The first scan of a module only
   learns its recordings. A later scan marks unseen IDs as NEW until they are
   opened or used. An empty read (a page that did not render) never erases a
@@ -167,7 +170,11 @@ Silent tests with synthetic speech files. The media volume was not touched.
 | Light and dark themes | Pass | Screenshots of Home (dark) and Downloads (light); status-bar overlap found and fixed |
 | No Whisper or background regression | Pass | Technical sample WER 3.6 % (same as Phase 5); jobs ran in the foreground service, notifications silent |
 | Existing files kept | Pass | Phase 5 outputs and test inputs untouched |
-| Courses connected, NEW detection, account separation | <!-- COURSES --> |
+| Courses connected | Pass | After the owner signed in: course list read, last update shown; module 1 "0 recordings · No recordings in this module" (Collaborate's own empty message confirmed); module 2 "2 recordings", both "Download unavailable" |
+| Account separation | Pass after fix | First build: key `unknown` (side menu not rendered). Fixed: hashed user ID, key `bb70…` |
+| NEW detection | Pass | One known ID removed from the local cache (simulated new recording), Refresh: recording marked NEW, module "1 NEW", header "1 new"; "Use on Home" cleared it |
+| Multi-selection | Pass | Selection bar; "Add to queue" disabled with the explanation that Blackboard does not offer the download |
+| Open in player | Not executed | Avoids any audio playback (owner's rule); unchanged since Phase 3 except the trigger |
 
 Unit tests: 103 passing (queue, codec, ETA, catalog, NEW, statuses,
 account key, notification texts). Lint: no warnings.
