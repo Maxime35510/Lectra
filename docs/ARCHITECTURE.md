@@ -165,7 +165,7 @@ https://au.bbcollab.com/collab/ui/session/playback/load/<recording ID>?authToken
      recording ID. Whether a recording can be reopened from its ID alone, in an
      authenticated session, is **to validate** in Phase 3. If not, Lectra
      explains this and guides the user to entry point 2.
-   - *Browse inside Lectra* (Phase 2 onward): an embedded Blackboard WebView
+   - *Browse inside Lectra* (implemented in Phase 2): an embedded Blackboard WebView
      limited to allowed hosts, where the user navigates normally. When a
      Collaborate recording page is open, Lectra offers "Use this recording".
      This reuses Blackboard's own interface instead of re-implementing course
@@ -182,6 +182,13 @@ https://au.bbcollab.com/collab/ui/session/playback/load/<recording ID>?authToken
    captions*. Phase 4 uses only those options. Without them, Lectra reports
    that the recording is viewable but not downloadable, and suggests asking the
    instructor or using a lawfully obtained local file.
-6. **Session.** The owner signs in through Microsoft SSO and MFA in Lectra's
-   WebView (Phase 2). Whether the Learn → Collaborate launch keeps working
-   inside an Android WebView is **to validate** in Phase 2.
+6. **Session (validated in Phase 2).** The owner signs in through Microsoft
+   SSO and MFA in Lectra's WebView. Cookies and DOM storage stay in Android's
+   app-private WebView profile and survive process restarts and signed app
+   updates. Lectra never reads or exports them. A successful Blackboard Ultra
+   path is the evidence used for the connected state; merely reaching the
+   public Blackboard landing page is not treated as authentication.
+7. **WebView sizing.** The platform WebView is a `MATCH_PARENT` child of a
+   Compose-bounded `FrameLayout`. This is required because Blackboard Ultra
+   uses `100vh`; a `WRAP_CONTENT` WebView resolves that value to zero and clips
+   the whole page behind its grey background.

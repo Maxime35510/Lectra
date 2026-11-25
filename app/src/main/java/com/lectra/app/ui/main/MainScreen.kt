@@ -49,17 +49,22 @@ import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.ui.components.NotImplementedBadge
 import com.lectra.app.ui.components.SectionCard
+import com.lectra.app.web.BlackboardSessionState
 import com.lectra.app.web.LectureLinks
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(
     state: MainUiState,
+    sessionState: BlackboardSessionState,
     onUrlChange: (String) -> Unit,
     onDetectLecture: () -> Unit,
     onModeSelected: (ProcessingMode) -> Unit,
     onOutputToggled: (OutputType) -> Unit,
     onDestinationSelected: (StorageDestination) -> Unit,
+    onConnectBlackboard: () -> Unit,
+    onBrowseCourses: () -> Unit,
+    onDisconnectBlackboard: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Scaffold(
@@ -99,6 +104,12 @@ fun MainScreen(
                 .padding(PaddingValues(horizontal = 16.dp, vertical = 8.dp)),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            BlackboardSection(
+                sessionState = sessionState,
+                onConnect = onConnectBlackboard,
+                onBrowseCourses = onBrowseCourses,
+                onDisconnect = onDisconnectBlackboard,
+            )
             LectureSection(state, onUrlChange, onDetectLecture)
             ModeSection(state.mode, onModeSelected)
             OutputsSection(state, onOutputToggled)
@@ -106,6 +117,43 @@ fun MainScreen(
             GoogleAccountSection(state.destination)
             StatusSection(state)
             Spacer(Modifier.size(8.dp))
+        }
+    }
+}
+
+@Composable
+private fun BlackboardSection(
+    sessionState: BlackboardSessionState,
+    onConnect: () -> Unit,
+    onBrowseCourses: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    SectionCard(title = stringResource(R.string.section_blackboard)) {
+        Text(
+            text = when (sessionState) {
+                BlackboardSessionState.NOT_CHECKED -> stringResource(R.string.blackboard_status_not_checked)
+                BlackboardSessionState.CHECKING -> stringResource(R.string.blackboard_status_checking)
+                BlackboardSessionState.AUTHENTICATING -> stringResource(R.string.blackboard_status_authenticating)
+                BlackboardSessionState.CONNECTED -> stringResource(R.string.blackboard_status_connected)
+                BlackboardSessionState.EXPIRED -> stringResource(R.string.blackboard_status_expired)
+                BlackboardSessionState.SIGNED_OUT -> stringResource(R.string.blackboard_status_signed_out)
+                BlackboardSessionState.ERROR -> stringResource(R.string.blackboard_status_error)
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Button(onClick = onConnect, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.connect_blackboard))
+        }
+        OutlinedButton(onClick = onBrowseCourses, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.browse_courses))
+        }
+        if (sessionState != BlackboardSessionState.NOT_CHECKED &&
+            sessionState != BlackboardSessionState.SIGNED_OUT
+        ) {
+            OutlinedButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.disconnect_blackboard))
+            }
         }
     }
 }

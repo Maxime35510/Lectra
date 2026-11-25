@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Phase 1 deliberately requests NO permissions (not even INTERNET).
-  Permissions are added only in the phase that needs them, with justification.
--->
+<!-- Phase 2 needs only INTERNET for the institution's official web pages. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"
@@ -14,10 +13,12 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher"
         android:supportsRtl="true"
-        android:theme="@style/Theme.Lectra">
+        android:theme="@style/Theme.Lectra"
+        android:usesCleartextTraffic="false">
 
         <activity
             android:name=".MainActivity"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

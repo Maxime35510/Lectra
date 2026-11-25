@@ -57,6 +57,8 @@ class MainViewModelTest {
         assertEquals(collabUrl, state.urlInput)
         assertEquals(LinkNotice.ACCESS_TOKEN_REMOVED, state.linkNotice)
         assertFalse(state.toString().contains(fakeToken))
+        assertEquals("$collabUrl?authToken=$fakeToken", vm.onDetectLecture())
+        assertEquals(collabUrl, vm.onDetectLecture())
     }
 
     @Test
