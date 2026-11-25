@@ -192,3 +192,12 @@ https://au.bbcollab.com/collab/ui/session/playback/load/<recording ID>?authToken
    Compose-bounded `FrameLayout`. This is required because Blackboard Ultra
    uses `100vh`; a `WRAP_CONTENT` WebView resolves that value to zero and clips
    the whole page behind its grey background.
+8. **Catalog (Phase 3).** A native My Courses / My Recordings screen reads
+   module cards and the Collaborate recordings table from the pages Blackboard
+   renders in a hidden WebView (no direct API calls). Collaborate's
+   Watch now opens the player through `window.open()` after an asynchronous
+   request; a one-shot, 15-second `OneShotPopupGate`, armed only by the
+   native Open recording tap, allows that single window, whose target is
+   still checked against the host allowlist. First observation: the
+   recording menu offers Watch now and Get link, no download, and the
+   recording has no captions. See [PHASE_3.md](PHASE_3.md).

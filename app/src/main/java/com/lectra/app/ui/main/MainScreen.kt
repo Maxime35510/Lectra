@@ -64,6 +64,7 @@ fun MainScreen(
     onDestinationSelected: (StorageDestination) -> Unit,
     onConnectBlackboard: () -> Unit,
     onBrowseCourses: () -> Unit,
+    onOpenMyCourses: () -> Unit,
     onDisconnectBlackboard: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -108,6 +109,7 @@ fun MainScreen(
                 sessionState = sessionState,
                 onConnect = onConnectBlackboard,
                 onBrowseCourses = onBrowseCourses,
+                onOpenMyCourses = onOpenMyCourses,
                 onDisconnect = onDisconnectBlackboard,
             )
             LectureSection(state, onUrlChange, onDetectLecture)
@@ -126,6 +128,7 @@ private fun BlackboardSection(
     sessionState: BlackboardSessionState,
     onConnect: () -> Unit,
     onBrowseCourses: () -> Unit,
+    onOpenMyCourses: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     SectionCard(title = stringResource(R.string.section_blackboard)) {
@@ -147,6 +150,9 @@ private fun BlackboardSection(
         }
         OutlinedButton(onClick = onBrowseCourses, modifier = Modifier.fillMaxWidth()) {
             Text(stringResource(R.string.browse_courses))
+        }
+        Button(onClick = onOpenMyCourses, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.my_courses))
         }
         if (sessionState != BlackboardSessionState.NOT_CHECKED &&
             sessionState != BlackboardSessionState.SIGNED_OUT
@@ -170,6 +176,14 @@ private fun LectureSection(
         onDetectLecture()
     }
     SectionCard(title = stringResource(R.string.section_lecture)) {
+        state.selectedRecording?.let { recording ->
+            Text(recording.title, style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "${recording.courseName} · ${recording.date} · ${recording.duration}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
         OutlinedTextField(
             value = state.urlInput,
             onValueChange = onUrlChange,

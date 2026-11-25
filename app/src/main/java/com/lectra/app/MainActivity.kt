@@ -18,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.ui.main.MainScreen
+import com.lectra.app.ui.catalog.BlackboardCatalogScreen
+import com.lectra.app.ui.catalog.BlackboardCatalogViewModel
 import com.lectra.app.ui.main.MainViewModel
 import com.lectra.app.ui.settings.SettingsScreen
 import com.lectra.app.ui.theme.LectraTheme
@@ -33,6 +35,7 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
     private val sessionViewModel: BlackboardSessionViewModel by viewModels()
+    private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -75,6 +78,14 @@ class MainActivity : ComponentActivity() {
                             screen = AppScreen.MAIN
                         },
                     )
+                    AppScreen.CATALOG -> BlackboardCatalogScreen(
+                        viewModel = catalogViewModel,
+                        onBack = { screen = AppScreen.MAIN },
+                        onUseRecording = { recording ->
+                            viewModel.onRecordingSelected(recording)
+                            screen = AppScreen.MAIN
+                        },
+                    )
                     AppScreen.MAIN -> MainScreen(
                         state = state,
                         sessionState = sessionState,
@@ -87,6 +98,7 @@ class MainActivity : ComponentActivity() {
                         onDestinationSelected = viewModel::onDestinationSelected,
                         onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                         onBrowseCourses = { openBrowser(BlackboardWebPolicy.BLACKBOARD_COURSES) },
+                        onOpenMyCourses = { screen = AppScreen.CATALOG },
                         onDisconnectBlackboard = {
                             WebStorage.getInstance().deleteAllData()
                             CookieManager.getInstance().removeAllCookies {
@@ -114,5 +126,5 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
     }
 
-    private enum class AppScreen { MAIN, SETTINGS, BROWSER }
+    private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG }
 }

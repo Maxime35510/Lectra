@@ -2,6 +2,7 @@ package com.lectra.app.ui.main
 
 import androidx.lifecycle.ViewModel
 import com.lectra.app.model.OutputType
+import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.model.toggle
@@ -113,6 +114,10 @@ class MainViewModel : ViewModel() {
 
     fun onDestinationSelected(destination: StorageDestination) {
         _state.update { it.copy(destination = destination) }
+    }
+
+    fun onRecordingSelected(recording: BlackboardRecording) {
+        _state.update { it.copy(selectedRecording = recording) }
     }
 
     private fun strippedCollaborateLink(input: String): String? {

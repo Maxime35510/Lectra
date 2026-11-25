@@ -1,6 +1,7 @@
 package com.lectra.app.ui.main
 
 import com.lectra.app.model.OutputSelection
+import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.web.LectureLinks
@@ -37,6 +38,7 @@ data class MainUiState(
     val customOutputs: OutputSelection = OutputSelection.QUICK_STUDY,
     val destination: StorageDestination = StorageDestination.PHONE,
     val status: StatusMessage = StatusMessage.IDLE,
+    val selectedRecording: BlackboardRecording? = null,
 ) {
     val outputs: OutputSelection
         get() = when (mode) {
