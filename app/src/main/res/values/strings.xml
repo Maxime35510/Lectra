@@ -9,14 +9,12 @@
     <string name="coming_in_phase">Not implemented yet · Phase %1$d</string>
 
     <!-- Lecture section -->
-    <string name="section_lecture">Lecture</string>
     <string name="url_label">Blackboard or Collaborate link</string>
     <string name="url_placeholder" translatable="false">https://au.bbcollab.com/…</string>
     <string name="url_helper">Paste a Blackboard or Collaborate recording link, or share it to Lectra from your browser.</string>
     <string name="url_access_token_removed">The temporary access token was removed from this link. Lectra never keeps it; fresh access will come from your own Blackboard session.</string>
     <string name="url_received_from_share">Link received from the Share menu. Check it, then tap Detect lecture.</string>
     <string name="url_share_without_link">The shared text did not contain a web link.</string>
-    <string name="detect_lecture">Detect lecture</string>
 
     <string name="url_error_empty">Enter a Blackboard lecture URL.</string>
     <string name="url_error_too_long">This URL is too long.</string>
@@ -31,16 +29,7 @@
     <string name="section_blackboard">Blackboard</string>
     <string name="connect_blackboard">Connect Blackboard</string>
     <string name="browse_courses">Browse my courses</string>
-    <string name="my_courses">My Courses / My Recordings</string>
-    <string name="process_local_media">Process a local media file</string>
     <string name="disconnect_blackboard">Disconnect Blackboard</string>
-    <string name="blackboard_status_not_checked">Session not checked. Open Blackboard to verify it.</string>
-    <string name="blackboard_status_checking">Checking the Blackboard session…</string>
-    <string name="blackboard_status_authenticating">Microsoft sign-in is in progress. Complete SSO and MFA in the page.</string>
-    <string name="blackboard_status_connected">Blackboard session active.</string>
-    <string name="blackboard_status_expired">The Blackboard session expired. Sign in again.</string>
-    <string name="blackboard_status_signed_out">Disconnected. Lectra’s WebView cookies and web storage were cleared.</string>
-    <string name="blackboard_status_error">Blackboard could not be verified. Open it to see the current error.</string>
     <string name="blackboard_browser_title">Blackboard</string>
     <string name="close_browser">Close Blackboard</string>
     <string name="blackboard_navigation_blocked">Navigation was blocked because this domain is not approved for Blackboard or Microsoft sign-in.</string>
@@ -63,41 +52,15 @@
     <string name="destination_phone">Phone</string>
     <string name="destination_drive">Drive</string>
     <string name="destination_both">Both</string>
-    <string name="destination_phone_desc">Phone: Downloads/Lectra/</string>
-    <string name="destination_drive_desc">Google Drive: Lectra/</string>
-    <string name="destination_both_desc">Phone: Downloads/Lectra/ and Google Drive: Lectra/</string>
 
     <!-- Google account section -->
-    <string name="section_google_account">Google account</string>
-    <string name="google_account_none">No Google account connected.</string>
-    <string name="google_account_connect">Connect Google account</string>
-    <string name="google_account_required_hint">Google Drive is selected, but Drive upload is not available yet.</string>
 
     <!-- Status section -->
-    <string name="section_status">Status</string>
-    <string name="status_idle">Idle. Nothing is running.</string>
-    <string name="status_blackboard_link_valid">This is a valid Blackboard link. It can be opened in Lectra’s secured browser. Recording detection is not implemented yet.</string>
-    <string name="status_collaborate_recording_recognised">This is a Blackboard Collaborate recording link. A temporary access token, when present, is used in memory only and is never saved. Recording diagnostics are not implemented yet.</string>
-    <string name="start_processing">Start processing</string>
-    <string name="start_processing_unavailable">Processing is not implemented yet. Nothing will be downloaded, transcribed or uploaded.</string>
 
     <!-- Settings screen -->
     <string name="settings_about">About</string>
     <string name="settings_version">Version %1$s (build %2$d)</string>
-    <string name="settings_storage">Storage</string>
-    <string name="settings_phone_folder">Phone folder</string>
-    <string name="settings_phone_folder_value" translatable="false">Downloads/Lectra/</string>
-    <string name="settings_drive_folder">Google Drive folder</string>
-    <string name="settings_drive_folder_value" translatable="false">Lectra/</string>
-    <string name="settings_features">Features</string>
-    <string name="settings_blackboard_session">Blackboard sign-in and sign-out</string>
-    <string name="settings_transcription_model">Transcription model</string>
-    <string name="settings_google_account">Google account</string>
-    <string name="settings_saved_preferences">Remembered preferences</string>
-    <string name="settings_feature_available">Available in this version.</string>
     <string name="settings_appearance">Appearance</string>
     <string name="settings_theme">Theme</string>
-    <string name="settings_theme_value">Follows the system light or dark setting.</string>
-    <string name="settings_privacy">Privacy</string>
     <string name="settings_privacy_value">Internet access is limited to Blackboard, Blackboard Collaborate and reviewed Microsoft sign-in pages. Lectra never reads or exports passwords, cookies or temporary access tokens.</string>
 </resources>

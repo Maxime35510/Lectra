@@ -9,6 +9,21 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -16,39 +31,59 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.lectra.app.settings.DataStorePreferencesStore
-import com.lectra.app.ui.main.MainScreen
-import com.lectra.app.work.ProcessingJobs
-import kotlinx.coroutines.flow.MutableStateFlow
-import com.lectra.app.ui.media.MediaScreen
-import com.lectra.app.ui.media.MediaViewModel
+import com.lectra.app.settings.ThemeMode
 import com.lectra.app.ui.catalog.BlackboardCatalogScreen
 import com.lectra.app.ui.catalog.BlackboardCatalogViewModel
+import com.lectra.app.ui.downloads.DownloadsScreen
+import com.lectra.app.ui.downloads.DownloadsViewModel
+import com.lectra.app.ui.home.HomeActions
+import com.lectra.app.ui.home.HomeScreen
 import com.lectra.app.ui.main.MainViewModel
+import com.lectra.app.ui.media.MediaViewModel
 import com.lectra.app.ui.settings.SettingsScreen
+import com.lectra.app.ui.settings.SettingsViewModel
 import com.lectra.app.ui.theme.LectraTheme
 import com.lectra.app.ui.web.BlackboardBrowserScreen
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.web.SessionProbe
+import com.lectra.app.work.JobStatus
+import com.lectra.app.work.ProcessingJobs
+import kotlinx.coroutines.flow.MutableStateFlow
+
+/** The four sections of the bottom navigation bar. */
+enum class AppTab(val label: String, val icon: Int) {
+    HOME("Home", R.drawable.ic_home),
+    COURSES("Courses", R.drawable.ic_school),
+    DOWNLOADS("Downloads", R.drawable.ic_download),
+    SETTINGS("Settings", R.drawable.ic_settings),
+}
 
 /**
- * Single activity. Navigation remains local because the small screen set does
- * not justify a navigation library yet.
+ * Single activity with a bottom navigation bar. Navigation stays local: four
+ * tabs and one full-screen browser do not justify a navigation library.
  */
 class MainActivity : ComponentActivity() {
 
+    private val preferences by lazy { DataStorePreferencesStore(applicationContext) }
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory { initializer { MainViewModel(DataStorePreferencesStore(applicationContext)) } }
     }
     private val sessionViewModel: BlackboardSessionViewModel by viewModels()
     private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
     private val mediaViewModel: MediaViewModel by viewModels()
+    private val downloadsViewModel: DownloadsViewModel by viewModels()
+    private val settingsViewModel: SettingsViewModel by viewModels()
+    private val sessionProbe by lazy { SessionProbe(sessionViewModel) }
 
-    /** Incremented when a processing notification asks to show the processing screen. */
-    private val openProcessingRequests = MutableStateFlow(0)
+    /** Incremented when a notification asks to show Downloads. */
+    private val openDownloadsRequests = MutableStateFlow(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -57,82 +92,129 @@ class MainActivity : ComponentActivity() {
         // Only consume the launch intent once (not again after rotation).
         if (savedInstanceState == null) {
             handleShareIntent(intent)
-            handleOpenProcessing(intent)
+            handleOpenDownloads(intent)
+            // Show Home as connected or not according to the real session.
+            val stored = sessionProbe.hasStoredSession()
+            sessionViewModel.onStoredSession(stored)
+            if (stored) sessionProbe.start(this)
         }
 
         setContent {
-            LectraTheme {
-                val state by viewModel.state.collectAsStateWithLifecycle()
-                val sessionState by sessionViewModel.state.collectAsStateWithLifecycle()
-                var screen by rememberSaveable { mutableStateOf(AppScreen.MAIN) }
+            val prefs by preferences.preferences.collectAsStateWithLifecycle(initialValue = null)
+            val dark = when (prefs?.theme ?: ThemeMode.SYSTEM) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            LectraTheme(darkTheme = dark) {
+                val main by viewModel.state.collectAsStateWithLifecycle()
+                val media by mediaViewModel.state.collectAsStateWithLifecycle()
+                val session by sessionViewModel.state.collectAsStateWithLifecycle()
+                val live by ProcessingJobs.state.collectAsStateWithLifecycle()
+                val downloads by downloadsViewModel.state.collectAsStateWithLifecycle()
+                var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
                 // Never save a browser URL: it can carry a short-lived Collaborate token.
-                var browserInitialUrl by remember { mutableStateOf<String?>(null) }
-                BackHandler(enabled = screen == AppScreen.SETTINGS) { screen = AppScreen.MAIN }
+                var browserUrl by remember { mutableStateOf<String?>(null) }
+                var playerVisible by remember { mutableStateOf(false) }
 
-                // A link shared while Settings is open brings the user back to the
-                // main screen. The handled id survives rotation, so each share
-                // event acts exactly once.
-                val openProcessing by openProcessingRequests.collectAsStateWithLifecycle()
-                LaunchedEffect(openProcessing) { if (openProcessing > 0) screen = AppScreen.MEDIA }
-                val processing by ProcessingJobs.state.collectAsStateWithLifecycle()
-                val mediaState by mediaViewModel.state.collectAsStateWithLifecycle()
-
+                val openDownloads by openDownloadsRequests.collectAsStateWithLifecycle()
+                LaunchedEffect(openDownloads) { if (openDownloads > 0) tab = AppTab.DOWNLOADS }
+                // A link shared from another app brings the user to Home, exactly once.
                 var handledShareEventId by rememberSaveable { mutableIntStateOf(0) }
-                LaunchedEffect(state.shareEventId) {
-                    if (state.shareEventId != handledShareEventId) {
-                        handledShareEventId = state.shareEventId
-                        screen = AppScreen.MAIN
+                LaunchedEffect(main.shareEventId) {
+                    if (main.shareEventId != handledShareEventId) {
+                        handledShareEventId = main.shareEventId
+                        tab = AppTab.HOME
+                    }
+                }
+                BackHandler(enabled = browserUrl == null && tab != AppTab.HOME) { tab = AppTab.HOME }
+
+                val openBrowser = { url: String -> browserUrl = url }
+                val disconnect = {
+                    sessionProbe.stop()
+                    WebStorage.getInstance().deleteAllData()
+                    CookieManager.getInstance().removeAllCookies {
+                        CookieManager.getInstance().flush()
+                        sessionViewModel.onSignedOut()
                     }
                 }
 
-                val openBrowser = { url: String ->
-                    browserInitialUrl = url
-                    screen = AppScreen.BROWSER
+                val url = browserUrl
+                if (url != null) {
+                    BlackboardBrowserScreen(
+                        initialUrl = url,
+                        sessionViewModel = sessionViewModel,
+                        onClose = { browserUrl = null },
+                    )
+                    return@LectraTheme
                 }
-                when (screen) {
-                    AppScreen.SETTINGS -> SettingsScreen(onBack = { screen = AppScreen.MAIN })
-                    AppScreen.MEDIA -> MediaScreen(viewModel = mediaViewModel, onBack = { screen = AppScreen.MAIN })
-                    AppScreen.BROWSER -> BlackboardBrowserScreen(
-                        initialUrl = browserInitialUrl ?: BlackboardWebPolicy.BLACKBOARD_HOME,
-                        sessionViewModel = sessionViewModel,
-                        onClose = {
-                            browserInitialUrl = null
-                            screen = AppScreen.MAIN
-                        },
-                    )
-                    AppScreen.CATALOG -> BlackboardCatalogScreen(
-                        viewModel = catalogViewModel,
-                        sessionViewModel = sessionViewModel,
-                        onBack = { screen = AppScreen.MAIN },
-                        onUseRecording = { recording ->
-                            viewModel.onRecordingSelected(recording)
-                            screen = AppScreen.MAIN
-                        },
-                    )
-                    AppScreen.MAIN -> MainScreen(
-                        state = state,
-                        sessionState = sessionState,
-                        onUrlChange = viewModel::onUrlChange,
-                        onDetectLecture = {
-                            viewModel.onDetectLecture()?.let(openBrowser)
-                        },
-                        onOutputToggled = viewModel::onOutputToggled,
-                        onDestinationSelected = viewModel::onDestinationSelected,
-                        onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
-                        onBrowseCourses = { openBrowser(BlackboardWebPolicy.BLACKBOARD_COURSES) },
-                        onOpenMyCourses = { screen = AppScreen.CATALOG },
-                        onDisconnectBlackboard = {
-                            WebStorage.getInstance().deleteAllData()
-                            CookieManager.getInstance().removeAllCookies {
-                                CookieManager.getInstance().flush()
-                                sessionViewModel.onSignedOut()
+
+                Scaffold(
+                    bottomBar = {
+                        if (!playerVisible) {
+                            NavigationBar {
+                                AppTab.entries.forEach { item ->
+                                    NavigationBarItem(
+                                        selected = tab == item,
+                                        onClick = { tab = item },
+                                        icon = { Icon(painterResource(item.icon), null) },
+                                        label = { Text(item.label) },
+                                    )
+                                }
                             }
-                        },
-                        onOpenSettings = { screen = AppScreen.SETTINGS },
-                        onOpenLocalMedia = { screen = AppScreen.MEDIA },
-                        processing = processing,
-                        interruptedTitle = mediaState.resumable?.title?.takeUnless { processing.running },
-                    )
+                        }
+                    },
+                ) { padding ->
+                    // Only the navigation bar's height is used here: each screen's own
+                    // top app bar still handles the status bar.
+                    val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
+                    Box(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom)) {
+                        AnimatedContent(targetState = tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { current ->
+                            when (current) {
+                                AppTab.HOME -> HomeScreen(
+                                    main = main,
+                                    media = media,
+                                    session = session,
+                                    live = live,
+                                    interruptedJobs = downloads.jobs.count { it.status == JobStatus.INTERRUPTED },
+                                    queuedJobs = downloads.jobs.count { it.status == JobStatus.QUEUED },
+                                    actions = HomeActions(
+                                        onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                                        onBrowseCourses = { tab = AppTab.COURSES },
+                                        onUrlChange = viewModel::onUrlChange,
+                                        onDetectLecture = { viewModel.onDetectLecture()?.let(openBrowser) },
+                                        onFilePicked = {
+                                            viewModel.clearRecording()
+                                            mediaViewModel.onFileChosen(it)
+                                        },
+                                        onClearFile = mediaViewModel::clear,
+                                        onClearRecording = viewModel::clearRecording,
+                                        onOutputToggled = viewModel::onOutputToggled,
+                                        onEnqueue = { allow -> mediaViewModel.enqueue(allow) { tab = AppTab.DOWNLOADS } },
+                                        onOpenDownloads = { tab = AppTab.DOWNLOADS },
+                                    ),
+                                )
+                                AppTab.COURSES -> BlackboardCatalogScreen(
+                                    viewModel = catalogViewModel,
+                                    sessionViewModel = sessionViewModel,
+                                    onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                                    onUseRecording = { recording ->
+                                        mediaViewModel.clear()
+                                        viewModel.onRecordingSelected(recording)
+                                        tab = AppTab.HOME
+                                    },
+                                    onBrowserVisibleChange = { playerVisible = it },
+                                )
+                                AppTab.DOWNLOADS -> DownloadsScreen(downloadsViewModel)
+                                AppTab.SETTINGS -> SettingsScreen(
+                                    viewModel = settingsViewModel,
+                                    sessionState = session,
+                                    onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                                    onDisconnectBlackboard = disconnect,
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -141,13 +223,18 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShareIntent(intent)
-        handleOpenProcessing(intent)
+        handleOpenDownloads(intent)
     }
 
-    private fun handleOpenProcessing(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_PROCESSING, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_PROCESSING)
-            openProcessingRequests.value += 1
+    override fun onDestroy() {
+        sessionProbe.stop()
+        super.onDestroy()
+    }
+
+    private fun handleOpenDownloads(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
+            intent.removeExtra(EXTRA_OPEN_DOWNLOADS)
+            openDownloadsRequests.value += 1
         }
     }
 
@@ -159,9 +246,7 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Intent.EXTRA_TEXT)
     }
 
-    private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG, MEDIA }
-
     companion object {
-        const val EXTRA_OPEN_PROCESSING = "com.lectra.app.extra.OPEN_PROCESSING"
+        const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
     }
 }

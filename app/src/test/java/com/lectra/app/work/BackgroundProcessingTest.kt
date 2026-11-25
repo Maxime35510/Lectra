@@ -72,17 +72,25 @@ class BackgroundProcessingTest {
     }
 
     @Test
-    fun `notification texts show real progress`() {
+    fun `notification texts show stage, progress, remaining and elapsed time`() {
         assertEquals("Processing started", ProcessingNotifications.progressText(JobState(stage = JobStage.STARTING)))
         assertEquals(
-            "Downloading speech model · 45%",
+            "Downloading speech model · 45% · Calculating remaining time",
             ProcessingNotifications.progressText(JobState(stage = JobStage.DOWNLOADING_MODEL, stageProgress = 0.449f)),
         )
+        val transcribing = JobState(
+            stage = JobStage.TRANSCRIBING, stageProgress = 0.42f, audioDoneMs = 3_346_000, audioTotalMs = 7_966_697,
+            startedAtMs = 1_000_000, stageRemainingMs = 530_000, totalRemainingMs = 560_000, queuedAfter = 2,
+        )
+        assertEquals("Transcribing · 42% · About 9 min left", ProcessingNotifications.progressText(transcribing))
         assertEquals(
-            "Transcribing · 42% · 00:55:46 of 02:12:46",
-            ProcessingNotifications.progressText(
-                JobState(stage = JobStage.TRANSCRIBING, stageProgress = 0.42f, audioDoneMs = 3_346_000, audioTotalMs = 7_966_697),
-            ),
+            listOf("Audio 00:55:46 of 02:12:46", "Elapsed 6 min · Total: about 10 min left", "2 more in the queue"),
+            ProcessingNotifications.progressDetails(transcribing, nowMs = 1_000_000 + 6 * 60_000 + 5_000),
+        )
+        assertEquals(
+            "Elapsed 6 min · Total: calculating remaining time",
+            ProcessingNotifications.progressDetails(transcribing.copy(totalRemainingMs = null, audioTotalMs = 0, queuedAfter = 0), 1_000_000 + 6 * 60_000)
+                .single(),
         )
         assertEquals("100%", ProcessingNotifications.percent(1.4f))
         assertEquals(
@@ -93,21 +101,6 @@ class BackgroundProcessingTest {
             "The phone stopped Lectra while it was processing \"Week 5\". The work done so far is saved.",
             ProcessingNotifications.interruptedText("Week 5", 0f),
         )
-    }
-
-    @Test
-    fun `only one job can be submitted at a time`() {
-        ProcessingJobs.dismiss()
-        val request = ProcessingRequest(
-            spec = com.lectra.app.media.MediaJobSpec("0f8fad5b-d9cb-469f-a165-70867728950e", "content://x/1", "a.m4a", setOf(MediaOutput.TRANSCRIPT_TXT)),
-            title = "a", probe = null, durationUs = 1, allowModelDownload = false,
-        )
-        assertTrue(ProcessingJobs.submit(request))
-        assertFalse(ProcessingJobs.submit(request))
-        assertEquals(request, ProcessingJobs.takePending())
-        ProcessingJobs.update { it.copy(running = false) }
-        ProcessingJobs.dismiss()
-        assertFalse(ProcessingJobs.state.value.running)
     }
 
     private fun createTempDir(): File = java.nio.file.Files.createTempDirectory("lectra").toFile()

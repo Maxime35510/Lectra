@@ -1,0 +1,182 @@
+# Phase 5.5 — Interface redesign and downloads manager
+
+## Summary
+
+Phase 5.5 (owner's decision, 2026-11-26, before Google Drive) turns Lectra
+into a simple, modern Material 3 app for several users and phones:
+
+- **Bottom navigation** with four sections: Home, Courses, Downloads,
+  Settings. History is part of Downloads. Theme System / Light / Dark.
+- **Home** follows the real Blackboard session.
+- **Downloads** is a real downloads manager: persistent queue (one CPU job at
+  a time) and history, progress, remaining time, reorder, cancel, resume,
+  retry, open, share, explicit deletion of output files.
+- **Remaining time (ETA)** in the app and the notification, from the speed
+  measured on the phone.
+- **Courses**: expandable modules, recording counts, search, refresh, last
+  update, NEW recordings, statuses, multi-selection.
+- **Settings**: accounts, phone folder (system folder picker), storage and
+  temporary files, processing preferences, notifications, theme.
+
+There is no new library. Whisper settings, models, languages, threads and
+the old modes are not reintroduced.
+
+## Navigation and Home
+
+`MainActivity` holds a Material 3 `NavigationBar` and switches four screens
+with a cross-fade. It uses no navigation library: four tabs and one
+full-screen browser do not justify one. The Blackboard sign-in browser and
+the Collaborate player hide the bar.
+
+Home adapts to the session state:
+
+| Session | Home shows |
+|---|---|
+| Not connected, expired, error | One card: Connect Blackboard. No Blackboard control that needs a session |
+| Checking | "Checking your session…", no controls yet |
+| Connected, or session saved | Browse my courses, Paste URL |
+| Always | Import local media file, Outputs (Video MP4, Audio M4A, Transcript TXT), Destination |
+
+The **selected source card** appears only when a local file or a recording
+is actually selected. A Blackboard recording shows "Download unavailable"
+and cannot be started. Phone is the only destination that can be chosen.
+Google Drive and Both are shown disabled until Phase 6.
+
+**Session check at launch** (`web/SessionProbe`). When Blackboard cookies
+exist (only their presence is checked; values are never read), an
+off-screen WebView with the browser's rules (host allowlist, HTTPS, no
+JavaScript bridge) loads My Courses. Lectra concludes on the page where
+navigation settles (6 s without a new page). This was measured on the phone:
+Ultra first loads its page shell, which looks authenticated, and redirects
+to the sign-in page only afterwards. Sign-in pages may also be a step of a
+silent single sign-on.
+
+## Downloads manager
+
+- `work/JobRecord`: the job's fixed specification (source, outputs,
+  destination, **folder chosen at creation**, model download consent,
+  Blackboard account and recording if any). It also holds status
+  (QUEUED, RUNNING, INTERRUPTED, COMPLETED, CANCELLED, FAILED), queue order,
+  times, message and published files.
+- `work/JobRepository`: one small `.job` file (java.util.Properties) per job
+  in `files/jobs/`, written atomically, excluded from backups. A database was
+  not needed for tens of records read and written whole. When the process
+  starts, a job still marked RUNNING becomes INTERRUPTED if its checkpoint
+  exists, otherwise FAILED. Interrupted jobs from Phase 5 (checkpoint only)
+  are added to the history.
+- `ProcessingService` works through the queue: one job at a time, the next
+  one starts automatically, and an existing checkpoint is resumed. Cancelling
+  the running job lets the queue continue. An Android interruption (time
+  limit, service destroyed) stops the queue: the running job becomes
+  INTERRUPTED and the others stay queued.
+- Actions: Cancel (running), Remove from queue, Move up/down, Resume, Save
+  text so far, Retry (checks that the original is still readable), Open
+  (system viewer), Share TXT, Delete files (with confirmation; only Lectra's
+  outputs, never the imported original), Remove from history (files kept).
+- Filters All / Active / Completed, and search by title.
+- The live state is published to the screens at most once per second and to
+  the notification at most every 2 seconds, immediately when a stage changes.
+  Before this, the screen was redrawn several times per second during audio
+  preparation (measured: the phone's UI dump could not even capture an idle
+  screen).
+- Open Drive folder, Copy Drive link and Upload status arrive with Phase 6.
+
+## Remaining time (ETA)
+
+- **Current stage** (`RateEstimator`): uses the speed observed during this
+  stage on this phone, smoothed by an exponential moving average (time
+  constant 30 s). No estimate is shown before 8 s and 0.5 % of progress:
+  "Calculating remaining time". It restarts at every stage.
+- **Whole job** (`EtaPlanner`): the current stage plus each later stage at
+  the speed this phone measured in earlier jobs (`SpeedProfile`, stored in
+  DataStore, averaged half and half). Speeds are kept separately for video
+  copy, audio copy, audio preparation and transcription. If one later stage
+  has never been measured, the total shows "Calculating remaining time".
+  There is no built-in figure for any phone.
+- Shown in the app and the notification: stage, real %, remaining time of
+  the stage, audio processed and total duration, elapsed time, total
+  remaining time, title and queue length. After a resume, elapsed time
+  restarts.
+
+## Courses
+
+- `catalog/CatalogState`: per-account snapshot (courses, recordings per
+  module, scan times, known recording IDs with first-seen time, NEW IDs),
+  stored in `files/catalog/<account key>.catalog`, app-private. The
+  **account key** is the first 16 hex characters of SHA-256 of the name shown
+  in Blackboard's navigation. The name itself is never stored.
+- **NEW** is separate from **Not processed**. The first scan of a module only
+  learns its recordings. A later scan marks unseen IDs as NEW until they are
+  opened or used. An empty read (a page that did not render) never erases a
+  known list and does not count as a scan. Otherwise the next real read
+  would mark every recording as NEW.
+- **Statuses** come from Lectra's jobs (Queued, Processing, Completed,
+  Failed), then from what the provider offers: **Download unavailable**
+  unless a download is explicitly offered.
+- **Multi-selection** works. **Add to queue stays disabled**: acquisition
+  from Collaborate is blocked (downloads are not offered, PHASE_4.md). Lectra
+  never presents it as possible.
+- Modules expand and are read one at a time through Blackboard's own pages
+  (same WebView as Phase 3, no unofficial API). Opening a module that was
+  read more than 15 minutes ago reads it again. Refresh re-reads the course
+  list and the open modules. "Check all modules" reads every module.
+- The cached catalog of the last account is shown at once, before the
+  refresh.
+
+## Settings
+
+| Section | Content |
+|---|---|
+| Accounts | Blackboard: state, Connect / Disconnect. Google Drive: placeholder for Phase 6 (drive.file only) |
+| Storage | Phone folder: Downloads/Lectra by default, **Change folder** (Android folder picker, persisted read/write grant), back to Downloads/Lectra. Revoked or deleted folder detected. Free space, temporary files, Delete temporary files (keeps queued and interrupted jobs) |
+| Google Drive folder | My Drive/Lectra by default, per account with Google's picker in Phase 6 |
+| Processing | Default destination (Phone; Drive and Both disabled). Wi-Fi only for transfers (applies to the speech model now). Process while charging only. Delete after verified upload (disabled until Phase 6, off by default) |
+| Notifications | Sound when a job finishes (off by default; a separate channel is used only when on). Link to Android's notification settings |
+| Appearance | System / Light / Dark |
+
+A new folder applies only to new jobs. A job that cannot write to its folder
+any more fails with a clear message, and Retry then uses the current folder.
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `ACCESS_NETWORK_STATE` (new, normal permission) | "Wi-Fi only for transfers" checks whether the network is metered |
+
+No storage permission: the chosen folder uses the Storage Access Framework
+(a grant for that folder only).
+
+## Results on the owner's phone (HONOR 600 Pro, Android 17)
+
+Silent tests with synthetic speech files. The media volume was not touched.
+
+| Check | Result | How |
+|---|---|---|
+| Navigation between the four sections | Pass | uiautomator, each tab |
+| Home disconnected (session expired) | Pass | "Checking your session…" then Connect Blackboard only |
+| Session probe | Pass after fix | First build concluded too early on Ultra's page shell. Fixed: wait for navigation to settle |
+| Import without Blackboard connection | Pass | Local file imported and transcribed while signed out |
+| ETA in app and notification | Pass | "Calculating remaining time", then "Less than 1 min left"; total ETA on the 2 h 12 file during audio preparation: "about 18 min", then "about 16 min" (learned speeds) |
+| Queue | Pass | 3 jobs; reorder (tech moved before JFK); cancel of the running job: queue continued tech, then JFK |
+| Recovery after the process is killed | Pass | Install killed a running job: Home "1 job was interrupted", Downloads Interrupted with Resume; Resume continued |
+| History after restart | Pass | force-stop, relaunch: 4 jobs, partial transcript of the cancelled job listed |
+| Delete output files | Pass | Confirmation dialog; output removed, original `lectra_speech_jfk.m4a` kept |
+| Change of local folder | Pass | Folder picker, Download/LectraTest; next transcript written there, not in Downloads/Lectra; Open worked; reset to default |
+| Process while charging only | Pass | Unplug simulated with ADB: "Waiting for a charger", "Start now anyway" ran the job; battery state reset |
+| Search | Pass | "noisy" filters to one job |
+| Light and dark themes | Pass | Screenshots of Home (dark) and Downloads (light); status-bar overlap found and fixed |
+| No Whisper or background regression | Pass | Technical sample WER 3.6 % (same as Phase 5); jobs ran in the foreground service, notifications silent |
+| Existing files kept | Pass | Phase 5 outputs and test inputs untouched |
+| Courses connected, NEW detection, account separation | <!-- COURSES --> |
+
+Unit tests: 103 passing (queue, codec, ETA, catalog, NEW, statuses,
+account key, notification texts). Lint: no warnings.
+
+## Limitations
+
+- Adding Blackboard recordings to the queue remains blocked while
+  Collaborate does not offer downloads.
+- The queue starts from the app (Android does not allow starting a
+  foreground service from the background). With "charging only", plugging in
+  while Lectra is open starts it.
+- Google Drive (Phase 6) is not started.

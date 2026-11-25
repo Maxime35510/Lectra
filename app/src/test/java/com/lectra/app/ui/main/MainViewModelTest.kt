@@ -124,11 +124,13 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `destination selection is stored`() {
+    fun `Google Drive destinations stay unavailable before Phase 6`() {
         val vm = MainViewModel()
         vm.onDestinationSelected(StorageDestination.PHONE_AND_DRIVE)
-        assertEquals(StorageDestination.PHONE_AND_DRIVE, vm.state.value.destination)
-        assertTrue(vm.state.value.destination.usesGoogleDrive)
+        assertEquals(StorageDestination.PHONE, vm.state.value.destination)
+        vm.onDestinationSelected(StorageDestination.GOOGLE_DRIVE)
+        assertEquals(StorageDestination.PHONE, vm.state.value.destination)
+        assertTrue(StorageDestination.PHONE_AND_DRIVE.usesGoogleDrive)
     }
 
     @Test

@@ -1,0 +1,182 @@
+package com.lectra.app.ui.downloads
+
+import android.app.Application
+import android.content.Intent
+import androidx.core.net.toUri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.lectra.app.media.MediaPipeline
+import com.lectra.app.media.MediaProbe
+import com.lectra.app.settings.DataStorePreferencesStore
+import com.lectra.app.storage.OutputFolder
+import com.lectra.app.work.JobOutputRef
+import com.lectra.app.work.JobQueue
+import com.lectra.app.work.JobRecord
+import com.lectra.app.work.JobRepository
+import com.lectra.app.work.JobState
+import com.lectra.app.work.JobStatus
+import com.lectra.app.work.ProcessingJobs
+import com.lectra.app.work.ProcessingService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class DownloadsFilter(val label: String) { ALL("All"), ACTIVE("Active"), COMPLETED("Completed") }
+
+data class DownloadsUiState(
+    val loaded: Boolean = false,
+    val jobs: List<JobRecord> = emptyList(),
+    val filter: DownloadsFilter = DownloadsFilter.ALL,
+    val query: String = "",
+    val message: String? = null,
+) {
+    val visible: List<JobRecord>
+        get() = jobs.filter { job ->
+            JobQueue.matches(job, query) && when (filter) {
+                DownloadsFilter.ALL -> true
+                DownloadsFilter.ACTIVE -> job.status.isActive
+                DownloadsFilter.COMPLETED -> job.status == JobStatus.COMPLETED
+            }
+        }.sortedWith(
+            // Running first, then the queue in order, then the history (newest first).
+            compareBy<JobRecord>({ rank(it.status) }, { if (it.status == JobStatus.QUEUED) it.order else 0 })
+                .thenByDescending { it.finishedAt ?: it.createdAt },
+        )
+
+    val queuedIds: List<String> get() = JobQueue.queued(jobs).map { it.id }
+
+    private fun rank(status: JobStatus) = when (status) {
+        JobStatus.RUNNING -> 0
+        JobStatus.INTERRUPTED -> 1
+        JobStatus.QUEUED -> 2
+        else -> 3
+    }
+}
+
+/** Queue and history actions. Processing itself stays in [ProcessingService]. */
+class DownloadsViewModel(application: Application) : AndroidViewModel(application) {
+    private val pipeline = MediaPipeline(application)
+    private val preferences = DataStorePreferencesStore(application)
+    private val _state = MutableStateFlow(DownloadsUiState())
+    val state: StateFlow<DownloadsUiState> = _state.asStateFlow()
+    val live: StateFlow<JobState> = ProcessingJobs.state
+    val waitingForCharger: StateFlow<Boolean> = ProcessingJobs.waitingForCharger
+
+    init {
+        viewModelScope.launch {
+            JobRepository.get(application).jobs.collect { jobs -> _state.update { it.copy(loaded = true, jobs = jobs) } }
+        }
+    }
+
+    private suspend fun repository() = JobRepository.get(getApplication())
+
+    fun setFilter(filter: DownloadsFilter) = _state.update { it.copy(filter = filter) }
+    fun setQuery(query: String) = _state.update { it.copy(query = query.take(100)) }
+    fun dismissMessage() = _state.update { it.copy(message = null) }
+
+    fun cancel(job: JobRecord) {
+        viewModelScope.launch {
+            when (job.status) {
+                JobStatus.RUNNING -> ProcessingService.cancel(getApplication(), job.id)
+                JobStatus.QUEUED -> {
+                    repository().update(job.id) { it.copy(status = JobStatus.CANCELLED, finishedAt = System.currentTimeMillis()) }
+                    releaseSource(job)
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    fun move(job: JobRecord, delta: Int) {
+        viewModelScope.launch { repository().move(job.id, delta) }
+    }
+
+    /** Continues an interrupted job from its checkpoint, before the other queued jobs. */
+    fun resume(job: JobRecord) {
+        viewModelScope.launch {
+            val repo = repository()
+            val first = (JobQueue.queued(repo.jobs.value).minOfOrNull { it.order } ?: 0) - 1
+            // "Elapsed" restarts: the time the job spent interrupted is not processing time.
+            repo.update(job.id) { it.copy(status = JobStatus.QUEUED, order = first, message = null, startedAt = null) }
+            ProcessingService.startQueue(getApplication())
+        }
+    }
+
+    /** Runs a failed (or cancelled) job again from the start. */
+    fun retry(job: JobRecord) {
+        viewModelScope.launch {
+            val readable = withContext(Dispatchers.IO) {
+                runCatching { MediaProbe.probe(getApplication(), job.sourceUri.toUri()) }.isSuccess
+            }
+            if (!readable) {
+                _state.update { it.copy(message = "The original file is no longer available. Import it again from Home.") }
+                return@launch
+            }
+            // An explicit retry may use the current folder if the job's folder is gone.
+            val folderOk = job.folderUri == null ||
+                withContext(Dispatchers.IO) { OutputFolder.state(getApplication(), job.folderUri) } == OutputFolder.State.OK
+            val folder = if (folderOk) job.folderUri else preferences.preferences.first().folderUri
+            val repo = repository()
+            repo.update(job.id) {
+                it.copy(
+                    status = JobStatus.QUEUED, order = repo.jobs.value.maxOf { j -> j.order } + 1, folderUri = folder,
+                    allowModelDownload = true, startedAt = null, finishedAt = null, message = null,
+                )
+            }
+            ProcessingService.startQueue(getApplication())
+        }
+    }
+
+    /** "Process while charging only" is on: run the queue now anyway, once. */
+    fun startNow() = ProcessingService.startQueue(getApplication(), ignoreCharging = true)
+
+    /** Starts the queue when the phone is plugged in while Lectra is open. */
+    fun onChargerConnected() {
+        if (waitingForCharger.value && JobQueue.next(_state.value.jobs) != null) ProcessingService.startQueue(getApplication())
+    }
+
+    /** Publishes the text of an interrupted job and closes it. */
+    fun savePartial(job: JobRecord) {
+        viewModelScope.launch {
+            val checkpoint = withContext(Dispatchers.IO) { pipeline.checkpoint(job.id) }
+            val partial = checkpoint?.let { pipeline.savePartialAndDiscard(it, job.folderUri) }
+            repository().update(job.id) {
+                it.copy(
+                    status = JobStatus.CANCELLED, finishedAt = System.currentTimeMillis(),
+                    message = if (partial == null) "Nothing had been transcribed yet." else "The text transcribed so far was saved.",
+                    results = listOfNotNull(partial?.contentUri?.let { uri -> JobOutputRef(partial.output, partial.fileName, partial.sizeBytes, uri, true) }),
+                )
+            }
+            releaseSource(job)
+        }
+    }
+
+    /** Deletes the job's output files (never the imported original). The history entry stays. */
+    fun deleteFiles(job: JobRecord) {
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) { job.results.count { OutputFolder.delete(getApplication(), it.contentUri.toUri()) } }
+            repository().update(job.id) { it.copy(results = emptyList(), message = "Output files deleted ($deleted).") }
+        }
+    }
+
+    /** Removes the entry from the history. Output files are kept; an interrupted job's work is discarded. */
+    fun removeFromHistory(job: JobRecord) {
+        if (job.status == JobStatus.RUNNING) return
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { if (pipeline.hasCheckpoint(job.id)) pipeline.discard(job.id) }
+            releaseSource(job)
+            repository().remove(job.id)
+        }
+    }
+
+    private fun releaseSource(job: JobRecord) {
+        runCatching {
+            getApplication<Application>().contentResolver.releasePersistableUriPermission(job.sourceUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+}

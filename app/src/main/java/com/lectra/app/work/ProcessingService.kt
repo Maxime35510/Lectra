@@ -4,6 +4,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.os.BatteryManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -13,13 +15,19 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.lectra.app.media.MediaException
+import com.lectra.app.media.MediaJobSpec
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.MediaOutputFile
 import com.lectra.app.media.MediaPipeline
+import com.lectra.app.media.MediaProbe
 import com.lectra.app.media.SystemInterruption
+import com.lectra.app.settings.DataStorePreferencesStore
+import com.lectra.app.storage.OutputFolder
+import com.lectra.app.transcription.DevicePolicy
 import com.lectra.app.transcription.ModelException
 import com.lectra.app.transcription.ModelManager
 import com.lectra.app.transcription.TranscriptFormat
+import com.lectra.app.transcription.TranscriptionSpec
 import com.lectra.app.transcription.WhisperModels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -29,44 +37,65 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Foreground service that runs one processing job (model download, audio
- * preparation, remux, Whisper transcription, publication) independently of
- * any screen. Type `mediaProcessing` on Android 15+, `dataSync` before.
+ * Foreground service that works through the persistent queue, one job at a
+ * time (one CPU-heavy job is enough for any phone): model download, audio
+ * preparation, remux, Whisper, publication. Type `mediaProcessing` on
+ * Android 15+, `dataSync` before. It runs independently of any screen.
  *
- * Android may still stop it (time limit, low memory, user "Stop" in the task
- * manager). The job's checkpoint is kept on disk in that case, and Lectra
- * offers to resume it.
+ * Android may still stop it (time limit, low memory, task manager). The
+ * running job's checkpoint is then kept and the job is shown as interrupted;
+ * queued jobs stay queued.
  */
 class ProcessingService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private var job: Job? = null
+    private var loop: Job? = null
+    private var current: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var lastNotified = 0L
+
+    @Volatile
+    private var stopRequest: SystemInterruption? = null
+
+    /** The user chose "Start now" although "Process while charging only" is on. */
+    @Volatile
+    private var ignoreCharging = false
+
+    private val estimator = RateEstimator()
+    private var currentStep: Any? = null
+
+    /** Latest state of the running job; published to the screens at most once per second. */
+    private var latest = JobState()
+    private var lastPublished = 0L
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_CANCEL -> {
-                job?.cancel(CancellationException(USER_CANCEL))
-                if (job == null) stopSelf()
+                val id = intent.getStringExtra(EXTRA_JOB_ID)
+                if (id == null || id == ProcessingJobs.state.value.jobId) current?.cancel(CancellationException(USER_CANCEL))
+                if (loop == null) stopSelf()
             }
-            ACTION_START -> start()
-            else -> if (job == null) stopSelf()
+            ACTION_START -> {
+                if (intent.getBooleanExtra(EXTRA_IGNORE_CHARGING, false)) ignoreCharging = true
+                start()
+            }
+            else -> if (loop == null) stopSelf()
         }
-        // A restarted service would have no job to run: the checkpoint is
-        // resumed explicitly by the user instead.
+        // A restarted service would have no user decision behind it: an
+        // interrupted job is resumed by the user instead.
         return START_NOT_STICKY
     }
 
     private fun start() {
         ProcessingNotifications.createChannels(this)
-        val notification = ProcessingNotifications.progress(this, ProcessingJobs.state.value)
+        val notification = ProcessingNotifications.progress(this, ProcessingJobs.state.value.copy(stage = JobStage.STARTING))
         val type = if (Build.VERSION.SDK_INT >= 35) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         } else {
@@ -77,114 +106,207 @@ class ProcessingService : Service() {
             startForeground(ProcessingNotifications.PROGRESS_ID, notification, type)
         } catch (e: Exception) {
             // For example ForegroundServiceStartNotAllowedException or a used-up time quota.
-            ProcessingJobs.takePending()
+            // Queued jobs stay queued; the user can start them again from Downloads.
             ProcessingJobs.update {
-                it.copy(
-                    running = false, outcome = JobOutcome.FAILED,
-                    message = "Android did not allow background processing to start (${e.javaClass.simpleName}).",
-                )
+                JobState(outcome = JobOutcome.FAILED, message = "Android did not allow background processing to start (${e.javaClass.simpleName}).")
             }
-            if (canNotify(this)) ProcessingNotifications.showFinished(this, ProcessingJobs.state.value)
             stopSelf()
             return
         }
-        if (job != null) return
-        val request = ProcessingJobs.takePending() ?: run {
-            stopSelf()
-            return
-        }
+        if (loop != null) return
+        stopRequest = null
         acquireWakeLock()
         ProcessingNotifications.cancelFinished(this)
-        job = scope.launch { run(request) }
+        loop = scope.launch { runQueue() }
     }
 
-    private suspend fun run(request: ProcessingRequest) {
-        val pipeline = MediaPipeline(applicationContext)
-        val totalMs = request.durationUs / 1000
+    private suspend fun runQueue() {
+        val repository = JobRepository.get(applicationContext)
+        val preferences = DataStorePreferencesStore(applicationContext)
         val heartbeat = scope.launch {
             while (isActive) {
                 InterruptionWatchdog.arm(applicationContext)
                 delay(InterruptionWatchdog.HEARTBEAT_MS)
             }
         }
+        var waiting = false
         try {
-            val transcription = request.spec.transcription
-            if (MediaOutput.TRANSCRIPT_TXT in request.spec.outputs && transcription != null) {
-                downloadModelIfNeeded(transcription.modelId, request.allowModelDownload)
+            while (stopRequest == null) {
+                val next = JobQueue.next(repository.jobs.value) ?: break
+                if (preferences.preferences.first().chargingOnly && !ignoreCharging && !isCharging()) {
+                    waiting = true
+                    break
+                }
+                val child = scope.launch { runOne(repository, next) }
+                current = child
+                child.join()
+                current = null
             }
+        } finally {
+            heartbeat.cancel()
+            InterruptionWatchdog.disarm(applicationContext)
+            ProcessingJobs.setWaitingForCharger(waiting)
+            withContext(NonCancellable + Dispatchers.Main) {
+                // A job added while the last one was finishing: keep going.
+                val more = stopRequest == null && !waiting && JobQueue.next(repository.jobs.value) != null
+                if (more) {
+                    loop = scope.launch { runQueue() }
+                } else {
+                    loop = null
+                    ignoreCharging = false
+                    releaseWakeLock()
+                    ServiceCompat.stopForeground(this@ProcessingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                    stopSelf()
+                }
+            }
+        }
+    }
+
+    private suspend fun runOne(repository: JobRepository, queued: JobRecord) {
+        val pipeline = MediaPipeline(applicationContext)
+        val preferences = DataStorePreferencesStore(applicationContext)
+        val record = repository.update(queued.id) {
+            it.copy(status = JobStatus.RUNNING, startedAt = it.startedAt ?: System.currentTimeMillis(), message = null)
+        } ?: return
+        val resume = withContext(Dispatchers.IO) { pipeline.checkpoint(record.id) }
+        currentStep = null
+        latest = JobState(
+            jobId = record.id, title = record.title, running = true, stage = JobStage.STARTING,
+            startedAtMs = record.startedAt ?: System.currentTimeMillis(), audioTotalMs = record.durationUs / 1000,
+            queuedAfter = JobQueue.queued(repository.jobs.value).size,
+        )
+        ProcessingJobs.update { latest }
+        notifyProgress()
+        try {
+            if (record.folderUri != null) {
+                val folder = withContext(Dispatchers.IO) { OutputFolder.state(applicationContext, record.folderUri) }
+                if (folder != OutputFolder.State.OK) {
+                    throw MediaException(
+                        "The folder chosen in Settings is no longer available. Choose it again or use " +
+                            "${OutputFolder.DEFAULT_LABEL} in Settings, then retry.",
+                    )
+                }
+            }
+            val transcribe = MediaOutput.TRANSCRIPT_TXT in record.outputs
+            if (transcribe) downloadModelIfNeeded(record.allowModelDownload, preferences.preferences.first().wifiOnly)
+            val probe = withContext(Dispatchers.IO) { runCatching { MediaProbe.probe(applicationContext, record.sourceUri.toUri()) }.getOrNull() }
+            val durationUs = probe?.durationUs ?: record.durationUs
+            val totalMs = durationUs / 1000
+            val speeds = preferences.preferences.first().speeds
+            val steps = MediaOutput.entries.filter { it in record.outputs || (transcribe && it == MediaOutput.WHISPER_WAV) }
+                .filter { it !in resume?.completed.orEmpty() }
+            val spec = MediaJobSpec(
+                id = record.id, sourceUri = record.sourceUri, displayName = record.displayName, outputs = record.outputs,
+                transcription = if (transcribe) {
+                    TranscriptionSpec(DevicePolicy.DEFAULT_MODEL_ID, DevicePolicy.LANGUAGE, TranscriptionSpec.DEFAULT_PROMPT, DevicePolicy.threads())
+                } else {
+                    null
+                },
+            )
             val results = pipeline.run(
-                spec = request.spec,
-                title = request.title,
-                probe = request.probe,
-                durationUs = request.durationUs,
-                resume = request.resume,
+                spec = spec,
+                title = record.title,
+                probe = probe,
+                durationUs = durationUs,
+                resume = resume,
+                folderUri = record.folderUri,
                 onProgress = { p ->
                     val stage = when (p.output) {
                         MediaOutput.WHISPER_WAV -> JobStage.PREPARING_AUDIO
                         MediaOutput.TRANSCRIPT_TXT -> JobStage.TRANSCRIBING
                         else -> JobStage.COPYING_MEDIA
                     }
+                    val stageRemaining = estimate(p.output, p.fraction)
+                    val later = steps.drop(steps.indexOf(p.output) + 1).map(::kindOf)
                     publish {
                         it.copy(
                             stage = stage, stageProgress = p.fraction, overallProgress = p.overall,
                             audioDoneMs = if (stage == JobStage.TRANSCRIBING) (totalMs * p.fraction).toLong() else it.audioDoneMs,
                             audioTotalMs = totalMs,
+                            stageRemainingMs = stageRemaining,
+                            totalRemainingMs = EtaPlanner.globalRemainingMs(stageRemaining, later, totalMs, speeds),
                         )
                     }
                 },
                 onTranscriptSegment = { segment ->
-                    ProcessingJobs.update { it.copy(liveLines = (it.liveLines + TranscriptFormat.line(segment)).takeLast(LIVE_LINES)) }
+                    publish { it.copy(liveLines = (it.liveLines + TranscriptFormat.line(segment)).takeLast(LIVE_LINES)) }
+                },
+                onStepTimed = { output, elapsedMs ->
+                    if (elapsedMs > 0 && totalMs > 0) {
+                        scope.launch { preferences.update { it.copy(speeds = it.speeds.with(kindOf(output), totalMs.toDouble() / elapsedMs)) } }
+                    }
                 },
             )
-            releaseSource(request.spec.sourceUri)
-            finish(JobOutcome.COMPLETED, null, results)
+            releaseSource(record.sourceUri)
+            finish(repository, record, JobOutcome.COMPLETED, null, results)
         } catch (e: SystemInterruption) {
-            finish(JobOutcome.INTERRUPTED, e.message, emptyList())
+            finish(repository, record, JobOutcome.INTERRUPTED, e.message, emptyList())
         } catch (e: CancellationException) {
-            releaseSource(request.spec.sourceUri)
-            finish(JobOutcome.CANCELLED, null, listOfNotNull(pipeline.lastPartialTranscript))
+            releaseSource(record.sourceUri)
+            finish(repository, record, JobOutcome.CANCELLED, null, listOfNotNull(pipeline.lastPartialTranscript))
         } catch (e: MediaException) {
-            releaseSource(request.spec.sourceUri)
-            finish(JobOutcome.FAILED, e.message, listOfNotNull(pipeline.lastPartialTranscript))
+            // The source stays readable so that the user can retry.
+            finish(repository, record, JobOutcome.FAILED, e.message, listOfNotNull(pipeline.lastPartialTranscript))
         } catch (e: ModelException) {
-            finish(JobOutcome.FAILED, e.message, emptyList())
+            finish(repository, record, JobOutcome.FAILED, e.message, emptyList())
         } catch (e: Exception) {
-            releaseSource(request.spec.sourceUri)
-            finish(JobOutcome.FAILED, "Processing failed (${e.javaClass.simpleName}).", listOfNotNull(pipeline.lastPartialTranscript))
-        } finally {
-            heartbeat.cancel()
-            InterruptionWatchdog.disarm(applicationContext)
-            withContext(NonCancellable + Dispatchers.Main) {
-                job = null
-                releaseWakeLock()
-                ServiceCompat.stopForeground(this@ProcessingService, ServiceCompat.STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
+            finish(repository, record, JobOutcome.FAILED, "Processing failed (${e.javaClass.simpleName}).", listOfNotNull(pipeline.lastPartialTranscript))
         }
     }
 
-    private suspend fun downloadModelIfNeeded(modelId: String, allowed: Boolean) {
-        val model = WhisperModels.byId(modelId) ?: throw MediaException("Unknown speech model.")
+    /** Smoothed remaining time of the current step, restarted for every new step. */
+    private fun estimate(step: Any, fraction: Float): Long? {
+        val now = SystemClock.elapsedRealtime()
+        if (step != currentStep) {
+            currentStep = step
+            estimator.start(now, fraction)
+        } else {
+            estimator.update(now, fraction)
+        }
+        return estimator.remainingMs(fraction)
+    }
+
+    private fun kindOf(output: MediaOutput) = when (output) {
+        MediaOutput.VIDEO_MP4 -> StageKind.VIDEO_COPY
+        MediaOutput.AUDIO_M4A -> StageKind.AUDIO_COPY
+        MediaOutput.WHISPER_WAV -> StageKind.AUDIO_PREPARATION
+        MediaOutput.TRANSCRIPT_TXT -> StageKind.TRANSCRIPTION
+    }
+
+    private suspend fun downloadModelIfNeeded(allowed: Boolean, wifiOnly: Boolean) {
+        val model = WhisperModels.byId(DevicePolicy.DEFAULT_MODEL_ID) ?: throw MediaException("Unknown speech model.")
         val manager = ModelManager(applicationContext)
         if (manager.isInstalled(model)) return
-        if (!allowed) throw MediaException("The speech model needs to be downloaded first.")
-        publish { it.copy(stage = JobStage.DOWNLOADING_MODEL, stageProgress = 0f) }
+        if (!allowed) throw MediaException("The speech model needs to be downloaded first. Retry and accept the download.")
+        if (wifiOnly && isMeteredNetwork()) {
+            throw MediaException("The speech model is downloaded on Wi-Fi only (Settings). Connect to Wi-Fi, then retry.")
+        }
+        publish { it.copy(stage = JobStage.DOWNLOADING_MODEL, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null) }
         manager.download(model) { done, total ->
-            publish { it.copy(stage = JobStage.DOWNLOADING_MODEL, stageProgress = done.toFloat() / total) }
+            val fraction = done.toFloat() / total
+            val remaining = estimate(StageKind.MODEL_DOWNLOAD, fraction)
+            publish { it.copy(stage = JobStage.DOWNLOADING_MODEL, stageProgress = fraction, stageRemainingMs = remaining, totalRemainingMs = null) }
         }
     }
 
     /**
-     * Updates the shared state, and the notification when a new stage starts
-     * or at most every 2 seconds: often enough for a real percentage, without
-     * keeping the notification shade constantly busy.
+     * Updates the shared state at most once per second, and the notification
+     * at most every 2 seconds, both at once when a new stage starts: often
+     * enough for a real percentage, without redrawing the screen or the
+     * notification shade many times per second.
      */
+    @Synchronized
     private fun publish(transform: (JobState) -> JobState) {
         val previousStage = ProcessingJobs.state.value.stage
-        ProcessingJobs.update(transform)
-        val state = ProcessingJobs.state.value
+        latest = transform(latest)
         val now = SystemClock.elapsedRealtime()
-        if (state.stage != previousStage || now - lastNotified >= NOTIFY_INTERVAL_MS) {
+        val newStage = latest.stage != previousStage
+        if (newStage || now - lastPublished >= PUBLISH_INTERVAL_MS) {
+            lastPublished = now
+            val snapshot = latest
+            ProcessingJobs.update { snapshot }
+        }
+        if (newStage || now - lastNotified >= NOTIFY_INTERVAL_MS) {
             lastNotified = now
             notifyProgress()
         }
@@ -199,42 +321,53 @@ class ProcessingService : Service() {
         }
         runCatching {
             NotificationManagerCompat.from(this)
-                .notify(ProcessingNotifications.PROGRESS_ID, ProcessingNotifications.progress(this, ProcessingJobs.state.value))
+                .notify(ProcessingNotifications.PROGRESS_ID, ProcessingNotifications.progress(this, latest))
         }
     }
 
     /**
-     * Runs even when the job was cancelled: in a cancelled coroutine every
-     * suspending call would throw at once, and the service would stay in the
-     * foreground with a frozen notification (seen on the phone).
+     * Saves the outcome even when the job was cancelled: in a cancelled
+     * coroutine every suspending call would throw at once, and the service
+     * would stay in the foreground with a frozen notification.
      */
-    private suspend fun finish(outcome: JobOutcome, message: String?, results: List<MediaOutputFile>) = withContext(NonCancellable) {
-        val preview = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }?.let { loadPreview(it) }
-        ProcessingJobs.update {
-            it.copy(running = false, outcome = outcome, message = message, results = results, transcriptPreview = preview)
+    private suspend fun finish(
+        repository: JobRepository,
+        record: JobRecord,
+        outcome: JobOutcome,
+        message: String?,
+        results: List<MediaOutputFile>,
+    ) = withContext(NonCancellable) {
+        val refs = results.mapNotNull { r -> r.contentUri?.let { JobOutputRef(r.output, r.fileName, r.sizeBytes, it, r.partial) } }
+        repository.update(record.id) {
+            it.copy(
+                status = when (outcome) {
+                    JobOutcome.COMPLETED -> JobStatus.COMPLETED
+                    JobOutcome.CANCELLED -> JobStatus.CANCELLED
+                    JobOutcome.INTERRUPTED -> JobStatus.INTERRUPTED
+                    JobOutcome.FAILED -> JobStatus.FAILED
+                },
+                finishedAt = if (outcome == JobOutcome.INTERRUPTED) null else System.currentTimeMillis(),
+                message = message,
+                results = refs,
+            )
         }
-        if (canNotify(this@ProcessingService)) ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value)
-    }
-
-    private suspend fun loadPreview(file: MediaOutputFile): String? = withContext(Dispatchers.IO) {
-        val uri = file.contentUri?.toUri() ?: return@withContext null
-        runCatching {
-            contentResolver.openInputStream(uri)?.use { input ->
-                val buffer = ByteArray(PREVIEW_BYTES)
-                var read = 0
-                while (read < buffer.size) {
-                    val n = input.read(buffer, read, buffer.size - read)
-                    if (n < 0) break
-                    read += n
-                }
-                String(buffer, 0, read, Charsets.UTF_8)
-            }
-        }.getOrNull()
+        latest = latest.copy(running = false, outcome = outcome, message = message, results = results, stageRemainingMs = null, totalRemainingMs = null)
+        val final = latest
+        ProcessingJobs.update { final }
+        if (canNotify(this@ProcessingService)) {
+            val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
+            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
+        }
     }
 
     private fun releaseSource(uri: String) {
         runCatching { contentResolver.releasePersistableUriPermission(uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
     }
+
+    private fun isCharging(): Boolean = getSystemService(BatteryManager::class.java)?.isCharging == true
+
+    private fun isMeteredNetwork(): Boolean =
+        getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
 
     private fun acquireWakeLock() {
         // Keeps the CPU running while the screen is off. Bounded so that a bug
@@ -251,13 +384,19 @@ class ProcessingService : Service() {
         wakeLock = null
     }
 
+    private fun interrupt(message: String) {
+        val interruption = SystemInterruption(message)
+        stopRequest = interruption
+        current?.cancel(interruption)
+    }
+
     /** Android 15+: the mediaProcessing time limit was reached. Keep the work for resuming. */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        job?.cancel(SystemInterruption("Android's background time limit was reached. Open Lectra to resume."))
+        interrupt("Android's background time limit was reached. Open Lectra to resume.")
     }
 
     override fun onDestroy() {
-        job?.cancel(SystemInterruption("Processing was stopped by Android. Open Lectra to resume."))
+        interrupt("Processing was stopped by Android. Open Lectra to resume.")
         scope.cancel()
         releaseWakeLock()
         super.onDestroy()
@@ -266,21 +405,25 @@ class ProcessingService : Service() {
     companion object {
         const val ACTION_START = "com.lectra.app.action.START_PROCESSING"
         const val ACTION_CANCEL = "com.lectra.app.action.CANCEL_PROCESSING"
+        const val EXTRA_JOB_ID = "com.lectra.app.extra.JOB_ID"
+        const val EXTRA_IGNORE_CHARGING = "com.lectra.app.extra.IGNORE_CHARGING"
         private const val USER_CANCEL = "Cancelled by the user"
         private const val LIVE_LINES = 12
-        private const val PREVIEW_BYTES = 200_000
         private const val NOTIFY_INTERVAL_MS = 2_000L
+        private const val PUBLISH_INTERVAL_MS = 1_000L
         private const val WAKE_LOCK_TIMEOUT_MS = 10L * 60 * 60 * 1000
 
-        /** Starts [request] in the foreground. Call while Lectra is visible. */
-        fun start(context: Context, request: ProcessingRequest): Boolean {
-            if (!ProcessingJobs.submit(request)) return false
-            ContextCompat.startForegroundService(context, Intent(context, ProcessingService::class.java).setAction(ACTION_START))
-            return true
+        /** Works through the queue in the foreground. Call while Lectra is visible. */
+        fun startQueue(context: Context, ignoreCharging: Boolean = false) {
+            ContextCompat.startForegroundService(
+                context,
+                Intent(context, ProcessingService::class.java).setAction(ACTION_START).putExtra(EXTRA_IGNORE_CHARGING, ignoreCharging),
+            )
         }
 
-        fun cancel(context: Context) {
-            context.startService(Intent(context, ProcessingService::class.java).setAction(ACTION_CANCEL))
+        /** Cancels the running job [jobId] (the next queued job then starts). */
+        fun cancel(context: Context, jobId: String?) {
+            context.startService(Intent(context, ProcessingService::class.java).setAction(ACTION_CANCEL).putExtra(EXTRA_JOB_ID, jobId))
         }
 
         fun canNotify(context: Context): Boolean =

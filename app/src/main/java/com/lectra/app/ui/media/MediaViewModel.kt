@@ -3,13 +3,10 @@ package com.lectra.app.ui.media
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
-import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.lectra.app.media.JobCheckpoint
 import com.lectra.app.media.MediaCapabilities
 import com.lectra.app.media.MediaException
-import com.lectra.app.media.MediaJobSpec
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.MediaPipeline
 import com.lectra.app.media.MediaProbe
@@ -17,24 +14,18 @@ import com.lectra.app.media.MediaProbeResult
 import com.lectra.app.media.OutputAvailability
 import com.lectra.app.media.StoragePlanner
 import com.lectra.app.model.OutputSelection
-import com.lectra.app.model.OutputType
-import com.lectra.app.model.toggle
 import com.lectra.app.settings.DataStorePreferencesStore
 import com.lectra.app.settings.UserPreferences
 import com.lectra.app.transcription.DevicePolicy
 import com.lectra.app.transcription.ModelManager
-import com.lectra.app.transcription.TranscriptionSpec
 import com.lectra.app.transcription.WhisperModels
-import com.lectra.app.work.JobOutcome
-import com.lectra.app.work.JobState
-import com.lectra.app.work.ProcessingJobs
-import com.lectra.app.work.ProcessingRequest
+import com.lectra.app.work.JobRecord
+import com.lectra.app.work.JobRepository
 import com.lectra.app.work.ProcessingService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,14 +35,13 @@ data class MediaUiState(
     val probing: Boolean = false,
     val probe: MediaProbeResult? = null,
     val availability: Map<MediaOutput, OutputAvailability> = emptyMap(),
-    /** The user's remembered choice (the same three checkboxes as the main screen). */
+    /** The user's remembered choice (shared with the Home checkboxes). */
     val outputs: OutputSelection = OutputSelection.DEFAULT,
+    val preferences: UserPreferences = UserPreferences(),
     val freeBytes: Long = 0,
     val error: String? = null,
     val modelInstalled: Boolean = false,
     val modelSizeBytes: Long = 0,
-    /** A job Android interrupted, which can resume from its checkpoint. */
-    val resumable: JobCheckpoint? = null,
 ) {
     /** Outputs that will actually be produced for this file. */
     val selected: Set<MediaOutput>
@@ -65,12 +55,12 @@ data class MediaUiState(
         get() = probe?.let { StoragePlanner.peakEstimate(it, selected) } ?: 0
     val enoughSpace: Boolean get() = StoragePlanner.hasEnoughSpace(requiredBytes, freeBytes)
     val needsModelDownload: Boolean get() = MediaOutput.TRANSCRIPT_TXT in selected && !modelInstalled
-    val canStart: Boolean get() = probe != null && selected.isNotEmpty() && !probing && enoughSpace
+    val canQueue: Boolean get() = probe != null && selected.isNotEmpty() && !probing && enoughSpace
 }
 
 /**
- * Prepares a job from a local file and hands it to [ProcessingService]. The
- * job itself runs in the service; this ViewModel only observes [ProcessingJobs].
+ * Prepares a job from a local file and adds it to the persistent queue. The
+ * job itself runs in [ProcessingService]; this ViewModel never processes media.
  */
 class MediaViewModel(application: Application) : AndroidViewModel(application) {
     private val pipeline = MediaPipeline(application)
@@ -78,23 +68,13 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = DataStorePreferencesStore(application)
     private val _state = MutableStateFlow(MediaUiState())
     val state: StateFlow<MediaUiState> = _state.asStateFlow()
-    val job: StateFlow<JobState> = ProcessingJobs.state
     private var sourceUri: Uri? = null
-    private var savedPreferences = UserPreferences()
 
     init {
         viewModelScope.launch {
-            savedPreferences = preferences.preferences.first()
-            _state.update { it.copy(outputs = savedPreferences.outputs) }
-            refreshDevice()
-            if (!ProcessingJobs.state.value.running) {
-                val resumable = withContext(Dispatchers.IO) {
-                    pipeline.deleteUnresumableWork()
-                    pipeline.resumableJobs().firstOrNull()
-                }
-                _state.update { it.copy(resumable = resumable) }
-            }
+            preferences.preferences.collect { saved -> _state.update { it.copy(outputs = saved.outputs, preferences = saved) } }
         }
+        refreshDevice()
     }
 
     fun refreshDevice() {
@@ -106,10 +86,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onFileChosen(uri: Uri) {
-        if (ProcessingJobs.state.value.running) return
         sourceUri = uri
-        // Lets the background service (and a later resume) read the file
-        // after this screen is gone.
+        // Lets the background service (and a later resume or retry) read the
+        // file after this screen is gone. Released when the job completes.
         runCatching {
             getApplication<Application>().contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
@@ -130,101 +109,44 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggle(type: OutputType) {
-        if (ProcessingJobs.state.value.running) return
-        _state.update { it.copy(outputs = it.outputs.toggle(type)) }
-        savedPreferences = savedPreferences.copy(outputs = _state.value.outputs)
-        val toSave = savedPreferences
-        viewModelScope.launch { preferences.save(toSave) }
+    /** Forgets the selected file (the file itself is never touched). */
+    fun clear() {
+        sourceUri?.let { uri ->
+            runCatching { getApplication<Application>().contentResolver.releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        sourceUri = null
+        _state.update { it.copy(probe = null, availability = emptyMap(), error = null, probing = false) }
     }
 
-    /** Starts processing in the background. [allowModelDownload] follows the user's confirmation. */
-    fun start(allowModelDownload: Boolean): Boolean {
+    /**
+     * Adds the selected file to the queue and starts the queue. The job keeps
+     * the outputs, destination and folder chosen now. [allowModelDownload]
+     * follows the user's confirmation.
+     */
+    fun enqueue(allowModelDownload: Boolean, onQueued: () -> Unit = {}) {
         val s = _state.value
-        val probe = s.probe ?: return false
-        val uri = sourceUri ?: return false
-        if (!s.canStart || (s.needsModelDownload && !allowModelDownload)) return false
-        val transcribe = MediaOutput.TRANSCRIPT_TXT in s.selected
-        val spec = MediaJobSpec(
+        val probe = s.probe ?: return
+        val uri = sourceUri ?: return
+        if (!s.canQueue || (s.needsModelDownload && !allowModelDownload)) return
+        val record = JobRecord(
             id = UUID.randomUUID().toString(),
+            title = probe.displayName.substringBeforeLast('.').ifBlank { probe.displayName },
             sourceUri = uri.toString(),
             displayName = probe.displayName,
             outputs = s.selected,
-            transcription = if (transcribe) {
-                TranscriptionSpec(DevicePolicy.DEFAULT_MODEL_ID, DevicePolicy.LANGUAGE, TranscriptionSpec.DEFAULT_PROMPT, DevicePolicy.threads())
-            } else {
-                null
-            },
-        )
-        val request = ProcessingRequest(
-            spec = spec,
-            title = titleOf(probe.displayName),
-            probe = probe,
+            destination = s.preferences.effectiveDestination,
+            folderUri = s.preferences.folderUri,
             durationUs = probe.durationUs,
             allowModelDownload = allowModelDownload,
+            createdAt = System.currentTimeMillis(),
         )
-        return ProcessingService.start(getApplication(), request)
-    }
-
-    fun cancel() = ProcessingService.cancel(getApplication())
-
-    /** Resumes an interrupted job from its checkpoint. */
-    fun resume(allowModelDownload: Boolean) {
-        val checkpoint = _state.value.resumable ?: return
         viewModelScope.launch {
-            val probe = withContext(Dispatchers.IO) {
-                runCatching { MediaProbe.probe(getApplication(), checkpoint.sourceUri.toUri()) }.getOrNull()
-            }
-            val spec = MediaJobSpec(
-                id = checkpoint.jobId,
-                sourceUri = checkpoint.sourceUri,
-                displayName = checkpoint.displayName,
-                outputs = checkpoint.outputs,
-                transcription = checkpoint.modelId?.let {
-                    TranscriptionSpec(it, DevicePolicy.LANGUAGE, TranscriptionSpec.DEFAULT_PROMPT, DevicePolicy.threads())
-                },
-            )
-            val started = ProcessingService.start(
-                getApplication(),
-                ProcessingRequest(spec, checkpoint.title, probe, checkpoint.durationUs, allowModelDownload, resume = checkpoint),
-            )
-            if (started) _state.update { it.copy(resumable = null) }
+            JobRepository.get(getApplication()).add(record)
+            ProcessingService.startQueue(getApplication())
+            // The permission now belongs to the job; do not release it here.
+            sourceUri = null
+            _state.update { it.copy(probe = null, availability = emptyMap(), error = null) }
+            onQueued()
         }
     }
-
-    /** Saves the text transcribed before the interruption and forgets the job. */
-    fun savePartialOfInterrupted() {
-        val checkpoint = _state.value.resumable ?: return
-        viewModelScope.launch {
-            val partial = pipeline.savePartialAndDiscard(checkpoint)
-            _state.update { it.copy(resumable = null) }
-            ProcessingJobs.update {
-                JobState(
-                    title = checkpoint.title, outcome = JobOutcome.CANCELLED,
-                    message = if (partial == null) "Nothing had been transcribed yet." else null,
-                    results = listOfNotNull(partial),
-                )
-            }
-        }
-    }
-
-    fun discardInterrupted() {
-        val checkpoint = _state.value.resumable ?: return
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { pipeline.discard(checkpoint.jobId) }
-            _state.update { it.copy(resumable = null) }
-        }
-    }
-
-    fun deleteResults() {
-        val s = job.value
-        if (s.running || s.results.isEmpty()) return
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { pipeline.deleteOutputs(s.results) }
-            ProcessingJobs.dismiss()
-            refreshDevice()
-        }
-    }
-
-    private fun titleOf(displayName: String) = displayName.substringBeforeLast('.').ifBlank { displayName }
 }

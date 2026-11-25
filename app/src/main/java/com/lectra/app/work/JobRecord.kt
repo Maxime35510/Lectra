@@ -1,0 +1,167 @@
+package com.lectra.app.work
+
+import com.lectra.app.media.MediaOutput
+import com.lectra.app.model.StorageDestination
+import java.util.Properties
+
+enum class JobStatus {
+    QUEUED, RUNNING, INTERRUPTED, COMPLETED, CANCELLED, FAILED;
+
+    val isActive: Boolean get() = this == QUEUED || this == RUNNING || this == INTERRUPTED
+}
+
+/** A file a job published. [contentUri] is a MediaStore or Storage Access Framework URI. */
+data class JobOutputRef(
+    val output: MediaOutput,
+    val fileName: String,
+    val sizeBytes: Long,
+    val contentUri: String,
+    val partial: Boolean = false,
+)
+
+/**
+ * One processing job in the queue or the history. The specification part
+ * (source, outputs, destination, folder) is fixed when the job is created:
+ * changing a setting later never changes an existing job silently.
+ * Contains no token, cookie or URL query: the source is a local content URI
+ * the user picked.
+ */
+data class JobRecord(
+    val id: String,
+    val title: String,
+    val sourceUri: String,
+    val displayName: String,
+    val outputs: Set<MediaOutput>,
+    val destination: StorageDestination = StorageDestination.PHONE,
+    /** Folder chosen in Settings when the job was created; null = Downloads/Lectra. */
+    val folderUri: String? = null,
+    val durationUs: Long,
+    /** Blackboard account the job belongs to (hashed key); null for a local file. */
+    val accountKey: String? = null,
+    /** Collaborate recording ID when the source came from the catalog. */
+    val recordingId: String? = null,
+    val allowModelDownload: Boolean = false,
+    val status: JobStatus = JobStatus.QUEUED,
+    /** Position in the queue; smaller runs first. */
+    val order: Long = 0,
+    val createdAt: Long = 0,
+    val startedAt: Long? = null,
+    val finishedAt: Long? = null,
+    val message: String? = null,
+    val results: List<JobOutputRef> = emptyList(),
+) {
+    val transcript: JobOutputRef? get() = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
+}
+
+/** Plain-text encoding (java.util.Properties), readable on the JVM for tests. */
+object JobRecordCodec {
+    private const val VERSION = "1"
+
+    fun encode(record: JobRecord): Properties = Properties().apply {
+        this["version"] = VERSION
+        this["id"] = record.id
+        this["title"] = record.title
+        this["sourceUri"] = record.sourceUri
+        this["displayName"] = record.displayName
+        this["outputs"] = record.outputs.joinToString(",") { it.name }
+        this["destination"] = record.destination.name
+        record.folderUri?.let { this["folderUri"] = it }
+        this["durationUs"] = record.durationUs.toString()
+        record.accountKey?.let { this["accountKey"] = it }
+        record.recordingId?.let { this["recordingId"] = it }
+        this["allowModelDownload"] = record.allowModelDownload.toString()
+        this["status"] = record.status.name
+        this["order"] = record.order.toString()
+        this["createdAt"] = record.createdAt.toString()
+        record.startedAt?.let { this["startedAt"] = it.toString() }
+        record.finishedAt?.let { this["finishedAt"] = it.toString() }
+        record.message?.let { this["message"] = it }
+        this["results"] = record.results.size.toString()
+        record.results.forEachIndexed { i, r ->
+            this["result.$i.output"] = r.output.name
+            this["result.$i.fileName"] = r.fileName
+            this["result.$i.size"] = r.sizeBytes.toString()
+            this["result.$i.uri"] = r.contentUri
+            this["result.$i.partial"] = r.partial.toString()
+        }
+    }
+
+    /** Returns null for unreadable or unknown-version content. */
+    fun decode(p: Properties): JobRecord? = runCatching {
+        if (p.getProperty("version") != VERSION) return null
+        val results = (0 until p.getProperty("results", "0").toInt()).map { i ->
+            JobOutputRef(
+                output = MediaOutput.valueOf(p.getProperty("result.$i.output")),
+                fileName = p.getProperty("result.$i.fileName").orEmpty(),
+                sizeBytes = p.getProperty("result.$i.size", "0").toLong(),
+                contentUri = p.getProperty("result.$i.uri")!!,
+                partial = p.getProperty("result.$i.partial").toBoolean(),
+            )
+        }
+        JobRecord(
+            id = p.getProperty("id")!!,
+            title = p.getProperty("title").orEmpty(),
+            sourceUri = p.getProperty("sourceUri")!!,
+            displayName = p.getProperty("displayName").orEmpty(),
+            outputs = p.getProperty("outputs").orEmpty().split(',').filter { it.isNotBlank() }.map { MediaOutput.valueOf(it) }.toSet(),
+            destination = StorageDestination.valueOf(p.getProperty("destination", StorageDestination.PHONE.name)),
+            folderUri = p.getProperty("folderUri"),
+            durationUs = p.getProperty("durationUs", "0").toLong(),
+            accountKey = p.getProperty("accountKey"),
+            recordingId = p.getProperty("recordingId"),
+            allowModelDownload = p.getProperty("allowModelDownload").toBoolean(),
+            status = JobStatus.valueOf(p.getProperty("status")),
+            order = p.getProperty("order", "0").toLong(),
+            createdAt = p.getProperty("createdAt", "0").toLong(),
+            startedAt = p.getProperty("startedAt")?.toLong(),
+            finishedAt = p.getProperty("finishedAt")?.toLong(),
+            message = p.getProperty("message"),
+            results = results,
+        ).takeIf { it.outputs.isNotEmpty() }
+    }.getOrNull()
+}
+
+/** Queue rules, kept pure so they are unit-tested. */
+object JobQueue {
+    /** Queued jobs in the order they will run. */
+    fun queued(jobs: List<JobRecord>): List<JobRecord> =
+        jobs.filter { it.status == JobStatus.QUEUED }.sortedWith(compareBy({ it.order }, { it.createdAt }))
+
+    fun next(jobs: List<JobRecord>): JobRecord? = queued(jobs).firstOrNull()
+
+    /** Order for a job added at the end of the queue. */
+    fun nextOrder(jobs: List<JobRecord>): Long = (jobs.maxOfOrNull { it.order } ?: 0) + 1
+
+    /**
+     * Moves a queued job one place up (delta = -1) or down (+1). Returns the
+     * jobs whose order changed (at most two), or an empty list.
+     */
+    fun move(jobs: List<JobRecord>, id: String, delta: Int): List<JobRecord> {
+        val queue = queued(jobs)
+        val index = queue.indexOfFirst { it.id == id }
+        val target = index + delta
+        if (index < 0 || target !in queue.indices) return emptyList()
+        val a = queue[index]
+        val b = queue[target]
+        return listOf(a.copy(order = b.order), b.copy(order = a.order))
+    }
+
+    /**
+     * After the process restarts no job can still be running: a job marked
+     * RUNNING was stopped by Android. It can resume when its checkpoint exists.
+     */
+    fun recoverAfterRestart(job: JobRecord, hasCheckpoint: Boolean): JobRecord =
+        if (job.status != JobStatus.RUNNING) {
+            job
+        } else if (hasCheckpoint) {
+            job.copy(status = JobStatus.INTERRUPTED, message = "The phone stopped Lectra. The work done so far is saved.")
+        } else {
+            job.copy(status = JobStatus.FAILED, message = "The phone stopped Lectra before any work was saved.")
+        }
+
+    /** Text filter of the Downloads screen. */
+    fun matches(job: JobRecord, query: String): Boolean {
+        val q = query.trim()
+        return q.isEmpty() || job.title.contains(q, ignoreCase = true) || job.displayName.contains(q, ignoreCase = true)
+    }
+}

@@ -15,22 +15,31 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,36 +54,53 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.view.doOnLayout
 import androidx.core.net.toUri
+import androidx.core.view.doOnLayout
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.BuildConfig
 import com.lectra.app.R
+import com.lectra.app.catalog.RecordingStatus
+import com.lectra.app.catalog.RecordingStatuses
 import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
+import com.lectra.app.ui.components.EmptyState
+import com.lectra.app.ui.components.StatusChip
+import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.web.LectureLinks
 import com.lectra.app.web.OneShotPopupGate
 import org.json.JSONArray
 import org.json.JSONTokener
+import java.text.DateFormat
+import java.util.Date
 
 private const val RECORDINGS_SUFFIX = "/outline/collab/launchRecordings"
 
+/**
+ * Courses tab. A hidden WebView (the same hardened setup as Phase 3) reads
+ * Blackboard's own pages; what it reads is cached per account on the phone.
+ * Recordings are only opened in Collaborate's player: Lectra never downloads a
+ * recording whose download the provider does not offer.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun BlackboardCatalogScreen(
     viewModel: BlackboardCatalogViewModel,
     sessionViewModel: BlackboardSessionViewModel,
-    onBack: () -> Unit,
+    onConnect: () -> Unit,
     onUseRecording: (BlackboardRecording) -> Unit,
+    onBrowserVisibleChange: (Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -85,6 +111,7 @@ fun BlackboardCatalogScreen(
     // during which exactly one popup may be created; its target is still
     // validated against the host allowlist before being loaded.
     val popupGate = remember { OneShotPopupGate() }
+    var signInRequired by remember { mutableStateOf(Runnable {}) }
     val closePopupWindow = remember {
         Runnable {
             popupGate.disarm()
@@ -92,32 +119,50 @@ fun BlackboardCatalogScreen(
         }
     }
 
-    val goBack: () -> Unit = {
+    val loadModule: (String) -> Unit = { courseId ->
+        viewModel.moduleRequested(courseId)
+        webView?.loadUrl(recordingsPath(courseId))
+    }
+    val openNow: (BlackboardRecording) -> Unit = { recording ->
+        viewModel.showRecording(recording)
+        popupGate.arm(SystemClock.elapsedRealtime())
+        webView?.settings?.javaScriptCanOpenWindowsAutomatically = true
+        handler.removeCallbacks(closePopupWindow)
+        handler.postDelayed(closePopupWindow, OneShotPopupGate.DEFAULT_VALIDITY_MILLIS)
+        webView?.evaluateJavascript(openRecordingScript(recording.id), null)
+    }
+    // Continues "Check all modules" or a pending "Open recording" once a page was read.
+    val continueWork: () -> Unit = {
+        val pending = viewModel.state.value.pendingOpen
+        val s = viewModel.state.value
         when {
-            state.browserVisible -> {
-                handler.removeCallbacks(closePopupWindow)
-                closePopupWindow.run()
-                viewModel.hideBrowser()
-                // If the player replaced the recordings list, reload the list:
-                // this stops playback and keeps "Open recording" usable.
-                val course = state.selectedCourse
-                if (course != null && webView?.url?.let(::isCollaborateRecordingList) != true) {
-                    viewModel.loading()
-                    webView?.loadUrl(recordingsPath(course.id))
-                }
-            }
-            state.selectedCourse != null -> {
-                viewModel.showCourses()
-                webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
-            }
-            else -> onBack()
+            pending != null && s.recording(pending)?.courseId == s.webCourse ->
+                viewModel.consumePendingOpen()?.let { id -> s.recording(id)?.let(openNow) }
+            else -> viewModel.takeNextScan()?.let(loadModule)
         }
     }
-    BackHandler(onBack = goBack)
+
+    val closeBrowser: () -> Unit = {
+        handler.removeCallbacks(closePopupWindow)
+        closePopupWindow.run()
+        viewModel.hideBrowser()
+        // If the player replaced the recordings list, reload the list: this
+        // stops playback and keeps "Open recording" usable.
+        val course = viewModel.state.value.webCourse
+        if (course != null && webView?.url?.let(::isCollaborateRecordingList) != true) loadModule(course)
+    }
+    BackHandler(enabled = state.browserVisible || state.selection.isNotEmpty()) {
+        if (state.browserVisible) closeBrowser() else viewModel.clearSelection()
+    }
+    DisposableEffect(state.browserVisible) {
+        onBrowserVisibleChange(state.browserVisible)
+        onDispose { }
+    }
 
     val useRecording: (BlackboardRecording) -> Unit = { recording ->
         closePopupWindow.run()
         viewModel.hideBrowser()
+        viewModel.markSeen(listOf(recording.id))
         onUseRecording(recording)
     }
 
@@ -127,25 +172,41 @@ fun BlackboardCatalogScreen(
             CookieManager.getInstance().flush()
             webView?.destroy()
             webView = null
+            viewModel.hideBrowser()
+            onBrowserVisibleChange(false)
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (state.selectedCourse == null) "My Courses" else "My Recordings") },
+                title = { Text(if (state.browserVisible) state.openedRecording?.title ?: "Recording" else "Courses", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onClick = goBack) {
-                        Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                    if (state.browserVisible) {
+                        IconButton(onClick = closeBrowser) {
+                            Icon(painterResource(R.drawable.ic_arrow_back), stringResource(R.string.back))
+                        }
                     }
                 },
                 actions = {
-                    val recording = state.selectedRecording
+                    val recording = state.openedRecording
                     if (state.browserVisible && recording != null) {
-                        TextButton(onClick = { useRecording(recording) }) { Text("Use this recording") }
+                        TextButton(onClick = { useRecording(recording) }) { Text("Use on Home") }
+                    } else if (!state.browserVisible) {
+                        IconButton(
+                            enabled = !state.busy,
+                            onClick = {
+                                // Course list first, then the modules that are open.
+                                viewModel.refreshAll()
+                                webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+                            },
+                        ) { Icon(painterResource(R.drawable.ic_refresh), "Refresh") }
                     }
                 },
             )
+        },
+        bottomBar = {
+            if (!state.browserVisible && state.selection.isNotEmpty()) SelectionBar(state, viewModel::clearSelection)
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -183,14 +244,9 @@ fun BlackboardCatalogScreen(
                             },
                         )
                         webViewClient = object : WebViewClient() {
-                            override fun shouldOverrideUrlLoading(
-                                view: WebView,
-                                request: WebResourceRequest,
-                            ): Boolean {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
-                                return !BlackboardWebPolicy.isAllowedTopLevelNavigation(
-                                    request.url.toString(),
-                                )
+                                return !BlackboardWebPolicy.isAllowedTopLevelNavigation(request.url.toString())
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
@@ -199,45 +255,42 @@ fun BlackboardCatalogScreen(
                                 // Ultra route (or Collaborate) proves the session.
                                 val location = BlackboardWebPolicy.classify(url)
                                 val authenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
-                                sessionViewModel.onPageFinished(location, authenticated)
-                                if (location == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
-                                    (location == BlackboardWebPolicy.Location.BLACKBOARD && !authenticated)
+                                handler.removeCallbacks(signInRequired)
+                                if (authenticated || location == BlackboardWebPolicy.Location.COLLABORATE) {
+                                    sessionViewModel.onPageFinished(location, authenticated)
+                                } else if (location == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
+                                    location == BlackboardWebPolicy.Location.BLACKBOARD
                                 ) {
-                                    // Sign-in is required: it cannot happen in this hidden
-                                    // WebView, so show the "verify the session" message.
-                                    viewModel.error()
+                                    // Often only a step of a silent single sign-on chain. If
+                                    // nothing follows, sign-in is required: it cannot happen in
+                                    // this hidden WebView, so the screen offers "Connect Blackboard".
+                                    signInRequired = Runnable {
+                                        sessionViewModel.onPageFinished(location, false)
+                                        viewModel.error()
+                                    }
+                                    handler.postDelayed(signInRequired, 8_000)
                                 }
                                 when {
-                                    uri.host == com.lectra.app.web.LectureLinks.BLACKBOARD_HOST &&
-                                        uri.path == "/ultra/course" -> handler.postDelayed({
-                                            view.evaluateJavascript(CLICK_ALL_COURSES, null)
-                                            handler.postDelayed({ parseCourses(view, viewModel) }, 800)
-                                        }, 1_000)
-                                    uri.host == com.lectra.app.web.LectureLinks.BLACKBOARD_HOST &&
-                                        uri.path?.endsWith(RECORDINGS_SUFFIX) == true ->
+                                    uri.host == LectureLinks.BLACKBOARD_HOST && uri.path == "/ultra/course" -> handler.postDelayed({
+                                        view.evaluateJavascript(CLICK_ALL_COURSES, null)
+                                        handler.postDelayed({ parseCourses(view, viewModel, continueWork) }, 800)
+                                    }, 1_000)
+                                    uri.host == LectureLinks.BLACKBOARD_HOST && uri.path?.endsWith(RECORDINGS_SUFFIX) == true ->
                                         handler.postDelayed({
                                             // Keep the signed LTI URL inside the WebView process.
                                             view.evaluateJavascript(OPEN_COLLABORATE_FRAME, null)
                                             // Some WebView versions do not report a second
                                             // onPageFinished when location.assign promotes
                                             // the LTI iframe. The parser also self-retries.
-                                            handler.postDelayed({
-                                                parseRecordings(view, viewModel)
-                                            }, 3_000)
+                                            handler.postDelayed({ parseRecordings(view, viewModel, continueWork) }, 3_000)
                                         }, 1_200)
-                                    uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST &&
-                                        uri.path == "/collab/ui/scheduler/recording" ->
-                                        handler.postDelayed({
-                                            parseRecordings(view, viewModel)
-                                        }, 1_200)
+                                    uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST && uri.path == "/collab/ui/scheduler/recording" ->
+                                        handler.postDelayed({ parseRecordings(view, viewModel, continueWork) }, 1_200)
                                 }
                                 CookieManager.getInstance().flush()
                             }
 
-                            override fun onRenderProcessGone(
-                                view: WebView,
-                                detail: RenderProcessGoneDetail,
-                            ): Boolean {
+                            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                                 view.destroy()
                                 viewModel.error()
                                 return true
@@ -245,21 +298,13 @@ fun BlackboardCatalogScreen(
                         }
                         doOnLayout {
                             if (it.width > 0 && it.height > 0) {
-                                // Returning to this screen resumes the module
-                                // the user had open instead of a stale list.
-                                viewModel.loading()
-                                loadUrl(
-                                    viewModel.state.value.selectedCourse?.let { course -> recordingsPath(course.id) }
-                                        ?: BlackboardWebPolicy.BLACKBOARD_COURSES,
-                                )
+                                viewModel.loadingCourses()
+                                loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
                             }
                         }
                     }
                     FrameLayout(context).apply {
-                        addView(configured, FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        ))
+                        addView(configured, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
                     }
                 },
             )
@@ -269,28 +314,25 @@ fun BlackboardCatalogScreen(
                     CatalogContent(
                         state = state,
                         onQuery = viewModel::query,
-                        onRefresh = {
-                            viewModel.loading()
-                            val course = state.selectedCourse
-                            webView?.loadUrl(
-                                if (course == null) BlackboardWebPolicy.BLACKBOARD_COURSES
-                                else recordingsPath(course.id),
-                            )
+                        onConnect = onConnect,
+                        onScanAll = {
+                            viewModel.scanAll()
+                            if (!viewModel.state.value.busy) viewModel.takeNextScan()?.let(loadModule)
                         },
-                        onCourse = { course ->
-                            viewModel.selectCourse(course)
-                            webView?.loadUrl(recordingsPath(course.id))
+                        onToggleModule = { course ->
+                            if (viewModel.toggleExpanded(course.id)) {
+                                if (viewModel.state.value.busy) viewModel.enqueueScan(course.id) else loadModule(course.id)
+                            }
                         },
-                        onRecording = viewModel::selectRecording,
+                        onToggleSelection = viewModel::toggleSelection,
                         onOpen = { recording ->
-                            viewModel.showRecording(recording)
-                            // The native button is the user gesture authorizing
-                            // exactly one validated Collaborate playback popup.
-                            popupGate.arm(SystemClock.elapsedRealtime())
-                            webView?.settings?.javaScriptCanOpenWindowsAutomatically = true
-                            handler.removeCallbacks(closePopupWindow)
-                            handler.postDelayed(closePopupWindow, OneShotPopupGate.DEFAULT_VALIDITY_MILLIS)
-                            webView?.evaluateJavascript(openRecordingScript(recording.id), null)
+                            val s = viewModel.state.value
+                            if (s.webCourse == recording.courseId && !s.busy && webView?.url?.let(::isCollaborateRecordingList) == true) {
+                                openNow(recording)
+                            } else {
+                                viewModel.requestOpen(recording)
+                                loadModule(recording.courseId)
+                            }
                         },
                         onUse = useRecording,
                     )
@@ -301,71 +343,254 @@ fun BlackboardCatalogScreen(
 }
 
 @Composable
+private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
+    val selected = state.selection.mapNotNull(state::recording)
+    val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs) }
+    Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                TextButton(onClick = onClear) { Text("Clear") }
+                // Lectra has no acquisition from Collaborate (blocked: downloads are not
+                // offered, see PHASE_4.md). The button never pretends otherwise.
+                Button(onClick = {}, enabled = false) { Text("Add to queue") }
+            }
+            Text(
+                if (queueable < selected.size) {
+                    "Blackboard does not offer a download for ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
+                        "so Lectra cannot add them to the queue. You can still open them in the player."
+                } else {
+                    "Downloading recordings from Blackboard is not available in Lectra yet."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CatalogContent(
     state: BlackboardCatalogState,
     onQuery: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onCourse: (BlackboardCourse) -> Unit,
-    onRecording: (BlackboardRecording) -> Unit,
+    onConnect: () -> Unit,
+    onScanAll: () -> Unit,
+    onToggleModule: (BlackboardCourse) -> Unit,
+    onToggleSelection: (String) -> Unit,
     onOpen: (BlackboardRecording) -> Unit,
     onUse: (BlackboardRecording) -> Unit,
 ) {
     val query = state.query.trim()
-    val courses = state.courses.filter { query.isEmpty() || it.name.contains(query, true) }
-    val recordings = state.recordings.filter {
-        query.isEmpty() || it.title.contains(query, true) || it.date.contains(query, true)
+    val modules = state.courses.mapNotNull { course ->
+        val recordings = state.snapshot.recordings[course.id].orEmpty()
+        val matching = recordings.filter { query.isEmpty() || it.title.contains(query, true) || it.date.contains(query, true) }
+        when {
+            query.isEmpty() || course.name.contains(query, true) -> course to recordings
+            matching.isNotEmpty() -> course to matching
+            else -> null
+        }
     }
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var details by remember { mutableStateOf<String?>(null) }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQuery,
-                label = { Text("Search") },
-                modifier = Modifier.weight(1f),
+                placeholder = { Text("Search modules and recordings") },
+                leadingIcon = { Icon(painterResource(R.drawable.ic_search), null) },
+                modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
-            OutlinedButton(onClick = onRefresh) { Text("Refresh") }
         }
-        when {
-            state.loading -> CircularProgressIndicator()
-            state.error -> Text("Blackboard data could not be read. Open Blackboard and verify the session.", color = MaterialTheme.colorScheme.error)
-            state.selectedCourse == null -> LazyColumn {
-                items(courses, key = BlackboardCourse::id) { course ->
-                    ListItem(
-                        headlineContent = { Text(course.name) },
-                        supportingContent = { Text(course.id) },
-                        modifier = Modifier.clickable { onCourse(course) },
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val newTotal = state.snapshot.newIds.size
+                Text(
+                    buildString {
+                        append(state.snapshot.lastRefreshedAt?.let { "Updated ${formatTime(it)}" } ?: "Not updated yet")
+                        if (newTotal > 0) append(" · $newTotal new")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onScanAll, enabled = !state.busy && state.courses.isNotEmpty()) { Text("Check all modules") }
+            }
+            if (state.busy) {
+                val reading = state.course(state.loadingModule)?.name
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text(
+                        if (reading != null) "Reading $reading…" else "Reading your courses…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
             }
-            else -> {
-                Text(state.selectedCourse.name, style = MaterialTheme.typography.titleMedium)
-                when {
-                    state.recordings.isEmpty() -> Text("No recordings are currently available for this module.")
-                    recordings.isEmpty() -> Text("No recordings match your search.")
-                }
-                LazyColumn {
-                    items(recordings, key = BlackboardRecording::id) { recording ->
-                        Column(Modifier.fillMaxWidth().clickable { onRecording(recording) }.padding(vertical = 8.dp)) {
-                            Text(recording.title, style = MaterialTheme.typography.titleSmall)
-                            Text("${recording.date} · ${recording.duration}")
-                            Text("Captions: ${recording.captions.name.lowercase()} · Download: ${recording.authorizedDownload.name.lowercase()}")
-                            if (state.selectedRecording?.id == recording.id) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    Button(onClick = { onOpen(recording) }) { Text("Open recording") }
-                                    OutlinedButton(onClick = { onUse(recording) }) { Text("Use this recording") }
-                                }
-                            }
-                        }
+        }
+        if (state.error) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Blackboard could not be read", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Your session may have expired. Sign in again; the courses shown below come from the last update.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Button(onClick = onConnect) { Text("Connect Blackboard") }
                     }
+                }
+            }
+        }
+        if (modules.isEmpty() && !state.busy) {
+            item {
+                EmptyState(
+                    title = if (query.isEmpty()) "No courses yet" else "Nothing matches \"$query\"",
+                    body = if (query.isEmpty()) "Pull the refresh button once you are signed in to Blackboard." else "Try another word.",
+                )
+            }
+        }
+        items(modules, key = { it.first.id }) { (course, recordings) ->
+            val expanded = course.id in state.expanded || (query.isNotEmpty() && recordings.isNotEmpty() && !course.name.contains(query, true))
+            ModuleCard(
+                state = state,
+                course = course,
+                recordings = recordings,
+                expanded = expanded,
+                details = details,
+                onToggle = { onToggleModule(course) },
+                onRecording = { details = if (details == it.id) null else it.id },
+                onToggleSelection = onToggleSelection,
+                onOpen = onOpen,
+                onUse = onUse,
+            )
+        }
+        item { Spacer(Modifier.size(16.dp)) }
+    }
+}
+
+@Composable
+private fun ModuleCard(
+    state: BlackboardCatalogState,
+    course: BlackboardCourse,
+    recordings: List<BlackboardRecording>,
+    expanded: Boolean,
+    details: String?,
+    onToggle: () -> Unit,
+    onRecording: (BlackboardRecording) -> Unit,
+    onToggleSelection: (String) -> Unit,
+    onOpen: (BlackboardRecording) -> Unit,
+    onUse: (BlackboardRecording) -> Unit,
+) {
+    val count = state.snapshot.recordingCount(course.id)
+    val newCount = state.snapshot.newCount(course.id)
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClick = onToggle).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(course.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (count) {
+                            null -> "Not opened yet"
+                            1 -> "1 recording"
+                            else -> "$count recordings"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (newCount > 0) StatusChip("$newCount NEW", ChipTone.ACCENT)
+                }
+            }
+            if (state.loadingModule == course.id) {
+                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                Spacer(Modifier.width(8.dp))
+            }
+            Icon(painterResource(if (expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more), if (expanded) "Collapse" else "Expand")
+        }
+        AnimatedVisibility(visible = expanded) {
+            Column {
+                HorizontalDivider()
+                when {
+                    count == null && state.loadingModule == course.id -> Text("Reading recordings…", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                    count == null -> Text("Recordings appear once the module has been read.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                    recordings.isEmpty() -> Text("No recordings in this module.", Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
+                }
+                recordings.forEach { recording ->
+                    RecordingRow(
+                        recording = recording,
+                        isNew = recording.id in state.snapshot.newIds,
+                        status = RecordingStatuses.of(recording, state.jobs),
+                        selected = recording.id in state.selection,
+                        showDetails = details == recording.id,
+                        onClick = { onRecording(recording) },
+                        onToggleSelection = { onToggleSelection(recording.id) },
+                        onOpen = { onOpen(recording) },
+                        onUse = { onUse(recording) },
+                    )
                 }
             }
         }
     }
 }
 
+@Composable
+private fun RecordingRow(
+    recording: BlackboardRecording,
+    isNew: Boolean,
+    status: RecordingStatus,
+    selected: Boolean,
+    showDetails: Boolean,
+    onClick: () -> Unit,
+    onToggleSelection: () -> Unit,
+    onOpen: () -> Unit,
+    onUse: () -> Unit,
+) {
+    Column(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(start = 4.dp, end = 16.dp, top = 6.dp, bottom = 6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(recording.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    listOf(recording.date, recording.duration).filter { it.isNotBlank() }.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isNew) StatusChip("NEW", ChipTone.ACCENT)
+                    StatusChip(
+                        status.label,
+                        when (status) {
+                            RecordingStatus.COMPLETED -> ChipTone.SUCCESS
+                            RecordingStatus.FAILED -> ChipTone.ERROR
+                            RecordingStatus.QUEUED, RecordingStatus.PROCESSING -> ChipTone.INFO
+                            else -> ChipTone.NEUTRAL
+                        },
+                    )
+                    if (recording.captions == Availability.AVAILABLE) StatusChip("Captions", ChipTone.NEUTRAL)
+                }
+            }
+        }
+        AnimatedVisibility(visible = showDetails) {
+            Row(Modifier.padding(start = 48.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onOpen) { Text("Open in player") }
+                OutlinedButton(onClick = onUse) { Text("Use on Home") }
+            }
+        }
+    }
+}
+
+private fun formatTime(epochMs: Long): String =
+    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(epochMs))
+
 private fun recordingsPath(courseId: String) =
-    "https://${com.lectra.app.web.LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$RECORDINGS_SUFFIX"
+    "https://${LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$RECORDINGS_SUFFIX"
 
 private fun isCollaborateRecordingList(url: String): Boolean {
     val uri = url.toUri()
@@ -374,7 +599,9 @@ private fun isCollaborateRecordingList(url: String): Boolean {
         uri.path == "/collab/ui/scheduler/recording"
 }
 
-private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, attempt: Int = 0) {
+private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
+    // The page may have redirected to the sign-in page since this read was scheduled.
+    if (view.url?.toUri()?.let { it.host == LectureLinks.BLACKBOARD_HOST && it.path == "/ultra/course" } != true) return
     view.evaluateJavascript(COURSES_SCRIPT) { raw ->
         runCatching {
             val array = resultArray(raw)
@@ -387,20 +614,30 @@ private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, attem
             // empty list (observed on the first load after app start).
             if (courses.isEmpty() && attempt < 10) {
                 view.evaluateJavascript(CLICK_ALL_COURSES, null)
-                view.postDelayed({ parseCourses(view, model, attempt + 1) }, 1_000)
+                view.postDelayed({ parseCourses(view, model, then, attempt + 1) }, 1_000)
+            } else if (courses.isEmpty()) {
+                // Never replace the saved catalog with an empty list read from a page that did not render.
+                model.error()
             } else {
-                model.coursesLoaded(courses)
+                // The signed-in user's name only separates accounts: it is hashed, never stored.
+                view.evaluateJavascript(ACCOUNT_SCRIPT) { identity ->
+                    model.coursesLoaded(courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
+                    then()
+                }
             }
         }.onFailure { model.error() }
     }
 }
 
-private fun parseRecordings(
-    view: WebView,
-    model: BlackboardCatalogViewModel,
-    attempt: Int = 0,
-) {
-    val course = model.state.value.selectedCourse ?: return model.error()
+private fun parseRecordings(view: WebView, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
+    val state = model.state.value
+    val courseId = state.loadingModule ?: state.webCourse ?: return model.error()
+    val courseName = state.course(courseId)?.name.orEmpty()
+    // Only read a recordings list: a redirect to sign-in must not be read as "no recordings".
+    val onList = view.url?.let { url ->
+        isCollaborateRecordingList(url) || url.toUri().let { it.host == LectureLinks.BLACKBOARD_HOST && it.path?.endsWith(RECORDINGS_SUFFIX) == true }
+    } == true
+    if (!onList) return
     view.evaluateJavascript(RECORDINGS_SCRIPT) { raw ->
         runCatching {
             val array = resultArray(raw)
@@ -408,14 +645,14 @@ private fun parseRecordings(
                 val item = array.getJSONObject(index)
                 BlackboardRecording(
                     id = item.getString("id"),
-                    courseId = course.id,
-                    courseName = course.name,
+                    courseId = courseId,
+                    courseName = courseName,
                     title = item.getString("title"),
                     date = item.optString("date"),
                     duration = item.optString("duration"),
                     captions = if (item.optBoolean("captions")) Availability.AVAILABLE else Availability.UNAVAILABLE,
                     authorizedDownload = Availability.UNKNOWN,
-                    sourcePath = "/ultra/courses/${course.id}$RECORDINGS_SUFFIX",
+                    sourcePath = "/ultra/courses/$courseId$RECORDINGS_SUFFIX",
                 )
             }
         }.onSuccess { recordings ->
@@ -423,9 +660,10 @@ private fun parseRecordings(
             // Poll the reviewed DOM briefly; an empty result is accepted only
             // after the page has had time to finish its own authorized fetch.
             if (recordings.isEmpty() && attempt < 8) {
-                view.postDelayed({ parseRecordings(view, model, attempt + 1) }, 1_000)
-            } else {
-                model.recordingsLoaded(recordings)
+                view.postDelayed({ parseRecordings(view, model, then, attempt + 1) }, 1_000)
+            } else if (model.state.value.loadingModule == courseId || model.state.value.webCourse == courseId) {
+                model.recordingsLoaded(courseId, recordings)
+                then()
             }
         }.onFailure { model.error() }
     }
@@ -472,6 +710,13 @@ private val COURSES_SCRIPT = """
       id: card.getAttribute('data-course-id') || '',
       name: (card.querySelector('a.course-title')?.innerText || '').replace(/\s+/g, ' ').trim()
     }))))()
+""".trimIndent()
+
+/** Name shown in Blackboard's own navigation, used only to keep accounts apart (hashed). */
+private val ACCOUNT_SCRIPT = """
+    (() => { const pick = s => (document.querySelector(s)?.innerText || '').replace(/\s+/g, ' ').trim();
+      return (pick('#side-menu .user-name') || pick('.base-navigation-button-content .name') ||
+        pick('a[href*="/ultra/profile"]') || pick('[ng-click*="profile"]')).slice(0, 200); })()
 """.trimIndent()
 
 private val OPEN_COLLABORATE_FRAME = """

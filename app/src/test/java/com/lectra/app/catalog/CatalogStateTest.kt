@@ -1,0 +1,95 @@
+package com.lectra.app.catalog
+
+import com.lectra.app.media.MediaOutput
+import com.lectra.app.model.Availability
+import com.lectra.app.model.BlackboardCourse
+import com.lectra.app.model.BlackboardRecording
+import com.lectra.app.work.JobRecord
+import com.lectra.app.work.JobStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CatalogStateTest {
+    private fun rec(n: Int, course: String = "_1_1", download: Availability = Availability.UNKNOWN) = BlackboardRecording(
+        id = n.toString(16).padStart(32, '0'), courseId = course, courseName = "Python", title = "Lecture $n",
+        date = "1 Jan", duration = "01:00:00", captions = Availability.UNAVAILABLE, authorizedDownload = download,
+        sourcePath = "/ultra/courses/$course/outline/collab/launchRecordings",
+    )
+
+    @Test
+    fun `first scan learns recordings, later scans mark new ones`() {
+        var s = NewRecordings.applyCourses(CatalogSnapshot(), listOf(BlackboardCourse("_1_1", "Python"), BlackboardCourse("_1_1", "dup")), 100)
+        assertEquals(1, s.courses.size)
+        assertNull(s.recordingCount("_1_1"))
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2), rec(2)), 200)
+        assertEquals(2, s.recordingCount("_1_1")) // duplicates removed
+        assertTrue(s.newIds.isEmpty()) // nothing is NEW on the first scan
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2), rec(3)), 300)
+        assertEquals(setOf(rec(3).id), s.newIds)
+        assertEquals(1, s.newCount("_1_1"))
+        assertEquals(300L, s.known[rec(3).id])
+        assertEquals(200L, s.known[rec(1).id])
+        assertEquals(300L, s.lastRefreshedAt)
+        // Still NEW until seen, even after another scan.
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2), rec(3)), 400)
+        assertEquals(setOf(rec(3).id), s.newIds)
+        s = NewRecordings.markSeen(s, listOf(rec(3).id))
+        assertTrue(s.newIds.isEmpty())
+    }
+
+    @Test
+    fun `an empty read never erases recordings nor makes them NEW`() {
+        var s = NewRecordings.applyScan(CatalogSnapshot(), "_1_1", emptyList(), 100)
+        assertEquals(0, s.recordingCount("_1_1"))
+        assertFalse(s.scannedAt.containsKey("_1_1"))
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2)), 200)
+        assertTrue(s.newIds.isEmpty()) // still treated as the first real scan
+        val before = s
+        s = NewRecordings.applyScan(s, "_1_1", emptyList(), 300)
+        assertEquals(before, s)
+    }
+
+    @Test
+    fun `statuses come from jobs, then from what the provider offers`() {
+        val r = rec(1)
+        fun job(status: JobStatus, created: Long) = JobRecord(
+            id = "id$created", title = "t", sourceUri = "content://x/$created", displayName = "x.mp4",
+            outputs = setOf(MediaOutput.TRANSCRIPT_TXT), durationUs = 1, recordingId = r.id, status = status, createdAt = created,
+        )
+        assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, emptyList()))
+        assertFalse(RecordingStatuses.canQueue(r, emptyList()))
+        val offered = rec(1, download = Availability.AVAILABLE)
+        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList()))
+        assertTrue(RecordingStatuses.canQueue(offered, emptyList()))
+        assertEquals(RecordingStatus.QUEUED, RecordingStatuses.of(r, listOf(job(JobStatus.QUEUED, 1))))
+        assertEquals(RecordingStatus.PROCESSING, RecordingStatuses.of(r, listOf(job(JobStatus.RUNNING, 1))))
+        // The latest job wins.
+        assertEquals(RecordingStatus.COMPLETED, RecordingStatuses.of(r, listOf(job(JobStatus.FAILED, 1), job(JobStatus.COMPLETED, 2))))
+        assertEquals(RecordingStatus.FAILED, RecordingStatuses.of(offered, listOf(job(JobStatus.FAILED, 3))))
+        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3))))
+    }
+
+    @Test
+    fun `accounts are separated by a hashed key`() {
+        val a = AccountKey.of("Student One")
+        assertEquals(16, a.length)
+        assertEquals(a, AccountKey.of("  student one "))
+        assertNotEquals(a, AccountKey.of("Student Two"))
+        assertFalse(a.contains("student"))
+        assertEquals(AccountKey.UNKNOWN, AccountKey.of(null))
+        assertEquals(AccountKey.UNKNOWN, AccountKey.of(" "))
+    }
+
+    @Test
+    fun `snapshot survives encoding`() {
+        var s = NewRecordings.applyCourses(CatalogSnapshot(), listOf(BlackboardCourse("_1_1", "Python = \"fun\""), BlackboardCourse("_2_1", "Cyber")), 5)
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2, download = Availability.UNAVAILABLE)), 6)
+        s = NewRecordings.applyScan(s, "_1_1", listOf(rec(1), rec(2), rec(3)), 7)
+        assertEquals(s, CatalogCodec.decode(CatalogCodec.encode(s)))
+        assertNull(CatalogCodec.decode(java.util.Properties()))
+    }
+}
