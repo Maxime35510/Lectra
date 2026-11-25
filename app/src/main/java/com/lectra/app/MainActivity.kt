@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     )
                     AppScreen.CATALOG -> BlackboardCatalogScreen(
                         viewModel = catalogViewModel,
+                        sessionViewModel = sessionViewModel,
                         onBack = { screen = AppScreen.MAIN },
                         onUseRecording = { recording ->
                             viewModel.onRecordingSelected(recording)

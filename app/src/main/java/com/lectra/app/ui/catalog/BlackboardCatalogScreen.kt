@@ -59,6 +59,7 @@ import com.lectra.app.R
 import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
+import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.OneShotPopupGate
 import org.json.JSONArray
@@ -71,6 +72,7 @@ private const val RECORDINGS_SUFFIX = "/outline/collab/launchRecordings"
 @Composable
 fun BlackboardCatalogScreen(
     viewModel: BlackboardCatalogViewModel,
+    sessionViewModel: BlackboardSessionViewModel,
     onBack: () -> Unit,
     onUseRecording: (BlackboardRecording) -> Unit,
 ) {
@@ -193,6 +195,18 @@ fun BlackboardCatalogScreen(
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 val uri = url.toUri()
+                                // Same evidence rule as the Phase 2 browser: only an
+                                // Ultra route (or Collaborate) proves the session.
+                                val location = BlackboardWebPolicy.classify(url)
+                                val authenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
+                                sessionViewModel.onPageFinished(location, authenticated)
+                                if (location == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
+                                    (location == BlackboardWebPolicy.Location.BLACKBOARD && !authenticated)
+                                ) {
+                                    // Sign-in is required: it cannot happen in this hidden
+                                    // WebView, so show the "verify the session" message.
+                                    viewModel.error()
+                                }
                                 when {
                                     uri.host == com.lectra.app.web.LectureLinks.BLACKBOARD_HOST &&
                                         uri.path == "/ultra/course" -> handler.postDelayed({

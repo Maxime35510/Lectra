@@ -95,8 +95,12 @@ Screenshots stayed on the owner's PC and are not committed.
 
 ## Known limitations
 
-- The main screen's Blackboard session status is updated only by the Phase 2
-  browser, so it can say "Session not checked" while the catalog works.
+- The main screen shows "Session not checked" until a Blackboard page has been
+  opened (browser or catalog). The catalog now reports the same evidence as the
+  Phase 2 browser (authenticated Ultra route or Collaborate page), so after
+  the catalog loads, the status reads "Blackboard session active". A sign-in
+  page reached by the hidden catalog WebView shows the "verify the session"
+  message instead of an endless spinner. Validated on the HONOR 600 Pro.
 - Parsing depends on Blackboard Ultra and Collaborate page structure. A UI
   change by the provider shows the "could not be read" error instead of wrong
   data.
