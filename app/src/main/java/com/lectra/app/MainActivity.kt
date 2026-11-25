@@ -2,6 +2,8 @@ package com.lectra.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -11,21 +13,29 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.ui.main.MainScreen
+import com.lectra.app.ui.catalog.BlackboardCatalogScreen
+import com.lectra.app.ui.catalog.BlackboardCatalogViewModel
 import com.lectra.app.ui.main.MainViewModel
 import com.lectra.app.ui.settings.SettingsScreen
 import com.lectra.app.ui.theme.LectraTheme
+import com.lectra.app.ui.web.BlackboardBrowserScreen
+import com.lectra.app.web.BlackboardSessionViewModel
+import com.lectra.app.web.BlackboardWebPolicy
 
 /**
- * Single activity. Navigation between the two screens is a simple saved
- * boolean: a navigation library is not justified for two screens.
+ * Single activity. Navigation remains local because the small screen set does
+ * not justify a navigation library yet.
  */
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val sessionViewModel: BlackboardSessionViewModel by viewModels()
+    private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -37,8 +47,11 @@ class MainActivity : ComponentActivity() {
         setContent {
             LectraTheme {
                 val state by viewModel.state.collectAsStateWithLifecycle()
-                var showSettings by rememberSaveable { mutableStateOf(false) }
-                BackHandler(enabled = showSettings) { showSettings = false }
+                val sessionState by sessionViewModel.state.collectAsStateWithLifecycle()
+                var screen by rememberSaveable { mutableStateOf(AppScreen.MAIN) }
+                // Never save a browser URL: it can carry a short-lived Collaborate token.
+                var browserInitialUrl by remember { mutableStateOf<String?>(null) }
+                BackHandler(enabled = screen == AppScreen.SETTINGS) { screen = AppScreen.MAIN }
 
                 // A link shared while Settings is open brings the user back to the
                 // main screen. The handled id survives rotation, so each share
@@ -47,21 +60,54 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(state.shareEventId) {
                     if (state.shareEventId != handledShareEventId) {
                         handledShareEventId = state.shareEventId
-                        showSettings = false
+                        screen = AppScreen.MAIN
                     }
                 }
 
-                if (showSettings) {
-                    SettingsScreen(onBack = { showSettings = false })
-                } else {
-                    MainScreen(
+                val openBrowser = { url: String ->
+                    browserInitialUrl = url
+                    screen = AppScreen.BROWSER
+                }
+                when (screen) {
+                    AppScreen.SETTINGS -> SettingsScreen(onBack = { screen = AppScreen.MAIN })
+                    AppScreen.BROWSER -> BlackboardBrowserScreen(
+                        initialUrl = browserInitialUrl ?: BlackboardWebPolicy.BLACKBOARD_HOME,
+                        sessionViewModel = sessionViewModel,
+                        onClose = {
+                            browserInitialUrl = null
+                            screen = AppScreen.MAIN
+                        },
+                    )
+                    AppScreen.CATALOG -> BlackboardCatalogScreen(
+                        viewModel = catalogViewModel,
+                        sessionViewModel = sessionViewModel,
+                        onBack = { screen = AppScreen.MAIN },
+                        onUseRecording = { recording ->
+                            viewModel.onRecordingSelected(recording)
+                            screen = AppScreen.MAIN
+                        },
+                    )
+                    AppScreen.MAIN -> MainScreen(
                         state = state,
+                        sessionState = sessionState,
                         onUrlChange = viewModel::onUrlChange,
-                        onDetectLecture = viewModel::onDetectLecture,
+                        onDetectLecture = {
+                            viewModel.onDetectLecture()?.let(openBrowser)
+                        },
                         onModeSelected = viewModel::onModeSelected,
                         onOutputToggled = viewModel::onOutputToggled,
                         onDestinationSelected = viewModel::onDestinationSelected,
-                        onOpenSettings = { showSettings = true },
+                        onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                        onBrowseCourses = { openBrowser(BlackboardWebPolicy.BLACKBOARD_COURSES) },
+                        onOpenMyCourses = { screen = AppScreen.CATALOG },
+                        onDisconnectBlackboard = {
+                            WebStorage.getInstance().deleteAllData()
+                            CookieManager.getInstance().removeAllCookies {
+                                CookieManager.getInstance().flush()
+                                sessionViewModel.onSignedOut()
+                            }
+                        },
+                        onOpenSettings = { screen = AppScreen.SETTINGS },
                     )
                 }
             }
@@ -77,5 +123,9 @@ class MainActivity : ComponentActivity() {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         // Shared text is untrusted; the ViewModel extracts and validates the link.
         viewModel.onSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
+        // Do not keep a temporary Collaborate credential in the Activity intent.
+        intent.removeExtra(Intent.EXTRA_TEXT)
     }
+
+    private enum class AppScreen { MAIN, SETTINGS, BROWSER, CATALOG }
 }

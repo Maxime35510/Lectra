@@ -2,11 +2,13 @@ package com.lectra.app.ui.main
 
 import androidx.lifecycle.ViewModel
 import com.lectra.app.model.OutputType
+import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.model.toggle
 import com.lectra.app.web.LectureLink
 import com.lectra.app.web.LectureLinks
+import com.lectra.app.web.EphemeralCollaborateAccess
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,9 +22,13 @@ class MainViewModel : ViewModel() {
 
     private val _state = MutableStateFlow(MainUiState())
     val state: StateFlow<MainUiState> = _state.asStateFlow()
+    private val ephemeralCollaborateAccess = EphemeralCollaborateAccess()
 
     fun onUrlChange(value: String) {
         val bounded = value.take(LectureLinks.MAX_URL_LENGTH + 1)
+        if (!ephemeralCollaborateAccess.capture(bounded)) {
+            ephemeralCollaborateAccess.clear()
+        }
         // A pasted Collaborate link loses its authToken immediately, so the
         // token never stays in the text field, the UI state or a screenshot.
         val stripped = strippedCollaborateLink(bounded) ?: LectureLinks.stripSensitiveQuery(bounded)
@@ -36,23 +42,29 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun onDetectLecture() {
-        when (val result = LectureLinks.validate(_state.value.urlInput)) {
+    /** Validates the field and returns a one-shot URL for the secured WebView. */
+    fun onDetectLecture(): String? {
+        return when (val result = LectureLinks.validate(_state.value.urlInput)) {
             is LectureLinks.Result.Invalid -> _state.update {
                 it.copy(urlProblem = result.problem, status = StatusMessage.IDLE)
-            }
-            // Opening and processing the lecture arrive in later phases.
-            // Report exactly what is known: the link is acceptable, nothing more.
-            is LectureLinks.Result.Valid -> _state.update {
-                it.copy(
-                    urlInput = result.link.displayUrl,
-                    urlProblem = null,
-                    linkNotice = if (result.removedSensitiveData) LinkNotice.ACCESS_TOKEN_REMOVED else it.linkNotice,
-                    status = when (result.link) {
-                        is LectureLink.BlackboardLearn -> StatusMessage.BLACKBOARD_LINK_VALID
-                        is LectureLink.CollaborateRecording -> StatusMessage.COLLABORATE_RECORDING_RECOGNISED
-                    },
-                )
+            }.let { null }
+            is LectureLinks.Result.Valid -> {
+                _state.update {
+                    it.copy(
+                        urlInput = result.link.displayUrl,
+                        urlProblem = null,
+                        linkNotice = if (result.removedSensitiveData) LinkNotice.ACCESS_TOKEN_REMOVED else it.linkNotice,
+                        status = when (result.link) {
+                            is LectureLink.BlackboardLearn -> StatusMessage.BLACKBOARD_LINK_VALID
+                            is LectureLink.CollaborateRecording -> StatusMessage.COLLABORATE_RECORDING_RECOGNISED
+                        },
+                    )
+                }
+                when (val link = result.link) {
+                    is LectureLink.BlackboardLearn -> link.displayUrl
+                    is LectureLink.CollaborateRecording ->
+                        ephemeralCollaborateAccess.consume(link) ?: link.displayUrl
+                }
             }
         }
     }
@@ -67,6 +79,9 @@ class MainViewModel : ViewModel() {
                     shareEventId = it.shareEventId + 1,
                 )
             } else {
+                if (!ephemeralCollaborateAccess.capture(link)) {
+                    ephemeralCollaborateAccess.clear()
+                }
                 val result = LectureLinks.validate(link)
                 val valid = result as? LectureLinks.Result.Valid
                 // Even a rejected link must not keep a token in the UI.
@@ -101,6 +116,10 @@ class MainViewModel : ViewModel() {
         _state.update { it.copy(destination = destination) }
     }
 
+    fun onRecordingSelected(recording: BlackboardRecording) {
+        _state.update { it.copy(selectedRecording = recording) }
+    }
+
     private fun strippedCollaborateLink(input: String): String? {
         val result = LectureLinks.validate(input) as? LectureLinks.Result.Valid ?: return null
         return if (result.link is LectureLink.CollaborateRecording && result.removedSensitiveData) {
@@ -108,5 +127,9 @@ class MainViewModel : ViewModel() {
         } else {
             null
         }
+    }
+
+    override fun onCleared() {
+        ephemeralCollaborateAccess.clear()
     }
 }

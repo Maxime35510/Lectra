@@ -67,7 +67,10 @@ fun SettingsScreen(onBack: () -> Unit) {
             }
 
             SectionCard(title = stringResource(R.string.settings_features)) {
-                PlannedItem(stringResource(R.string.settings_blackboard_session), phase = 2)
+                Item(
+                    stringResource(R.string.settings_blackboard_session),
+                    stringResource(R.string.settings_feature_available),
+                )
                 PlannedItem(stringResource(R.string.settings_transcription_model), phase = 5)
                 PlannedItem(stringResource(R.string.settings_google_account), phase = 6)
                 PlannedItem(stringResource(R.string.settings_saved_preferences), phase = 9)
