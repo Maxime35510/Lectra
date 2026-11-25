@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Debug builds install next to the release app (applicationId suffix
+         ".debug") and are labelled so the two are never confused. -->
+    <string name="app_name" translatable="false">Lectra Debug</string>
+</resources>

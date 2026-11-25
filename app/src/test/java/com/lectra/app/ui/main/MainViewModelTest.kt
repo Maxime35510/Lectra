@@ -4,7 +4,7 @@ import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.OutputType
 import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
-import com.lectra.app.web.BlackboardUrl
+import com.lectra.app.web.LectureLinks
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -14,6 +14,11 @@ import org.junit.Test
 class MainViewModelTest {
 
     private val validUrl = "https://psbacademyedu.blackboard.com/ultra/courses/_1_1/outline"
+
+    // Synthetic values only. Never put a real token in tests.
+    private val fakeToken = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl"
+    private val collabUrl =
+        "https://au.bbcollab.com/collab/ui/session/playback/load/0123456789abcdef0123456789abcdef"
 
     @Test
     fun `defaults are Quick Study, transcript only, saved to phone, idle`() {
@@ -35,13 +40,51 @@ class MainViewModelTest {
     }
 
     @Test
-    fun `valid url reports that detection is not implemented, never a detected lecture`() {
+    fun `valid Blackboard url reports validity only, never a detected lecture`() {
         val vm = MainViewModel()
         vm.onUrlChange(validUrl)
         vm.onDetectLecture()
         val state = vm.state.value
         assertNull(state.urlProblem)
-        assertEquals(StatusMessage.URL_VALID_DETECTION_NOT_IMPLEMENTED, state.status)
+        assertEquals(StatusMessage.BLACKBOARD_LINK_VALID, state.status)
+    }
+
+    @Test
+    fun `pasted Collaborate link loses its token immediately`() {
+        val vm = MainViewModel()
+        vm.onUrlChange("$collabUrl?authToken=$fakeToken")
+        val state = vm.state.value
+        assertEquals(collabUrl, state.urlInput)
+        assertEquals(LinkNotice.ACCESS_TOKEN_REMOVED, state.linkNotice)
+        assertFalse(state.toString().contains(fakeToken))
+    }
+
+    @Test
+    fun `Collaborate link is recognised without claiming access`() {
+        val vm = MainViewModel()
+        vm.onUrlChange(collabUrl)
+        vm.onDetectLecture()
+        assertEquals(StatusMessage.COLLABORATE_RECORDING_RECOGNISED, vm.state.value.status)
+        assertNull(vm.state.value.urlProblem)
+    }
+
+    @Test
+    fun `shared Collaborate link is stored without its token`() {
+        val vm = MainViewModel()
+        vm.onSharedText("Recording $collabUrl?authToken=$fakeToken")
+        val state = vm.state.value
+        assertEquals(collabUrl, state.urlInput)
+        assertEquals(LinkNotice.ACCESS_TOKEN_REMOVED, state.linkNotice)
+        assertFalse(state.toString().contains(fakeToken))
+    }
+
+    @Test
+    fun `rejected shared link is still redacted`() {
+        val vm = MainViewModel()
+        vm.onSharedText("https://us.bbcollab.com/collab/x?authToken=$fakeToken")
+        val state = vm.state.value
+        assertEquals(LectureLinks.Problem.WRONG_HOST, state.urlProblem)
+        assertFalse(state.toString().contains(fakeToken))
     }
 
     @Test
@@ -49,7 +92,7 @@ class MainViewModelTest {
         val vm = MainViewModel()
         vm.onUrlChange("http://psbacademyedu.blackboard.com/")
         vm.onDetectLecture()
-        assertEquals(BlackboardUrl.Problem.NOT_HTTPS, vm.state.value.urlProblem)
+        assertEquals(LectureLinks.Problem.NOT_HTTPS, vm.state.value.urlProblem)
         assertEquals(StatusMessage.IDLE, vm.state.value.status)
     }
 
@@ -110,7 +153,7 @@ class MainViewModelTest {
         vm.onSharedText("Lecture $validUrl")
         val state = vm.state.value
         assertEquals(validUrl, state.urlInput)
-        assertEquals(ShareNotice.LINK_RECEIVED, state.shareNotice)
+        assertEquals(LinkNotice.SHARED_LINK_RECEIVED, state.linkNotice)
         assertEquals(StatusMessage.IDLE, state.status)
         assertEquals(1, state.shareEventId)
     }
@@ -119,7 +162,7 @@ class MainViewModelTest {
     fun `shared link on another host is flagged immediately`() {
         val vm = MainViewModel()
         vm.onSharedText("https://example.com/video")
-        assertEquals(BlackboardUrl.Problem.WRONG_HOST, vm.state.value.urlProblem)
+        assertEquals(LectureLinks.Problem.WRONG_HOST, vm.state.value.urlProblem)
     }
 
     @Test
@@ -128,7 +171,7 @@ class MainViewModelTest {
         vm.onUrlChange(validUrl)
         vm.onSharedText("no link here")
         assertEquals(validUrl, vm.state.value.urlInput)
-        assertEquals(ShareNotice.NO_LINK_FOUND, vm.state.value.shareNotice)
+        assertEquals(LinkNotice.SHARED_TEXT_WITHOUT_LINK, vm.state.value.linkNotice)
         assertEquals(1, vm.state.value.shareEventId)
     }
 }

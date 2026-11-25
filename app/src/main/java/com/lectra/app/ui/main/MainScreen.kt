@@ -49,7 +49,7 @@ import com.lectra.app.model.ProcessingMode
 import com.lectra.app.model.StorageDestination
 import com.lectra.app.ui.components.NotImplementedBadge
 import com.lectra.app.ui.components.SectionCard
-import com.lectra.app.web.BlackboardUrl
+import com.lectra.app.web.LectureLinks
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -134,9 +134,11 @@ private fun LectureSection(
                 Text(
                     text = when {
                         state.urlProblem != null -> urlProblemText(state.urlProblem)
-                        state.shareNotice == ShareNotice.LINK_RECEIVED ->
+                        state.linkNotice == LinkNotice.ACCESS_TOKEN_REMOVED ->
+                            stringResource(R.string.url_access_token_removed)
+                        state.linkNotice == LinkNotice.SHARED_LINK_RECEIVED ->
                             stringResource(R.string.url_received_from_share)
-                        state.shareNotice == ShareNotice.NO_LINK_FOUND ->
+                        state.linkNotice == LinkNotice.SHARED_TEXT_WITHOUT_LINK ->
                             stringResource(R.string.url_share_without_link)
                         else -> stringResource(R.string.url_helper)
                     },
@@ -160,15 +162,20 @@ private fun LectureSection(
 }
 
 @Composable
-private fun urlProblemText(problem: BlackboardUrl.Problem): String = when (problem) {
-    BlackboardUrl.Problem.EMPTY -> stringResource(R.string.url_error_empty)
-    BlackboardUrl.Problem.TOO_LONG -> stringResource(R.string.url_error_too_long)
-    BlackboardUrl.Problem.MALFORMED -> stringResource(R.string.url_error_malformed)
-    BlackboardUrl.Problem.NOT_HTTPS -> stringResource(R.string.url_error_not_https)
-    BlackboardUrl.Problem.WRONG_HOST ->
-        stringResource(R.string.url_error_wrong_host, BlackboardUrl.ALLOWED_HOST)
-    BlackboardUrl.Problem.HAS_CREDENTIALS -> stringResource(R.string.url_error_credentials)
-    BlackboardUrl.Problem.CUSTOM_PORT -> stringResource(R.string.url_error_port)
+private fun urlProblemText(problem: LectureLinks.Problem): String = when (problem) {
+    LectureLinks.Problem.EMPTY -> stringResource(R.string.url_error_empty)
+    LectureLinks.Problem.TOO_LONG -> stringResource(R.string.url_error_too_long)
+    LectureLinks.Problem.MALFORMED -> stringResource(R.string.url_error_malformed)
+    LectureLinks.Problem.NOT_HTTPS -> stringResource(R.string.url_error_not_https)
+    LectureLinks.Problem.WRONG_HOST -> stringResource(
+        R.string.url_error_wrong_host,
+        LectureLinks.BLACKBOARD_HOST,
+        LectureLinks.COLLABORATE_HOST,
+    )
+    LectureLinks.Problem.HAS_CREDENTIALS -> stringResource(R.string.url_error_credentials)
+    LectureLinks.Problem.CUSTOM_PORT -> stringResource(R.string.url_error_port)
+    LectureLinks.Problem.UNSUPPORTED_COLLABORATE_LINK ->
+        stringResource(R.string.url_error_collaborate_format)
 }
 
 @Composable
@@ -325,13 +332,14 @@ private fun StatusSection(state: MainUiState) {
             text = stringResource(
                 when (state.status) {
                     StatusMessage.IDLE -> R.string.status_idle
-                    StatusMessage.URL_VALID_DETECTION_NOT_IMPLEMENTED ->
-                        R.string.status_url_valid_detection_unavailable
+                    StatusMessage.BLACKBOARD_LINK_VALID -> R.string.status_blackboard_link_valid
+                    StatusMessage.COLLABORATE_RECORDING_RECOGNISED ->
+                        R.string.status_collaborate_recording_recognised
                 },
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
-        if (state.status == StatusMessage.URL_VALID_DETECTION_NOT_IMPLEMENTED) {
+        if (state.status != StatusMessage.IDLE) {
             NotImplementedBadge(phase = 3)
         }
         Button(

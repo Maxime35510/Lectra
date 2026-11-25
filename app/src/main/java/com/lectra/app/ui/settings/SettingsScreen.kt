@@ -52,7 +52,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             SectionCard(title = stringResource(R.string.settings_about)) {
                 Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
                 Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodyMedium)
-                Value(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME))
+                Value(stringResource(R.string.settings_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
             }
 
             SectionCard(title = stringResource(R.string.settings_storage)) {

@@ -9,15 +9,19 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phase 1: user interface skeleton only.**
+**Version 0.1.0, Phase 1 complete; Phase 1.5 (stable signing) in progress.**
+
+Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
+reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 
 | Feature | Status |
 |---|---|
-| Blackboard URL input and validation, Share-menu link reception | Implemented |
+| Blackboard and Collaborate link input and validation, Share-menu reception | Implemented |
+| Removal of Collaborate access tokens from pasted links | Implemented |
 | Mode, output and destination selection (not remembered yet) | Implemented |
 | Light and dark themes | Implemented |
-| Blackboard sign-in and session | Not implemented (Phase 2) |
-| Lecture detection | Not implemented (Phase 3) |
+| Blackboard sign-in, session, in-app course browsing | Not implemented (Phase 2) |
+| Collaborate recording access diagnostics | Not implemented (Phase 3) |
 | Media and transcript acquisition | Not implemented (Phase 4) |
 | Local Whisper transcription | Not implemented (Phase 5) |
 | Google Drive | Not implemented (Phase 6) |
@@ -36,7 +40,9 @@ Every push builds the app on GitHub Actions. Two ways to get the APK:
 2. Choose the branch, tick **Publish the APK as a GitHub prerelease**, then
    run it. Wait for the green check (about 5 to 10 minutes).
 3. Open the repository's **Releases** page, open the newest
-   `Lectra v0.1.0-build.N` prerelease and tap the `lectra-…-debug.apk` file.
+   `Lectra v0.1.0-build.N` prerelease and tap `lectra-…-release.apk`
+   (stable key, the normal choice once signing is configured) or
+   `lectra-…-debug.apk` (throwaway key).
 
 **B. From a workflow artifact (ZIP)**
 
@@ -51,10 +57,11 @@ Every push builds the app on GitHub Actions. Two ways to get the APK:
 2. Tap **Install**. Google Play Protect may warn about an unknown developer.
    This is expected for a personal build; check that the file came from this
    repository before continuing.
-3. **Debug builds are signed with a temporary key that changes on every
-   build.** Uninstall the previous Lectra before installing a new debug build,
-   otherwise Android reports "App not installed". Stable signing is described
-   in [docs/SIGNING.md](docs/SIGNING.md).
+3. **Release APKs** (`com.lectra.app`, "Lectra") are signed with the stable
+   key and install as updates over each other.
+   **Debug APKs** (`com.lectra.app.debug`, "Lectra Debug") use a key that
+   changes on every build: uninstall the previous Lectra Debug before
+   installing a new one. See [docs/SIGNING.md](docs/SIGNING.md).
 
 ## Build (CI)
 

@@ -30,15 +30,23 @@ Tagline: "From lectures to knowledge."
   approval. Each phase ends with its acceptance criteria reported as
   pass/fail with evidence, separating what was actually executed from what is
   assumed.
-- Roadmap: 1 minimal app + CI · 2 Blackboard authentication and persistent
-  session · 3 actual media provider identification · 4 authorized media and
-  transcript acquisition · 5 local Whisper transcription · 6 Google Drive ·
-  7 automated processing workflow · 8 notifications and sharing · 9 history,
-  queue and preferences · 10 testing, security, performance.
+- Roadmap: 1 minimal app + CI · 1.5 stable APK signing · 2 Blackboard
+  authentication and persistent session · 3 Collaborate recording access
+  diagnostics · 4 authorized media and transcript acquisition · 5 local
+  Whisper transcription · 6 Google Drive · 7 automated processing workflow ·
+  8 notifications and sharing · 9 history, queue, multi-selection and
+  preferences · 10 testing, security, performance.
 - Never claim that Blackboard or provider media detection/download works
   until the owner has tested it on a real, authorized source.
-- Identify the actual media provider (Phase 3) before writing any
-  provider-specific acquisition code.
+- Confirmed lecture recording provider: **Blackboard Collaborate** on
+  `au.bbcollab.com`, reached from Blackboard Learn on
+  `psbacademyedu.blackboard.com`. Collaborate has priority over every other
+  provider. Do not write code for other providers without evidence that the
+  owner's courses use them.
+- Before writing acquisition code, establish on real recordings (Phase 3)
+  which authorized options the Collaborate player offers (recording download,
+  caption/transcript download). Recognising a recording is not permission to
+  download it.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production
@@ -75,7 +83,34 @@ Tagline: "From lectures to knowledge."
   Actions pinned by commit SHA. Before adding a dependency, check maintenance,
   licence and size, and record it in docs/DEPENDENCIES.md.
 
+## Lecture sources and entry points
+
+- Allowed hosts: `psbacademyedu.blackboard.com` (Learn) and `au.bbcollab.com`
+  (Collaborate), exact match only. Other Collaborate regions are rejected until
+  confirmed.
+- Collaborate playback links look like
+  `https://au.bbcollab.com/collab/ui/session/playback/load/<32-hex recording ID>?authToken=<JWT>`.
+  The `authToken` is a temporary credential (observed lifetime: 300 s).
+- Entry point 1 (now): paste or share a Blackboard or Collaborate link.
+  Collaborate links are reduced immediately to host + recording ID; the token
+  is discarded on input.
+- Entry point 2 (later): browse My Courses / recordings inside Lectra's own
+  authenticated Blackboard WebView, using Blackboard's normal navigation.
+  Lectra recognises recording pages; it does not scrape course lists through
+  unofficial APIs.
+- Expired links are expected. Fresh recording access always comes from the
+  owner's authenticated Blackboard navigation, never from replaying or
+  extending a token.
+- Selecting several recordings for sequential processing is a Phase 9
+  feature. Bulk processing must not be implemented earlier.
+
 ## Security and privacy (non-negotiable)
+
+- Treat Collaborate `authToken` values, Blackboard and Microsoft cookies, and
+  any URL query parameter that looks like a credential as secrets: never log,
+  display, export, persist, commit, put in test fixtures or send them
+  anywhere. Strip them from user input as early as possible. Tests use
+  synthetic tokens only.
 
 - Never commit: credentials, cookies, tokens, keystores, signing passwords,
   OAuth client secrets, lecture recordings, transcripts, logs containing URLs,

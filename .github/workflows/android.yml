@@ -75,13 +75,23 @@ jobs:
         id: signing
         env:
           KEYSTORE_BASE64: ${{ secrets.LECTRA_KEYSTORE_BASE64 }}
+          HAS_STORE_PASSWORD: ${{ secrets.LECTRA_KEYSTORE_PASSWORD != '' }}
+          HAS_KEY_ALIAS: ${{ secrets.LECTRA_KEY_ALIAS != '' }}
+          HAS_KEY_PASSWORD: ${{ secrets.LECTRA_KEY_PASSWORD != '' }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
             echo "Release signing is not configured; only the debug APK is produced."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/lectra-release.jks"
+          if [ "$HAS_STORE_PASSWORD" != "true" ] || [ "$HAS_KEY_ALIAS" != "true" ] || [ "$HAS_KEY_PASSWORD" != "true" ]; then
+            echo "::error::LECTRA_KEYSTORE_BASE64 is set but another LECTRA_* signing secret is missing. See docs/SIGNING.md."
+            exit 1
+          fi
+          if ! echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/lectra-release.jks"; then
+            echo "::error::LECTRA_KEYSTORE_BASE64 is not valid base64. Recreate it with 'base64 -w 0'."
+            exit 1
+          fi
           echo "enabled=true" >> "$GITHUB_OUTPUT"
 
       - name: Signed release APK
@@ -94,6 +104,44 @@ jobs:
           LECTRA_KEY_PASSWORD: ${{ secrets.LECTRA_KEY_PASSWORD }}
         # No configuration cache here: it would persist the signing inputs.
         run: ./gradlew assembleRelease --no-configuration-cache --stacktrace
+
+      # Prints the certificate fingerprints (public information) and, when the
+      # repository variable LECTRA_RELEASE_CERT_SHA256 is set, fails the build
+      # if the APK was signed with any other key.
+      - name: Verify release signature
+        if: steps.signing.outputs.enabled == 'true'
+        env:
+          EXPECTED_CERT_SHA256: ${{ vars.LECTRA_RELEASE_CERT_SHA256 }}
+        run: |
+          apk=app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            echo "::error::No signed release APK was produced. Check the LECTRA_* signing secrets."
+            exit 1
+          fi
+          apksigner="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          certs=$("$apksigner" verify --print-certs "$apk")
+          sha256=$(echo "$certs" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+          sha1=$(echo "$certs" | grep -m1 'certificate SHA-1 digest' | awk '{print $NF}')
+          dn=$(echo "$certs" | grep -m1 'certificate DN' | sed 's/.*certificate DN: //')
+          {
+            echo "### Release signing certificate"
+            echo ""
+            echo "- Subject: \`$dn\`"
+            echo "- SHA-256: \`$sha256\`"
+            echo "- SHA-1: \`$sha1\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Release certificate SHA-256: $sha256"
+          echo "Release certificate SHA-1:   $sha1"
+          if [ -z "$EXPECTED_CERT_SHA256" ]; then
+            echo "::warning::Repository variable LECTRA_RELEASE_CERT_SHA256 is not set; the signing key is not pinned yet."
+            exit 0
+          fi
+          expected=$(echo "$EXPECTED_CERT_SHA256" | tr -d ': ' | tr '[:upper:]' '[:lower:]')
+          if [ "$expected" != "$sha256" ]; then
+            echo "::error::Release APK is signed with an unexpected certificate (expected $expected)."
+            exit 1
+          fi
+          echo "Signing certificate matches the pinned fingerprint."
 
       - name: Remove signing key
         if: always()

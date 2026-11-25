@@ -34,8 +34,12 @@ Packages are created only when their phase needs them.
 - **State in a `ViewModel` exposing `StateFlow<MainUiState>`.** Pure Kotlin
   logic (`BlackboardUrl`, `MainUiState`) is unit-tested on the JVM.
 - **Untrusted input.** Typed and shared links are length-bounded and must be
-  `https://psbacademyedu.blackboard.com/...` exactly: no other scheme,
-  subdomain, user-info or custom port.
+  https links on `psbacademyedu.blackboard.com` or `au.bbcollab.com` exactly:
+  no other scheme, subdomain, user-info or custom port. Collaborate links are
+  reduced to their recording ID (see below).
+- **Debug and release identities.** Release: `com.lectra.app`, signed with the
+  stable key. Debug: `com.lectra.app.debug`, labelled "Lectra Debug", signed
+  with a throwaway key. The two can be installed side by side.
 - **Fixed brand colour scheme** instead of wallpaper dynamic colour, so the
   app looks consistent; light/dark follows the system.
 - **Backups disabled** (`allowBackup=false`, empty extraction rules) because
@@ -128,9 +132,56 @@ Platform APIs first (`MediaExtractor`, `MediaMuxer`, `MediaCodec`), Media3
 only if a verified source format needs it. FFmpeg and yt-dlp are excluded
 unless a verified requirement justifies them and the owner approves.
 
-## Provider identification first (architecture correction 5)
+## Lecture provider: Blackboard Collaborate (confirmed 2026-11-25)
 
-Phase 3 builds a sanitised diagnostic (provider, iframe origins, resource
-content types, whether the provider UI offers a download or transcript) and
-runs it on real lectures before any provider-specific acquisition code is
-written in Phase 4.
+**Observed by the owner on a real course:** recordings are Blackboard
+Collaborate playback pages:
+
+```
+https://au.bbcollab.com/collab/ui/session/playback/load/<recording ID>?authToken=<JWT>
+```
+
+- Recording ID: 32 hexadecimal characters (one observation; validation is
+  strict and is widened only on evidence).
+- `authToken`: a JWT that expires about 300 seconds after it is issued. It is a
+  temporary credential.
+
+**Design consequences**
+
+1. **Token hygiene (implemented).** `LectureLinks.validate()` reduces a
+   Collaborate link to `CollaborateRecording(host, recordingId)`. The query
+   string and fragment are dropped and never stored. The main screen strips the
+   token as soon as a link is pasted or shared, so it never remains in the text
+   field, UI state or screenshots. Any query parameter whose name looks like a
+   credential (`token`, `auth`, `key`, `session`, `sig`...) is stripped from
+   every link, including rejected ones.
+2. **Links expire; that is normal.** A pasted link is a *pointer* to a
+   recording, not a way in. Lectra never replays or extends a token. Fresh
+   access comes from the owner's own authenticated navigation:
+   Blackboard Learn → course → Collaborate → Recordings → recording, which
+   makes Blackboard issue a new token to Lectra's WebView.
+3. **Two entry points.**
+   - *Paste/share a link* (available now): recognised and reduced to a
+     recording ID. Whether a recording can be reopened from its ID alone, in an
+     authenticated session, is **to validate** in Phase 3. If not, Lectra
+     explains this and guides the user to entry point 2.
+   - *Browse inside Lectra* (Phase 2 onward): an embedded Blackboard WebView
+     limited to allowed hosts, where the user navigates normally. When a
+     Collaborate recording page is open, Lectra offers "Use this recording".
+     This reuses Blackboard's own interface instead of re-implementing course
+     lists. The Blackboard REST API needs an institution-registered
+     application, so Lectra does not use it.
+4. **Multi-selection (Phase 9).** The browse entry point will let the user add
+   several recordings to a queue processed one at a time. Each queued item
+   stores the recording ID and metadata only, never a token. Each item obtains
+   fresh access when its turn comes, which may require the user to open Lectra.
+5. **Authorized acquisition only (Phase 3 diagnostic, Phase 4 implementation).**
+   For Collaborate, the instructor controls "Allow recording downloads" per
+   session, and captions may or may not exist. Phase 3 records, on real
+   recordings, whether the player offers *Download recording* and/or *Download
+   captions*. Phase 4 uses only those options. Without them, Lectra reports
+   that the recording is viewable but not downloadable, and suggests asking the
+   instructor or using a lawfully obtained local file.
+6. **Session.** The owner signs in through Microsoft SSO and MFA in Lectra's
+   WebView (Phase 2). Whether the Learn → Collaborate launch keeps working
+   inside an Android WebView is **to validate** in Phase 2.

@@ -51,6 +51,12 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Temporary-key debug builds get their own identity so they can be
+            // installed next to the stably signed release app.
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

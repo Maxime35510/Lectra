@@ -10,9 +10,10 @@
 
     <!-- Lecture section -->
     <string name="section_lecture">Lecture</string>
-    <string name="url_label">Blackboard lecture URL</string>
-    <string name="url_placeholder" translatable="false">https://psbacademyedu.blackboard.com/…</string>
-    <string name="url_helper">Paste a link, or share it to Lectra from your browser.</string>
+    <string name="url_label">Blackboard or Collaborate link</string>
+    <string name="url_placeholder" translatable="false">https://au.bbcollab.com/…</string>
+    <string name="url_helper">Paste a Blackboard or Collaborate recording link, or share it to Lectra from your browser.</string>
+    <string name="url_access_token_removed">The temporary access token was removed from this link. Lectra never keeps it; fresh access will come from your own Blackboard session.</string>
     <string name="url_received_from_share">Link received from the Share menu. Check it, then tap Detect lecture.</string>
     <string name="url_share_without_link">The shared text did not contain a web link.</string>
     <string name="detect_lecture">Detect lecture</string>
@@ -21,7 +22,8 @@
     <string name="url_error_too_long">This URL is too long.</string>
     <string name="url_error_malformed">This is not a valid web address.</string>
     <string name="url_error_not_https">Only secure https:// links are accepted.</string>
-    <string name="url_error_wrong_host">Only links on %1$s are supported.</string>
+    <string name="url_error_wrong_host">Only links on %1$s or %2$s are supported.</string>
+    <string name="url_error_collaborate_format">This Collaborate link is not a recording playback link.</string>
     <string name="url_error_credentials">Links containing a user name or password are not accepted.</string>
     <string name="url_error_port">Links with a custom port are not accepted.</string>
 
@@ -60,13 +62,14 @@
     <!-- Status section -->
     <string name="section_status">Status</string>
     <string name="status_idle">Idle. Nothing is running.</string>
-    <string name="status_url_valid_detection_unavailable">The link is a valid Blackboard URL. Automatic lecture detection is not implemented yet, so no lecture was detected and no network request was made.</string>
+    <string name="status_blackboard_link_valid">This is a valid Blackboard link. Opening it and detecting recordings is not implemented yet, so no lecture was detected and no network request was made.</string>
+    <string name="status_collaborate_recording_recognised">This is a Blackboard Collaborate recording link. Opening the recording is not implemented yet, so nothing was accessed and no network request was made.</string>
     <string name="start_processing">Start processing</string>
     <string name="start_processing_unavailable">Processing is not implemented yet. Nothing will be downloaded, transcribed or uploaded.</string>
 
     <!-- Settings screen -->
     <string name="settings_about">About</string>
-    <string name="settings_version">Version %1$s</string>
+    <string name="settings_version">Version %1$s (build %2$d)</string>
     <string name="settings_storage">Storage</string>
     <string name="settings_phone_folder">Phone folder</string>
     <string name="settings_phone_folder_value" translatable="false">Downloads/Lectra/</string>
