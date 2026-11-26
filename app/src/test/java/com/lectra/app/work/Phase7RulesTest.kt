@@ -111,8 +111,8 @@ class Phase7RulesTest {
         assertEquals(3, AutoTranscribePolicy.candidates(recordings, firstSeen, optIns, otherAccount, key, acquisitionSupported = true).size)
         assertEquals(emptyList<BlackboardRecording>(), AutoTranscribePolicy.candidates(recordings, firstSeen, optIns, jobs, "unknown", acquisitionSupported = true))
         assertEquals(emptyList<BlackboardRecording>(), AutoTranscribePolicy.candidates(recordings, firstSeen, optIns, jobs, key, acquisitionSupported = false))
-        // Today Lectra cannot download from Blackboard, so nothing is ever picked by default.
-        assertEquals(emptyList<BlackboardRecording>(), AutoTranscribePolicy.candidates(recordings, firstSeen, optIns, jobs, key))
+        // The policy is still not connected to a scheduler or a settings switch.
+        assertEquals(listOf(rec(2).id, rec(7).id), AutoTranscribePolicy.candidates(recordings, firstSeen, optIns, jobs, key).map { it.id })
     }
 
     @Test
@@ -136,7 +136,7 @@ class Phase7RulesTest {
         assertEquals(Availability.UNAVAILABLE, RecordingAccess.captions(null, listSaysNoCaptions = true))
         assertEquals(Availability.UNKNOWN, RecordingAccess.captions(null, listSaysNoCaptions = false))
         assertTrue(RecordingAccess.explanation(rec(1, download = Availability.UNAVAILABLE)).contains("Allow recording downloads"))
-        assertTrue(RecordingAccess.explanation(rec(1, download = Availability.AVAILABLE)).contains("cannot download from Blackboard yet"))
+        assertTrue(RecordingAccess.explanation(rec(1, download = Availability.AVAILABLE)).contains("allows downloading"))
         assertTrue(RecordingAccess.explanation(rec(1, download = Availability.UNKNOWN)).contains("could not confirm"))
     }
 }

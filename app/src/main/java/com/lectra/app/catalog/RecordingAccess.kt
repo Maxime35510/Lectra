@@ -15,11 +15,8 @@ import com.lectra.app.model.BlackboardRecording
  * Lectra never assumes a download is allowed.
  */
 object RecordingAccess {
-    /**
-     * Acquisition of a Blackboard recording is not implemented: no recording
-     * whose download is allowed has been available to test it (Phase 7).
-     */
-    const val ACQUISITION_SUPPORTED = false
+    /** The official Collaborate download action is wired for allowed recordings. */
+    const val ACQUISITION_SUPPORTED = true
 
     /** Collaborate's `canDownload` flag: true, false, or null when it could not be read. */
     fun download(canDownload: Boolean?): Availability = when (canDownload) {
@@ -49,7 +46,7 @@ object RecordingAccess {
                     ", or import a copy you were given."
             Availability.AVAILABLE ->
                 if (acquisitionSupported) {
-                    "Blackboard allows downloading this recording."
+                    "Blackboard allows downloading this recording. Lectra will use Collaborate's download option."
                 } else {
                     "Blackboard allows downloading this recording, but Lectra cannot download from Blackboard yet. " +
                         "Download it from Blackboard on a computer, then import the file."

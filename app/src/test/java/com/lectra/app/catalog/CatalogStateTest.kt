@@ -65,9 +65,8 @@ class CatalogStateTest {
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, emptyList(), key))
         assertFalse(RecordingStatuses.canQueue(r, emptyList(), key))
         val offered = rec(1, download = Availability.AVAILABLE)
-        // Collaborate allows the download, but Lectra cannot acquire it yet: never queueable.
-        assertEquals(RecordingStatus.DOWNLOAD_ALLOWED, RecordingStatuses.of(offered, emptyList(), key))
-        assertFalse(RecordingStatuses.canQueue(offered, emptyList(), key))
+        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList(), key))
+        assertTrue(RecordingStatuses.canQueue(offered, emptyList(), key))
         assertEquals(RecordingStatus.DOWNLOAD_NOT_ALLOWED, RecordingStatuses.of(rec(1, download = Availability.UNAVAILABLE), emptyList(), key))
         // Once acquisition exists, an allowed recording becomes "Not processed".
         assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList(), key, acquisitionSupported = true))

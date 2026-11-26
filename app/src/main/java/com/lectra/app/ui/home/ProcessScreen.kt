@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -52,6 +53,7 @@ import com.lectra.app.media.MediaFormatting
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.OutputAvailability
 import com.lectra.app.catalog.RecordingAccess
+import com.lectra.app.catalog.AccountKey
 import com.lectra.app.util.RelativeTime
 import com.lectra.app.work.DuplicateCheck
 import com.lectra.app.work.SourceKind
@@ -66,6 +68,12 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import com.lectra.app.acquisition.CollaborateAcquisition
+import com.lectra.app.acquisition.RecordingDownloader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.lectra.app.storage.OutputFolder
 import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.ui.components.ListRow
@@ -94,6 +102,11 @@ fun ProcessScreen(
     onUseAccount: (String) -> Unit,
     driveSimulated: Boolean,
     onStart: (allowModelDownload: Boolean) -> Unit,
+    onAcquiredRecording: (Uri, (String) -> Unit) -> Unit,
+    onAcquisitionStarted: () -> Unit = {},
+    autoStartRecording: Boolean = false,
+    recordingAccountKnown: Boolean = true,
+    recordingDuplicate: DuplicateCheck.Result = DuplicateCheck.Result.None,
     onClose: () -> Unit,
     onConfirmDuplicate: () -> Unit = {},
 ) {
@@ -101,13 +114,54 @@ fun ProcessScreen(
     BackHandler(onBack = onClose)
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
     var confirmDuplicate by rememberSaveable { mutableStateOf(false) }
+    var recordingDuplicateConfirmed by remember(recording?.id) { mutableStateOf(false) }
+    var acquiring by remember(recording?.id) { mutableStateOf(false) }
+    var acquisitionError by remember(recording?.id) { mutableStateOf<String?>(null) }
+    var acquiredBytes by remember(recording?.id) { mutableStateOf(0L) }
+    var totalBytes by remember(recording?.id) { mutableStateOf<Long?>(null) }
+    var downloadStarted by remember(recording?.id) { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(recording?.id, autoStartRecording) {
+        if (recording != null && autoStartRecording && recording.authorizedDownload == Availability.AVAILABLE) {
+            onAcquisitionStarted()
+            acquiring = true
+        }
+    }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onFolderPicked(uri) }
     // Notifications show progress while Lectra is closed. Processing works even
     // if the user refuses them; they are asked once, just before the first job.
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onStart(true) }
-    val start = { if (needsNotificationPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else onStart(true) }
+    val begin = { if (recording != null) { onAcquisitionStarted(); acquisitionError = null; acquiring = true } else onStart(true) }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { begin() }
+    val start = { if (needsNotificationPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else begin() }
 
-    val done = (media.duplicate as? DuplicateCheck.Result.AlreadyDone)?.job
+    if (acquiring && recording != null) {
+        CollaborateAcquisition(
+            recording = recording,
+            onDownloadOffered = { url ->
+                if (!downloadStarted) {
+                    downloadStarted = true
+                    scope.launch {
+                        try {
+                            val file = withContext(Dispatchers.IO) {
+                                RecordingDownloader.download(context, url) { done, total ->
+                                    acquiredBytes = done
+                                    totalBytes = total
+                                }
+                            }
+                            onAcquiredRecording(file) { error -> acquisitionError = error; acquiring = false; downloadStarted = false }
+                        } catch (e: Exception) {
+                            acquisitionError = if (e is com.lectra.app.media.MediaException) e.message else "The recording could not be downloaded (${e.javaClass.simpleName})."
+                            acquiring = false
+                            downloadStarted = false
+                        }
+                    }
+                }
+            },
+            onError = { error -> acquisitionError = error; acquiring = false; downloadStarted = false },
+        )
+    }
+
+    val done = ((if (recording != null) recordingDuplicate else media.duplicate) as? DuplicateCheck.Result.AlreadyDone)?.job
     if (confirmDuplicate && done != null) {
         AlertDialog(
             onDismissRequest = { confirmDuplicate = false },
@@ -122,7 +176,7 @@ fun ProcessScreen(
             confirmButton = {
                 TextButton(onClick = {
                     confirmDuplicate = false
-                    onConfirmDuplicate()
+                    if (recording != null) recordingDuplicateConfirmed = true else onConfirmDuplicate()
                     if (media.needsModelDownload) confirmDownload = true else start()
                 }) { Text("Process again") }
             },
@@ -157,7 +211,12 @@ fun ProcessScreen(
             Surface(tonalElevation = 2.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val problem = when {
-                        recording != null -> RecordingAccess.explanation(recording)
+                        acquisitionError != null -> acquisitionError
+                        recording != null && recording.authorizedDownload != Availability.AVAILABLE -> RecordingAccess.explanation(recording)
+                        recording != null && outputs.isEmpty -> "Choose at least one output."
+                        recording != null && !recordingAccountKnown -> "Reconnect Blackboard to confirm your account."
+                        recording != null && recordingDuplicate is DuplicateCheck.Result.InProgress -> "This recording is already in Downloads."
+                        recording != null && !media.destinationReady -> "Connect Google Drive, or choose My phone."
                         media.error != null -> media.error
                         media.inProgressDuplicate -> "This lecture is already in Downloads."
                         media.probe != null && media.selected.isEmpty() -> "Choose at least one output this file supports."
@@ -170,16 +229,19 @@ fun ProcessScreen(
                     Button(
                         onClick = {
                             when {
-                                media.needsDuplicateConfirmation -> confirmDuplicate = true
-                                media.needsModelDownload -> confirmDownload = true
+                                media.needsDuplicateConfirmation || (recording != null && recordingDuplicate is DuplicateCheck.Result.AlreadyDone && !recordingDuplicateConfirmed) -> confirmDuplicate = true
+                                media.needsModelDownload || (recording != null && outputs.transcript && !media.modelInstalled) -> confirmDownload = true
                                 else -> start()
                             }
                         },
-                        enabled = recording == null && media.canQueue,
+                        enabled = if (recording != null) recording.authorizedDownload == Availability.AVAILABLE && recordingAccountKnown &&
+                            recordingDuplicate !is DuplicateCheck.Result.InProgress && !outputs.isEmpty && media.destinationReady && !acquiring else media.canQueue,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) {
                         Text(
                             when {
+                                recording != null && acquiring -> "Acquiring recording…"
+                                recording != null && recording.authorizedDownload == Availability.AVAILABLE -> "Start processing"
                                 recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download not allowed" else "Download not available"
                                 queueBusy -> "Add to queue"
                                 else -> "Start processing"
@@ -196,6 +258,13 @@ fun ProcessScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             SectionHeader("Source")
+            if (acquiring) {
+                Text(if (downloadStarted) "Downloading recording: ${MediaFormatting.bytes(acquiredBytes)}" + (totalBytes?.let { " / ${MediaFormatting.bytes(it)}" } ?: "") else "Opening Collaborate's download option…")
+                LinearProgressIndicator(
+                    progress = { totalBytes?.takeIf { it > 0 }?.let { (acquiredBytes.toFloat() / it).coerceIn(0f, 1f) } ?: 0f },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             RowGroup {
                 if (recording != null) {
                     ListRow(recording.title, subtitle = ModuleNames.short(recording.courseName), icon = R.drawable.ic_school)

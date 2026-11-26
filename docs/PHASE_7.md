@@ -7,13 +7,13 @@
 | Recording download offered by Collaborate on the owner's recordings | **No.** `canDownload = false` on three available recordings (instructor setting); the detailed phone inspection below covered two |
 | Captions or transcript offered | **No.** No uploaded, embedded or automatic (ASR) captions |
 | Blackboard recording → TXT on a real recording | **Not possible.** Blocked by the provider's settings, not by Lectra |
-| Download availability shown in Courses | Now read from Collaborate's own flag: *Download not allowed* / *Download allowed* / *Download unavailable* (unknown) |
+| Download availability shown in Courses | Read from Collaborate's own flag: *Download not allowed* / *Not processed* when allowed / *Download unavailable* (unknown) |
 | "Open in player" | Defect found and fixed (race with Collaborate's link loading) |
 | Import from Android's Share menu (audio, video, VTT/SRT) | Implemented |
 | WebVTT/SRT captions → timestamped TXT (no Whisper) | Implemented |
 | Lecture metadata in the TXT header | Implemented (title, module, recording date, duration when known) |
 | Duplicate prevention | Implemented (content fingerprint; recording ID for Blackboard) |
-| Automatic transcription of new recordings | Rules written and tested; not connected (nothing can be downloaded) |
+| Automatic transcription of new recordings | Rules written and tested; not connected |
 | New dependencies, new permissions | None |
 
 ## 1. Investigation on the owner's account (26 November 2026)
@@ -152,12 +152,13 @@ The recordings parser reads three booleans from each row's own data
 | Status | When |
 |---|---|
 | Download not allowed | `canDownload = false` |
-| Download allowed | `canDownload = true` (not queueable: acquisition is not implemented, see §5) |
+| Not processed | `canDownload = true` (queueable through the Phase 7.1 path; real provider response unverified) |
 | Download unavailable | Flag not readable (page changed): nothing assumed |
 
-The New lecture screen explains why, in one sentence, and what to do: ask the
-instructor to allow downloads or add captions, or import a copy received
-with permission. "Add to queue" stays disabled; nothing pretends otherwise.
+The New lecture screen explains a disabled or unknown flag and what to do:
+ask the instructor to allow downloads or add captions, or import a copy
+received with permission. For an allowed flag, Phase 7.1 enables the
+acquisition flow described below.
 
 ### Share menu import
 
@@ -259,15 +260,81 @@ HONOR 600 Pro.
 
 ## 5. Not done, and why
 
-- **Acquisition of a Blackboard recording** (download through Collaborate's
-  own download item, then the existing pipeline): not implemented, because no
-  recording with `canDownload = true` exists on the owner's account to build
-  and test it against. Design when it exists: the student taps Collaborate's
-  own download item (desktop mode if needed, with the owner's approval); the
-  WebView's `DownloadListener` receives the file, which goes into the same
-  private import folder and queue. The download URL is a credential: never
-  logged or stored.
+- **Acquisition of a Blackboard recording:** this was not implemented at the
+  end of the initial Phase 7 work. Phase 7.1 adds the guarded path below;
+  the real Collaborate response remains unverified because no recording with
+  `canDownload=true` exists on the owner's account.
 - **Caption download from Collaborate:** same reason (no recording has
   captions).
 - **Older recordings:** Collaborate's list shows "Recent Recordings" by
   default; "Recordings In A Range" exists. Lectra reads the default view only.
+
+## Phase 7.1 continuation (26 November 2026)
+
+The owner authorized personal tests with their recordings and confirmed that
+PSB's slide permits personal-revision downloads. This does not change the
+provider's `canDownload=false` value on the three available recordings. No
+playback request, CloudFront URL from DevTools, browser cookie or token was
+collected or reused.
+
+### Implemented for a future `canDownload=true` recording
+
+- Courses can send one or several allowed recordings to New lecture. The
+  first recording shows the output and destination choices; remaining selected
+  recordings use the same choices automatically after the first is queued.
+- Start processing opens the authenticated Collaborate recordings page in an
+  app WebView with a desktop user agent (Collaborate hides its official
+  download action on mobile). The row's current `canDownload` value must still
+  be true. Lectra clicks Collaborate's own **Download recording** control and
+  accepts the resulting WebView download or top-level download navigation.
+- The temporary offered URL stays in memory and is never logged or persisted.
+  Native streaming requires HTTPS on `au.bbcollab.com`, `au-lti.bbcollab.com`
+  or a CloudFront host,
+  checks each redirect, limits size and available phone space, checks a
+  reported content length, and writes to Lectra's private import staging.
+- The resulting MP4 is probed before a job is queued. Requested outputs must
+  be supported by its tracks. The job records its Blackboard account and
+  recording ID, module, title and date; existing media processing, Whisper,
+  Drive upload, output notifications and private-source cleanup then apply.
+- Active duplicate jobs are rejected; completed jobs require confirmation
+  before another run. Unknown or false download flags still fail closed.
+
+### Validation and limits
+
+The acquisition transfer and URL policy have JVM tests with synthetic data.
+The local Phase 7.1 suite passed 153 tests across 20 suites (zero failures).
+The earlier media pipeline and local import remain the only routes executable
+on this account. A `canDownload=true` recording has not been available, so
+the exact Collaborate menu DOM and final download response have **not** been
+verified against a real allowed recording. The code may require an adjustment
+when that evidence exists; no success is claimed for direct acquisition yet.
+
+Download discovery and transfer currently run while New lecture remains open;
+after the MP4 is queued, media processing and Drive upload use the existing
+foreground service and can continue with the screen locked. If Android kills
+Lectra before the MP4 reaches the queue, the download must be started again
+from Courses. Transfer-level resume, acquisition ETA, and fetching provider
+captions directly are not implemented. Only the resulting media job has the
+existing checkpoint/retry behavior.
+
+The available official route is still to have the moderator enable **Allow
+recording downloads** or to obtain a course file/captions from PSB or the
+partner's approved channel and import it. Public PSB information mentions
+Blackboard recording access for revision but does not identify another
+distribution endpoint for these particular recordings. Staff should confirm
+whether the slide applies to the Coventry recordings and permits private
+Google Drive copies and on-device transcription, and either enable the
+Collaborate option or supply the material through an approved channel.
+
+Sources checked: [Blackboard Collaborate release notes on moderator-enabled
+downloads](https://help.blackboard.com/Collaborate/Ultra/Administrator/Release_Notes/Release_Notes_Past/Release_Notes_2015_09),
+[PSB's description of Blackboard recordings for revision](https://www.psb-academy.edu.sg/blog/online-learning-at-psb-academy).
+
+### Phone check in this continuation
+
+The Debug APK was installed with `adb install -r` over the existing app on the
+HONOR 600 Pro. Courses refreshed under the existing Blackboard session and
+showed three recordings in the relevant module, all labelled **Download not
+allowed**. Selecting one displayed **Process selected** disabled; tapping it
+did not open New lecture. Settings still displayed Google Drive as connected.
+No real recording was downloaded or processed, and no audio was played.

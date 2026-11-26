@@ -104,6 +104,7 @@ fun BlackboardCatalogScreen(
     sessionViewModel: BlackboardSessionViewModel,
     onConnect: () -> Unit,
     onUseRecording: (BlackboardRecording) -> Unit,
+    onProcessSelection: (List<BlackboardRecording>) -> Unit,
     onBrowserVisibleChange: (Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -210,7 +211,7 @@ fun BlackboardCatalogScreen(
             )
         },
         bottomBar = {
-            if (!state.browserVisible && state.selection.isNotEmpty()) SelectionBar(state, viewModel::clearSelection)
+            if (!state.browserVisible && state.selection.isNotEmpty()) SelectionBar(state, viewModel::clearSelection, onProcessSelection)
         },
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
@@ -351,7 +352,7 @@ fun BlackboardCatalogScreen(
 }
 
 @Composable
-private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
+private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onProcess: (List<BlackboardRecording>) -> Unit) {
     val selected = state.selection.mapNotNull(state::recording)
     val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs, state.accountKey) }
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
@@ -359,9 +360,9 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onClear) { Text("Clear") }
-                // Lectra has no acquisition from Collaborate yet (docs/PHASE_7.md).
-                // The button never pretends otherwise.
-                Button(onClick = {}, enabled = false) { Text("Add to queue") }
+                Button(onClick = { onProcess(selected); onClear() }, enabled = queueable == selected.size && selected.isNotEmpty()) {
+                    Text("Process selected")
+                }
             }
             val notAllowed = selected.count { it.authorizedDownload == Availability.UNAVAILABLE }
             Text(
@@ -372,7 +373,7 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
                     queueable < selected.size ->
                         "Blackboard does not allow downloading ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
                             "so Lectra cannot add them to the queue. You can still open them in the player."
-                    else -> "Downloading recordings from Blackboard is not available in Lectra yet."
+                    else -> "Choose outputs and a destination for the selected recordings."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

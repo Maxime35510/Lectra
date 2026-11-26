@@ -24,13 +24,13 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
-| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented (Phase 5.5); adding Blackboard recordings to the queue stays blocked (downloads not offered) |
+| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings can enter the Phase 7.1 acquisition flow, while the three observed PSB recordings remain blocked by Collaborate |
 | Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Read from Collaborate's own flags: Download not allowed / allowed / unavailable (Phase 7) |
 | Local media processing: import, lossless MP4/M4A, 16 kHz WAV for Whisper, saved to Downloads/Lectra | Implemented (Phase 4) |
-| Collaborate media download | Blocked: the instructor has not enabled recording downloads, and no captions exist (docs/PHASE_7.md) |
+| Collaborate media download | Guarded official-download path implemented for `canDownload=true`, not yet verified on a real allowed recording. The owner's three recordings have `canDownload=false` (docs/PHASE_7.md) |
 | Import from Android's Share menu (audio, video, WebVTT/SRT captions) | Implemented (Phase 7) |
 | Captions (VTT, SRT) to timestamped TXT without Whisper; metadata header; duplicate prevention | Implemented (Phase 7) |
 | Local Whisper transcription (`base.en`, English, automatic settings), timestamped UTF-8 TXT, preview and sharing | Implemented (Phase 5) |
@@ -102,7 +102,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
 - [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
 - [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
-- [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation on real recordings, Share import, captions, duplicates.
+- [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.1 guarded acquisition, Share import, captions, duplicates and remaining limits.
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 

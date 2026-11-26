@@ -36,8 +36,9 @@ a transcript, saved on the phone or in Google Drive.
   respecting Android limits, network preferences, free space, the Blackboard
   session and download permissions, never running the same job twice.
 
-Status: partially implemented; direct acquisition is blocked by the three
-observed recordings' `canDownload = false` setting. See [PHASE_7.md](PHASE_7.md)
+Status: partially implemented in Phase 7.1; direct acquisition is coded for
+allowed recordings but remains unverified and blocked on the three observed
+recordings' `canDownload = false` setting. See [PHASE_7.md](PHASE_7.md)
 and [PROJECT_STATUS.md](PROJECT_STATUS.md). Phase 8 requires explicit owner
 approval.
 

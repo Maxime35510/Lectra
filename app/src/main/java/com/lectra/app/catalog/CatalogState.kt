@@ -69,7 +69,7 @@ enum class RecordingStatus(val label: String) {
     /** Collaborate's own flag says downloads are off for this recording (instructor setting). */
     DOWNLOAD_NOT_ALLOWED("Download not allowed"),
 
-    /** Collaborate allows the download, but Lectra cannot acquire it yet (not tested on a real downloadable recording). */
+    /** Collaborate allows the download; used when the acquisition feature is disabled. */
     DOWNLOAD_ALLOWED("Download allowed"),
 
     /** The provider's flag could not be read: Lectra assumes nothing. */
