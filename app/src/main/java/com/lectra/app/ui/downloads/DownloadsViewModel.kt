@@ -13,6 +13,8 @@ import com.lectra.app.work.JobOutputRef
 import com.lectra.app.work.JobQueue
 import com.lectra.app.work.JobRecord
 import com.lectra.app.work.JobRepository
+import com.lectra.app.work.SourceKind
+import com.lectra.app.storage.SharedImports
 import com.lectra.app.work.JobState
 import com.lectra.app.work.JobStatus
 import com.lectra.app.work.ProcessingJobs
@@ -101,7 +103,11 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     fun retry(job: JobRecord) {
         viewModelScope.launch {
             val readable = withContext(Dispatchers.IO) {
-                runCatching { MediaProbe.probe(getApplication(), job.sourceUri.toUri()) }.isSuccess
+                if (job.sourceKind == SourceKind.SUBTITLES) {
+                    runCatching { getApplication<Application>().contentResolver.openInputStream(job.sourceUri.toUri())?.close() != null }.getOrDefault(false)
+                } else {
+                    runCatching { MediaProbe.probe(getApplication(), job.sourceUri.toUri()) }.isSuccess
+                }
             }
             if (!readable) {
                 _state.update { it.copy(message = "The original file is no longer available. Import it again from Home.") }
@@ -181,12 +187,14 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         if (job.status == JobStatus.RUNNING) return
         viewModelScope.launch {
             withContext(Dispatchers.IO) { if (pipeline.hasCheckpoint(job.id)) pipeline.discard(job.id) }
-            releaseSource(job)
+            releaseSource(job, deletePrivateCopy = true)
             repository().remove(job.id)
         }
     }
 
-    private fun releaseSource(job: JobRecord) {
+    private fun releaseSource(job: JobRecord, deletePrivateCopy: Boolean = false) {
+        // A shared file's private copy stays while the job can still be retried.
+        if (deletePrivateCopy && job.privateSource) runCatching { SharedImports.delete(getApplication(), job.sourceUri) }
         runCatching {
             getApplication<Application>().contentResolver.releasePersistableUriPermission(job.sourceUri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

@@ -51,6 +51,11 @@ import com.lectra.app.R
 import com.lectra.app.media.MediaFormatting
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.OutputAvailability
+import com.lectra.app.catalog.RecordingAccess
+import com.lectra.app.util.RelativeTime
+import com.lectra.app.work.DuplicateCheck
+import com.lectra.app.work.SourceKind
+import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.OutputType
@@ -90,15 +95,40 @@ fun ProcessScreen(
     driveSimulated: Boolean,
     onStart: (allowModelDownload: Boolean) -> Unit,
     onClose: () -> Unit,
+    onConfirmDuplicate: () -> Unit = {},
 ) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
+    var confirmDuplicate by rememberSaveable { mutableStateOf(false) }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onFolderPicked(uri) }
     // Notifications show progress while Lectra is closed. Processing works even
     // if the user refuses them; they are asked once, just before the first job.
     val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onStart(true) }
     val start = { if (needsNotificationPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else onStart(true) }
+
+    val done = (media.duplicate as? DuplicateCheck.Result.AlreadyDone)?.job
+    if (confirmDuplicate && done != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDuplicate = false },
+            title = { Text("Already processed") },
+            text = {
+                Text(
+                    "Lectra already made these files from this lecture" +
+                        (done.finishedAt?.let { " (${RelativeTime.format(it, System.currentTimeMillis()).lowercase()})" } ?: "") +
+                        ". You can find them in Downloads. Process it again?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDuplicate = false
+                    onConfirmDuplicate()
+                    if (media.needsModelDownload) confirmDownload = true else start()
+                }) { Text("Process again") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDuplicate = false }) { Text("Cancel") } },
+        )
+    }
 
     if (confirmDownload) {
         AlertDialog(
@@ -127,8 +157,9 @@ fun ProcessScreen(
             Surface(tonalElevation = 2.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val problem = when {
-                        recording != null -> "Blackboard does not offer a download for this recording."
+                        recording != null -> RecordingAccess.explanation(recording)
                         media.error != null -> media.error
+                        media.inProgressDuplicate -> "This lecture is already in Downloads."
                         media.probe != null && media.selected.isEmpty() -> "Choose at least one output this file supports."
                         !media.destinationReady -> "Connect Google Drive, or choose My phone."
                         media.probe != null && !media.enoughSpace ->
@@ -137,13 +168,19 @@ fun ProcessScreen(
                     }
                     if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Button(
-                        onClick = { if (media.needsModelDownload) confirmDownload = true else start() },
+                        onClick = {
+                            when {
+                                media.needsDuplicateConfirmation -> confirmDuplicate = true
+                                media.needsModelDownload -> confirmDownload = true
+                                else -> start()
+                            }
+                        },
                         enabled = recording == null && media.canQueue,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) {
                         Text(
                             when {
-                                recording != null -> "Download not offered"
+                                recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download not allowed" else "Download not available"
                                 queueBusy -> "Add to queue"
                                 else -> "Start processing"
                             },
@@ -162,20 +199,57 @@ fun ProcessScreen(
             RowGroup {
                 if (recording != null) {
                     ListRow(recording.title, subtitle = ModuleNames.short(recording.courseName), icon = R.drawable.ic_school)
-                    Row(Modifier.padding(start = 56.dp, bottom = 12.dp)) { StatusChip("Download unavailable", ChipTone.NEUTRAL) }
+                    Row(Modifier.padding(start = 56.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        StatusChip(
+                            when (recording.authorizedDownload) {
+                                Availability.UNAVAILABLE -> "Download not allowed"
+                                Availability.AVAILABLE -> "Download allowed"
+                                Availability.UNKNOWN -> "Download unavailable"
+                            },
+                            ChipTone.NEUTRAL,
+                        )
+                        when (recording.captions) {
+                            Availability.AVAILABLE -> StatusChip("Captions", ChipTone.NEUTRAL)
+                            Availability.UNAVAILABLE -> StatusChip("No captions", ChipTone.NEUTRAL)
+                            Availability.UNKNOWN -> Unit
+                        }
+                    }
                 } else {
                     ListRow(
-                        media.probe?.displayName ?: "Reading the file…",
+                        media.probe?.displayName ?: if (media.importing) "Importing the shared file…" else if (media.error != null) "File not available" else "Reading the file…",
                         subtitle = media.probe?.let { probe ->
-                            listOfNotNull(
-                                MediaFormatting.duration(probe.durationUs),
-                                probe.sizeBytes?.let(MediaFormatting::bytes),
-                                if (probe.videoTrack != null) "video" else "audio",
-                            ).joinToString(" · ")
+                            if (media.kind == SourceKind.SUBTITLES) {
+                                listOfNotNull(
+                                    "Captions file",
+                                    "${media.captionLines} lines",
+                                    MediaFormatting.duration(probe.durationUs).takeIf { probe.durationUs > 0 },
+                                ).joinToString(" · ")
+                            } else {
+                                listOfNotNull(
+                                    MediaFormatting.duration(probe.durationUs),
+                                    probe.sizeBytes?.let(MediaFormatting::bytes),
+                                    if (probe.videoTrack != null) "video" else "audio",
+                                ).joinToString(" · ")
+                            }
                         },
-                        icon = R.drawable.ic_upload_file,
+                        icon = if (media.kind == SourceKind.SUBTITLES) R.drawable.ic_description else R.drawable.ic_upload_file,
                     )
-                    if (media.probing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                    if (media.importing) {
+                        LinearProgressIndicator(
+                            progress = { media.importProgress },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    } else if (media.probing) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    if (media.kind == SourceKind.SUBTITLES && media.probe != null) {
+                        Text(
+                            "The captions are converted to a timestamped transcript. No speech model is needed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+                        )
+                    }
                 }
             }
 
@@ -186,11 +260,13 @@ fun ProcessScreen(
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 OutputRow("Audio (M4A)", outputs.audio, media.availability[MediaOutput.AUDIO_M4A].takeIf { hasFile }) { onToggle(OutputType.AUDIO) }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
-                OutputRow("Transcript (TXT)", outputs.transcript, media.availability[MediaOutput.TRANSCRIPT_TXT].takeIf { hasFile }) {
-                    onToggle(OutputType.TRANSCRIPT)
+                // A captions file has one possible output: the transcript.
+                val captions = media.kind == SourceKind.SUBTITLES && hasFile
+                OutputRow("Transcript (TXT)", outputs.transcript || captions, media.availability[MediaOutput.TRANSCRIPT_TXT].takeIf { hasFile }) {
+                    if (!captions) onToggle(OutputType.TRANSCRIPT)
                 }
             }
-            if (outputs.transcript && !media.modelInstalled && recording == null) {
+            if (outputs.transcript && !media.modelInstalled && recording == null && media.kind == SourceKind.MEDIA) {
                 Text(
                     "The first transcript downloads the speech model once (${MediaFormatting.bytes(media.modelSizeBytes)}).",
                     style = MaterialTheme.typography.bodySmall,

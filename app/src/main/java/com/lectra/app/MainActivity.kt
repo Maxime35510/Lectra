@@ -10,7 +10,11 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.lectra.app.ui.drive.DriveViewModel
 import com.lectra.app.ui.settings.DriveActions
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import com.lectra.app.storage.SharedImports
+import com.lectra.app.transcription.SubtitleConverter
 import android.webkit.CookieManager
 import android.webkit.WebStorage
 import androidx.activity.ComponentActivity
@@ -110,6 +114,9 @@ class MainActivity : ComponentActivity() {
     private val openDownloadsRequests = MutableStateFlow(0)
     private val shareTranscriptRequests = MutableStateFlow<String?>(null)
 
+    /** Incremented when a file arrives from Android's Share menu: opens New lecture. */
+    private val sharedFileRequests = MutableStateFlow(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -158,6 +165,17 @@ class MainActivity : ComponentActivity() {
                         transcriptJobId = id
                         autoShareJobId = id
                         shareTranscriptRequests.value = null
+                    }
+                }
+
+                val sharedFiles by sharedFileRequests.collectAsStateWithLifecycle()
+                var handledSharedFiles by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(sharedFiles) {
+                    if (sharedFiles != handledSharedFiles) {
+                        handledSharedFiles = sharedFiles
+                        transcriptJobId = null
+                        tab = AppTab.HOME
+                        setupOpen = true
                     }
                 }
 
@@ -227,6 +245,7 @@ class MainActivity : ComponentActivity() {
                             viewModel.clearRecording()
                             setupOpen = false
                         },
+                        onConfirmDuplicate = mediaViewModel::confirmDuplicate,
                     )
                     return@LectraTheme
                 }
@@ -359,14 +378,55 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleShareIntent(intent: Intent?) {
-        if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
+        if (intent?.action != Intent.ACTION_SEND) return
+        val stream = sharedStream(intent)
+        if (stream != null) {
+            // A shared audio, video or captions file. The URI is untrusted:
+            // SharedImports accepts only another app's content:// URI.
+            intent.removeExtra(Intent.EXTRA_STREAM)
+            viewModel.clearRecording()
+            if (stream == UNSUPPORTED_SHARE) {
+                mediaViewModel.onUnsupportedShare()
+            } else if (SharedImports.isAcceptableShare(this, stream)) {
+                mediaViewModel.onSharedFile(stream)
+            } else {
+                mediaViewModel.onUnsupportedShare()
+            }
+            sharedFileRequests.value += 1
+            return
+        }
+        if (intent.type != "text/plain") return
         // Shared text is untrusted; the ViewModel extracts and validates the link.
         viewModel.onSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
         // Do not keep a temporary Collaborate credential in the Activity intent.
         intent.removeExtra(Intent.EXTRA_TEXT)
     }
 
+    private fun sharedStream(intent: Intent): Uri? {
+        val type = intent.type?.lowercase().orEmpty()
+        // Some phones register .vtt files as application/octet-stream (measured on the
+        // owner's phone), so that type is accepted, but only for a .vtt or .srt name.
+        val generic = type == "text/plain" || type == "application/octet-stream"
+        val fileType = type.startsWith("audio/") || type.startsWith("video/") || SubtitleConverter.isSubtitleMime(type) || generic
+        if (!fileType) return null
+        val uri = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
+        } ?: return null
+        // A plain-text or generic file is accepted only for captions (.vtt, .srt).
+        if (generic) {
+            val name = runCatching { SharedImports.nameAndSize(contentResolver, uri).first }.getOrNull()
+            if (!SubtitleConverter.isSubtitleName(name)) return if (type == "text/plain") null else UNSUPPORTED_SHARE
+        }
+        return uri
+    }
+
     companion object {
+        /** Marker for a shared file Lectra cannot use (never read or copied). */
+        private val UNSUPPORTED_SHARE: Uri = Uri.EMPTY
+
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
         const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
     }

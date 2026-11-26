@@ -65,18 +65,23 @@ class CatalogStateTest {
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, emptyList(), key))
         assertFalse(RecordingStatuses.canQueue(r, emptyList(), key))
         val offered = rec(1, download = Availability.AVAILABLE)
-        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList(), key))
-        assertTrue(RecordingStatuses.canQueue(offered, emptyList(), key))
+        // Collaborate allows the download, but Lectra cannot acquire it yet: never queueable.
+        assertEquals(RecordingStatus.DOWNLOAD_ALLOWED, RecordingStatuses.of(offered, emptyList(), key))
+        assertFalse(RecordingStatuses.canQueue(offered, emptyList(), key))
+        assertEquals(RecordingStatus.DOWNLOAD_NOT_ALLOWED, RecordingStatuses.of(rec(1, download = Availability.UNAVAILABLE), emptyList(), key))
+        // Once acquisition exists, an allowed recording becomes "Not processed".
+        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList(), key, acquisitionSupported = true))
+        assertTrue(RecordingStatuses.canQueue(offered, emptyList(), key, acquisitionSupported = true))
         assertEquals(RecordingStatus.QUEUED, RecordingStatuses.of(r, listOf(job(JobStatus.QUEUED, 1)), key))
         assertEquals(RecordingStatus.PROCESSING, RecordingStatuses.of(r, listOf(job(JobStatus.RUNNING, 1)), key))
         // The latest job wins.
         assertEquals(RecordingStatus.COMPLETED, RecordingStatuses.of(r, listOf(job(JobStatus.FAILED, 1), job(JobStatus.COMPLETED, 2)), key))
         assertEquals(RecordingStatus.FAILED, RecordingStatuses.of(offered, listOf(job(JobStatus.FAILED, 3)), key))
-        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3)), key))
+        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3)), key, acquisitionSupported = true))
         // Another account's jobs never count, and an unidentified account cannot queue.
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), "fedcba9876543210"))
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), AccountKey.UNKNOWN))
-        assertFalse(RecordingStatuses.canQueue(offered, emptyList(), AccountKey.UNKNOWN))
+        assertFalse(RecordingStatuses.canQueue(offered, emptyList(), AccountKey.UNKNOWN, acquisitionSupported = true))
     }
 
     @Test

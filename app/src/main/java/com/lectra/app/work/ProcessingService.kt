@@ -36,6 +36,8 @@ import com.lectra.app.transcription.ModelException
 import com.lectra.app.transcription.ModelManager
 import com.lectra.app.transcription.TranscriptFormat
 import com.lectra.app.transcription.TranscriptionSpec
+import com.lectra.app.transcription.TranscriptMetadata
+import com.lectra.app.storage.SharedImports
 import com.lectra.app.transcription.WhisperModels
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -201,6 +203,18 @@ class ProcessingService : Service() {
                     )
                 }
             }
+            val metadata = TranscriptMetadata(
+                title = record.title, module = record.courseName, recorded = record.recordedAt,
+                durationMs = record.durationUs.takeIf { it > 0 }?.let { it / 1000 },
+            )
+            if (record.sourceKind == SourceKind.SUBTITLES) {
+                // Captions are converted, not transcribed: no speech model, no audio.
+                val results = pipeline.convertSubtitles(record.id, record.sourceUri, record.displayName, metadata, record.folderUri) { f ->
+                    publish { it.copy(stage = JobStage.TRANSCRIBING, stageProgress = f, overallProgress = f) }
+                }
+                afterProcessing(repository, record, results)
+                return
+            }
             val transcribe = MediaOutput.TRANSCRIPT_TXT in record.outputs
             if (transcribe) downloadModelIfNeeded(record.allowModelDownload, preferences.preferences.first().wifiOnly)
             val probe = withContext(Dispatchers.IO) { runCatching { MediaProbe.probe(applicationContext, record.sourceUri.toUri()) }.getOrNull() }
@@ -212,7 +226,10 @@ class ProcessingService : Service() {
             val spec = MediaJobSpec(
                 id = record.id, sourceUri = record.sourceUri, displayName = record.displayName, outputs = record.outputs,
                 transcription = if (transcribe) {
-                    TranscriptionSpec(DevicePolicy.DEFAULT_MODEL_ID, DevicePolicy.LANGUAGE, TranscriptionSpec.DEFAULT_PROMPT, DevicePolicy.threads())
+                    TranscriptionSpec(
+                        DevicePolicy.DEFAULT_MODEL_ID, DevicePolicy.LANGUAGE, TranscriptionSpec.DEFAULT_PROMPT, DevicePolicy.threads(),
+                        metadata = metadata.copy(durationMs = durationUs / 1000),
+                    )
                 } else {
                     null
                 },
@@ -251,16 +268,7 @@ class ProcessingService : Service() {
                     }
                 },
             )
-            releaseSource(record.sourceUri)
-            if (record.usesDrive) {
-                val refs = results.mapNotNull { r -> r.contentUri?.let { JobOutputRef(r.output, r.fileName, r.sizeBytes, it, r.partial) } }
-                val processed = withContext(NonCancellable) {
-                    repository.update(record.id) { it.copy(processed = true, results = refs, status = JobStatus.UPLOADING) }
-                } ?: return
-                uploadStage(repository, processed)
-                return
-            }
-            finish(repository, record, JobOutcome.COMPLETED, null, results)
+            afterProcessing(repository, record, results)
         } catch (e: SystemInterruption) {
             finish(repository, record, JobOutcome.INTERRUPTED, e.message, emptyList())
         } catch (e: CancellationException) {
@@ -274,6 +282,21 @@ class ProcessingService : Service() {
         } catch (e: Exception) {
             finish(repository, record, JobOutcome.FAILED, "Processing failed (${e.javaClass.simpleName}).", listOfNotNull(pipeline.lastPartialTranscript))
         }
+    }
+
+    /** Processing succeeded: the source is no longer needed; upload to Drive or finish. */
+    private suspend fun afterProcessing(repository: JobRepository, record: JobRecord, results: List<MediaOutputFile>) {
+        releaseSource(record.sourceUri)
+        if (record.privateSource) withContext(Dispatchers.IO) { SharedImports.delete(applicationContext, record.sourceUri) }
+        if (record.usesDrive) {
+            val refs = results.mapNotNull { r -> r.contentUri?.let { JobOutputRef(r.output, r.fileName, r.sizeBytes, it, r.partial) } }
+            val processed = withContext(NonCancellable) {
+                repository.update(record.id) { it.copy(processed = true, results = refs, status = JobStatus.UPLOADING) }
+            } ?: return
+            uploadStage(repository, processed)
+            return
+        }
+        finish(repository, record, JobOutcome.COMPLETED, null, results)
     }
 
     /**

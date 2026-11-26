@@ -83,7 +83,7 @@ class Transcriber(
                 val total = reader.totalSamples
                 val resume = startSample > 0 && output.isFile
                 TranscriptWriter(
-                    output, TranscriptFormat.header(sourceName, model, language, created),
+                    output, TranscriptFormat.header(sourceName, model, language, created, spec.metadata),
                     append = resume, existingSegments = if (resume) existingSegments else 0,
                 ).use { writer ->
                     var start = if (resume) startSample.coerceIn(0, total) else 0L

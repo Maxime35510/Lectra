@@ -107,9 +107,9 @@ fun HomeScreen(
                         showLink = true
                     })
                 }
-                ListRow("Import local file", subtitle = "Audio or video you are allowed to use", icon = R.drawable.ic_upload_file, onClick = {
+                ListRow("Import local file", subtitle = "Audio, video or captions (VTT, SRT) you may use", icon = R.drawable.ic_upload_file, onClick = {
                     showSources = false
-                    picker.launch(arrayOf("video/*", "audio/*"))
+                    picker.launch(arrayOf("video/*", "audio/*", "text/vtt", "application/x-subrip", "application/x-srt", "application/octet-stream"))
                 })
                 if (!signedIn) {
                     Text(

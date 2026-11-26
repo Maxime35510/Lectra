@@ -19,6 +19,15 @@ enum class JobStatus {
         get() = this == WAITING_FOR_WIFI || this == UPLOAD_INTERRUPTED || this == AUTH_REQUIRED || this == UPLOAD_FAILED
 }
 
+/** What a job reads. */
+enum class SourceKind {
+    /** An audio or video file: remux, prepare audio, Whisper. */
+    MEDIA,
+
+    /** A WebVTT or SRT captions file: converted to a transcript, no Whisper. */
+    SUBTITLES,
+}
+
 /** A file a job published. [contentUri] is a MediaStore or Storage Access Framework URI. */
 data class JobOutputRef(
     val output: MediaOutput,
@@ -82,6 +91,13 @@ data class JobRecord(
     /** The job's own Drive folder (…/Module/Recording) and its link. */
     val driveFolderId: String? = null,
     val driveFolderLink: String? = null,
+    val sourceKind: SourceKind = SourceKind.MEDIA,
+    /** Identifies the source to prevent processing it twice ([DuplicateCheck]); never a path or URL. */
+    val fingerprint: String? = null,
+    /** Recording date shown by the provider, for the transcript header. */
+    val recordedAt: String? = null,
+    /** The source is Lectra's private copy of a shared file, deleted when it is no longer needed. */
+    val privateSource: Boolean = false,
 ) {
     val transcript: JobOutputRef? get() = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
     val usesDrive: Boolean get() = destination.usesGoogleDrive
@@ -133,6 +149,10 @@ object JobRecordCodec {
         record.courseName?.let { this["courseName"] = it }
         record.driveFolderId?.let { this["driveFolderId"] = it }
         record.driveFolderLink?.let { this["driveFolderLink"] = it }
+        this["sourceKind"] = record.sourceKind.name
+        record.fingerprint?.let { this["fingerprint"] = it }
+        record.recordedAt?.let { this["recordedAt"] = it }
+        this["privateSource"] = record.privateSource.toString()
     }
 
     /** Returns null for unreadable or unknown-version content. */
@@ -180,6 +200,10 @@ object JobRecordCodec {
             courseName = p.getProperty("courseName"),
             driveFolderId = p.getProperty("driveFolderId"),
             driveFolderLink = p.getProperty("driveFolderLink"),
+            sourceKind = p.getProperty("sourceKind")?.let { SourceKind.valueOf(it) } ?: SourceKind.MEDIA,
+            fingerprint = p.getProperty("fingerprint"),
+            recordedAt = p.getProperty("recordedAt"),
+            privateSource = p.getProperty("privateSource").toBoolean(),
         ).takeIf { it.outputs.isNotEmpty() }
     }.getOrNull()
 }

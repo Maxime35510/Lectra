@@ -1,14 +1,23 @@
 # CLAUDE.md — Lectra
 
-Lectra is a personal Android app that turns PSB Academy / Coventry University
-Blackboard lecture recordings into study material (timestamped transcripts,
-optionally audio and video), stored on the phone and/or Google Drive.
+Lectra is a free Android app, specialised in Blackboard, that turns a
+student's Blackboard lecture recordings into study material (timestamped
+transcripts, optionally audio and video), stored on the phone and/or Google
+Drive. First compatible institution: PSB Academy (Coventry University).
 Tagline: "From lectures to knowledge."
+
+**Read first, every session:** [docs/PRODUCT_VISION.md](docs/PRODUCT_VISION.md)
+(mission, principles, excluded features), [docs/ROADMAP.md](docs/ROADMAP.md)
+(approved phases) and [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
+(what really works, bugs, blockers, next action). The versioned documents are
+the source of truth, not the memory of earlier sessions. Update
+PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
 
 ## Roles and communication
 
-- Product owner and tester: the student. Software architect and reviewer: an
-  external AI reviewer. Implementation: Claude Code.
+- Product owner and tester: the student. Software architect and product
+  adviser: ChatGPT. Implementation: Claude Code (Codex may also contribute;
+  preserve its work).
 - Talk to the product owner in **French**. Write code, comments, technical
   documentation, file names and commit messages in **English**. The app UI is
   in **English**.
@@ -16,9 +25,16 @@ Tagline: "From lectures to knowledge."
 
 ## Development environment constraints
 
-- The owner develops **only from an Android phone** (Claude Code Cloud +
-  GitHub + GitHub Actions). Never assume a PC, Android Studio, ADB, an
-  emulator or a local Android SDK on their side.
+- The owner develops on a Windows PC (`C:\Dev\Lectra`, GitHub
+  `Maxime35510/Lectra`) with ADB connected to the test phone (HONOR 600 Pro,
+  Android 17), and sometimes from the phone only (Claude Code Cloud). Check
+  `adb devices` before assuming the phone is reachable.
+- Debug app `com.lectra.app.debug`, release app `com.lectra.app` (stable
+  signing key). Install over the existing app (`adb install -r`); never
+  uninstall Lectra without approval: it holds the owner's Blackboard session
+  and Google grants.
+- Phone tests are silent: never play audio, never change the media volume,
+  never touch the owner's personal files.
 - Every deliverable must be buildable by GitHub Actions and installable as an
   APK downloaded on the phone.
 - Never ask for signing keys, passwords, tokens or other secrets in the
@@ -30,14 +46,13 @@ Tagline: "From lectures to knowledge."
   approval. Each phase ends with its acceptance criteria reported as
   pass/fail with evidence, separating what was actually executed from what is
   assumed.
-- Roadmap: 1 minimal app + CI · 1.5 stable APK signing · 2 Blackboard
-  authentication and persistent session · 3 Collaborate recording access
-  diagnostics · 4 authorized media and transcript acquisition · 5 local
-  Whisper transcription · 5.5 UX redesign and downloads manager (bottom
-  navigation, persistent queue and history, ETA, Settings) · 6 Google Drive ·
-  7 automated processing workflow · 8 notifications and sharing · 9
-  remaining history, queue and preference work · 10 testing, security,
-  performance.
+- Roadmap (details in docs/ROADMAP.md): 1 to 6 done (app + CI, signing,
+  Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
+  downloads manager, Google Drive) · 7 Blackboard Recording Engine · 8 Live
+  Classes & Schedule · 9 Attendance Assistant · 10 Multi-University Support ·
+  11 Google Drive Production · 12 Reliability, Security and Public Release.
+- Work on a dedicated branch per phase; never merge a PR without the owner's
+  approval.
 - Never claim that Blackboard or provider media detection/download works
   until the owner has tested it on a real, authorized source.
 - Confirmed lecture recording provider: **Blackboard Collaborate** on
@@ -49,6 +64,11 @@ Tagline: "From lectures to knowledge."
   which authorized options the Collaborate player offers (recording download,
   caption/transcript download). Recognising a recording is not permission to
   download it.
+- Phase 7 finding (docs/PHASE_7.md): Collaborate's own per-recording flag
+  `canDownload` (instructor setting "Allow recording downloads") is false on
+  the owner's recordings, and no captions exist. Lectra shows that flag and
+  never downloads when it is false or unknown. The download item is hidden on
+  devices Collaborate classifies as mobile.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production
@@ -89,10 +109,14 @@ Tagline: "From lectures to knowledge."
 
 - Allowed hosts: `psbacademyedu.blackboard.com` (Learn) and `au.bbcollab.com`
   (Collaborate), exact match only. Other Collaborate regions are rejected until
-  confirmed.
+  confirmed. Other institutions come in Phase 10, one by one, after real tests.
 - Collaborate playback links look like
   `https://au.bbcollab.com/collab/ui/session/playback/load/<32-hex recording ID>?authToken=<JWT>`.
   The `authToken` is a temporary credential (observed lifetime: 300 s).
+- Local files: Import local file, or Android's Share menu (audio, video,
+  WebVTT/SRT captions). Shared files are copied into private storage first
+  (their read grant ends with the screen). Captions are converted to TXT
+  without Whisper.
 - Entry point 1 (now): paste or share a Blackboard or Collaborate link.
   Collaborate links are reduced immediately to host + recording ID; the token
   is discarded on input.

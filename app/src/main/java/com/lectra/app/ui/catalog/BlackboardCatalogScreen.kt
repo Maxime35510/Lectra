@@ -67,6 +67,7 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.BuildConfig
 import com.lectra.app.R
+import com.lectra.app.catalog.RecordingAccess
 import com.lectra.app.catalog.RecordingStatus
 import com.lectra.app.catalog.RecordingStatuses
 import com.lectra.app.model.Availability
@@ -358,16 +359,20 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("${selected.size} selected", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
                 TextButton(onClick = onClear) { Text("Clear") }
-                // Lectra has no acquisition from Collaborate (blocked: downloads are not
-                // offered, see PHASE_4.md). The button never pretends otherwise.
+                // Lectra has no acquisition from Collaborate yet (docs/PHASE_7.md).
+                // The button never pretends otherwise.
                 Button(onClick = {}, enabled = false) { Text("Add to queue") }
             }
+            val notAllowed = selected.count { it.authorizedDownload == Availability.UNAVAILABLE }
             Text(
-                if (queueable < selected.size) {
-                    "Blackboard does not offer a download for ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
-                        "so Lectra cannot add them to the queue. You can still open them in the player."
-                } else {
-                    "Downloading recordings from Blackboard is not available in Lectra yet."
+                when {
+                    notAllowed == selected.size ->
+                        "Your instructor has not allowed downloads for ${if (selected.size == 1) "this recording" else "these recordings"}, " +
+                            "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue. You can still open them in the player."
+                    queueable < selected.size ->
+                        "Blackboard does not allow downloading ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
+                            "so Lectra cannot add them to the queue. You can still open them in the player."
+                    else -> "Downloading recordings from Blackboard is not available in Lectra yet."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -621,7 +626,7 @@ private fun RecordingRow(
                         when (status) {
                             RecordingStatus.COMPLETED -> ChipTone.SUCCESS
                             RecordingStatus.FAILED -> ChipTone.ERROR
-                            RecordingStatus.QUEUED, RecordingStatus.PROCESSING -> ChipTone.INFO
+                            RecordingStatus.QUEUED, RecordingStatus.PROCESSING, RecordingStatus.DOWNLOAD_ALLOWED -> ChipTone.INFO
                             else -> ChipTone.NEUTRAL
                         },
                     )
@@ -700,8 +705,8 @@ private fun parseRecordings(view: WebView, model: BlackboardCatalogViewModel, th
                     title = item.getString("title"),
                     date = item.optString("date"),
                     duration = item.optString("duration"),
-                    captions = if (item.optBoolean("captions")) Availability.AVAILABLE else Availability.UNAVAILABLE,
-                    authorizedDownload = Availability.UNKNOWN,
+                    captions = RecordingAccess.captions(item.optFlag("subtitles"), item.optBoolean("noCaptionsText")),
+                    authorizedDownload = RecordingAccess.download(item.optFlag("canDownload")),
                     sourcePath = "/ultra/courses/$courseId$RECORDINGS_SUFFIX",
                 )
             }
@@ -719,6 +724,9 @@ private fun parseRecordings(view: WebView, model: BlackboardCatalogViewModel, th
     }
 }
 
+/** A JSON boolean, or null when the page could not provide it. */
+private fun org.json.JSONObject.optFlag(name: String): Boolean? = if (opt(name) is Boolean) getBoolean(name) else null
+
 private fun resultArray(raw: String): JSONArray {
     val decoded = JSONTokener(raw).nextValue() as String
     return JSONArray(decoded)
@@ -735,15 +743,20 @@ private fun securePopupClient(
             val transport = message?.obj as? WebView.WebViewTransport ?: return false
             if (!gesture && !allowProgrammatic()) return false
             val child = WebView(context)
+            var navigated = false
             child.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
+                    navigated = true
                     val target = request.url.toString()
                     if (BlackboardWebPolicy.isAllowedTopLevelNavigation(target)) onAllowed(target) else onBlocked()
                     view.destroy()
                     return true
                 }
             }
+            // A window that never navigates (an empty window.open) is destroyed
+            // instead of staying alive in the background.
+            view.postDelayed({ if (!navigated) child.destroy() }, OneShotPopupGate.DEFAULT_VALIDITY_MILLIS)
             transport.webView = child
             message.sendToTarget()
             return true
@@ -778,25 +791,65 @@ private val OPEN_COLLABORATE_FRAME = """
       if (frame && frame.src) location.assign(frame.src); })()
 """.trimIndent()
 
+/**
+ * Reads the recordings table Collaborate rendered. Besides the visible text,
+ * it reads three booleans from the row's own data, which Collaborate already
+ * sent to the student's page: `canDownload` (the instructor's "Allow recording
+ * downloads" setting) and whether uploaded, embedded or automatic subtitles
+ * exist. No link, token or other field is read. A flag that is missing stays
+ * null, so Lectra shows the download as unknown rather than guessing.
+ */
 private val RECORDINGS_SCRIPT = """
     (() => JSON.stringify([...document.querySelectorAll('tr.recording-row-all-recordings')].map(row => {
-      const button = row.querySelector('button[id^="recording-"][id$="-launch-dropdown-toggle"]');
-      const id = (button?.id || '').replace(/^recording-/, '').replace(/-launch-dropdown-toggle$/, '');
+      const button = row.querySelector('button[id^="recording-"][id${'$'}="-launch-dropdown-toggle"]');
+      const id = (button?.id || '').replace(/^recording-/, '').replace(/-launch-dropdown-toggle${'$'}/, '');
       const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
       const date = text.match(/Date:\s*(.*?)\s*Duration:/)?.[1] || '';
       const duration = text.match(/Duration:\s*([0-9:]+)/)?.[1] || '';
-      return { id, title: (button?.innerText || '').trim(), date, duration, captions: !/No captions/i.test(text) };
-    }).filter(x => /^[a-f0-9]{32}$/i.test(x.id))))()
+      let canDownload = null, subtitles = null;
+      try {
+        const scope = window.angular && angular.element(row).scope();
+        const rec = scope && (scope.recording || scope.row);
+        if (rec && rec.id === id) {
+          if (typeof rec.canDownload === 'boolean') canDownload = rec.canDownload;
+          subtitles = !!(rec.userSubtitles || rec.embeddedSubtitles || rec.asrSubtitles);
+        }
+      } catch (e) { }
+      return { id, title: (button?.innerText || '').trim(), date, duration, noCaptionsText: /No captions/i.test(text), canDownload, subtitles };
+    }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id))))()
 """.trimIndent()
 
+/**
+ * Opens the recording's menu, then clicks Collaborate's own "Watch now" once
+ * its playback link is ready. Collaborate fetches that link when the menu
+ * opens (measured: 100 to 400 ms, class `loading-button--not-allowed` while
+ * loading). Clicking earlier opens an empty window that never loads, which is
+ * what a fixed 400 ms delay did on the owner's phone. Only the presence of the
+ * link is checked, never its value. Gives up after about 10 seconds.
+ */
 private fun openRecordingScript(id: String): String {
     require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
     return """
-        (() => { const b = document.querySelector('#recording-$id-launch-dropdown-toggle');
-          if (!b) return; b.click(); setTimeout(() => {
-            const watch = [...document.querySelectorAll('button')].find(x =>
-              (x.innerText || '').trim() === 'Watch now' && getComputedStyle(x).display !== 'none');
-            if (watch) watch.click();
-          }, 400); })()
+        (() => { const toggle = document.querySelector('#recording-$id-launch-dropdown-toggle');
+          if (!toggle) return; toggle.click();
+          const row = toggle.closest('tr') || document;
+          let tries = 0;
+          const ready = (holder, button) => {
+            if (!button || button.getClientRects().length === 0) return false;
+            if (getComputedStyle(holder).display === 'none') return false;
+            if ((button.className || '').includes('not-allowed') || button.disabled) return false;
+            try {
+              const ctrl = window.angular && angular.element(holder).scope()?.launchRecordingButton;
+              if (ctrl && typeof ctrl.launchLink === 'string') return ctrl.launchLink.length > 0 && !ctrl.loading;
+            } catch (e) { }
+            return true;
+          };
+          const poll = () => {
+            const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
+            const button = holder && holder.querySelector('button');
+            if (holder && ready(holder, button)) { button.click(); return; }
+            if (++tries < 50) setTimeout(poll, 200);
+          };
+          setTimeout(poll, 200); })()
     """.trimIndent()
 }

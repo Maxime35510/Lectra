@@ -46,6 +46,20 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
+
+            <!-- Phase 7: receive a lecture file (audio, video, or WebVTT/SRT
+                 captions) from Android's Share menu. The shared URI is
+                 untrusted; the file is copied into private storage before use. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="text/vtt" />
+                <data android:mimeType="application/x-subrip" />
+                <!-- .vtt files are often typed this way; only .vtt/.srt names are accepted. -->
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
         </activity>
 
         <!-- mediaProcessing on Android 15+, dataSync on older versions. -->

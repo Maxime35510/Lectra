@@ -65,6 +65,14 @@ enum class RecordingStatus(val label: String) {
     PROCESSING("Processing"),
     COMPLETED("Completed"),
     FAILED("Failed"),
+
+    /** Collaborate's own flag says downloads are off for this recording (instructor setting). */
+    DOWNLOAD_NOT_ALLOWED("Download not allowed"),
+
+    /** Collaborate allows the download, but Lectra cannot acquire it yet (not tested on a real downloadable recording). */
+    DOWNLOAD_ALLOWED("Download allowed"),
+
+    /** The provider's flag could not be read: Lectra assumes nothing. */
     DOWNLOAD_UNAVAILABLE("Download unavailable"),
 }
 
@@ -73,7 +81,12 @@ object RecordingStatuses {
      * Status of a recording from Lectra's own jobs, then from what the
      * provider offers. NEW is shown separately ([CatalogSnapshot.newIds]).
      */
-    fun of(recording: BlackboardRecording, jobs: List<JobRecord>, accountKey: String?): RecordingStatus {
+    fun of(
+        recording: BlackboardRecording,
+        jobs: List<JobRecord>,
+        accountKey: String?,
+        acquisitionSupported: Boolean = RecordingAccess.ACQUISITION_SUPPORTED,
+    ): RecordingStatus {
         // Only this account's jobs count; an unidentified account has none.
         val job = jobs.filter { it.recordingId == recording.id && AccountKey.isKnown(accountKey) && it.accountKey == accountKey }
             .maxByOrNull { it.createdAt }
@@ -85,13 +98,21 @@ object RecordingStatuses {
             JobStatus.FAILED, JobStatus.UPLOAD_FAILED -> RecordingStatus.FAILED
             JobStatus.CANCELLED, null ->
                 // Lectra only acquires what the provider explicitly offers.
-                if (recording.authorizedDownload == Availability.AVAILABLE) RecordingStatus.NOT_PROCESSED
-                else RecordingStatus.DOWNLOAD_UNAVAILABLE
+                when (recording.authorizedDownload) {
+                    Availability.AVAILABLE -> if (acquisitionSupported) RecordingStatus.NOT_PROCESSED else RecordingStatus.DOWNLOAD_ALLOWED
+                    Availability.UNAVAILABLE -> RecordingStatus.DOWNLOAD_NOT_ALLOWED
+                    Availability.UNKNOWN -> RecordingStatus.DOWNLOAD_UNAVAILABLE
+                }
         }
     }
 
-    fun canQueue(recording: BlackboardRecording, jobs: List<JobRecord>, accountKey: String?): Boolean =
-        AccountKey.isKnown(accountKey) && of(recording, jobs, accountKey) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
+    fun canQueue(
+        recording: BlackboardRecording,
+        jobs: List<JobRecord>,
+        accountKey: String?,
+        acquisitionSupported: Boolean = RecordingAccess.ACQUISITION_SUPPORTED,
+    ): Boolean = AccountKey.isKnown(accountKey) &&
+        of(recording, jobs, accountKey, acquisitionSupported) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
 }
 
 /**
