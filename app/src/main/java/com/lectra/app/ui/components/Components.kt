@@ -1,6 +1,8 @@
 package com.lectra.app.ui.components
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -62,18 +64,80 @@ fun SectionCard(
  * never implies that something works when it does not.
  */
 @Composable
-fun NotImplementedBadge(phase: Int, modifier: Modifier = Modifier) {
+fun ComingSoonBadge(modifier: Modifier = Modifier) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Text(
-            text = stringResource(R.string.coming_in_phase, phase),
-            style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            text = stringResource(R.string.coming_soon),
+            style = MaterialTheme.typography.labelSmall,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
+    }
+}
+
+/** Header above a group of rows or a list section, with an optional action on the right. */
+@Composable
+fun SectionHeader(text: String, modifier: Modifier = Modifier, action: (@Composable () -> Unit)? = null) {
+    Row(
+        modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f).semantics { heading() },
+        )
+        action?.invoke()
+    }
+}
+
+/** A rounded group of rows (Settings-style list). */
+@Composable
+fun RowGroup(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column { content() }
+    }
+}
+
+/**
+ * One list row: optional icon, title, optional subtitle and trailing content.
+ * At least 56 dp high, clickable as a whole when [onClick] is set.
+ */
+@Composable
+fun ListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    icon: Int? = null,
+    enabled: Boolean = true,
+    subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val alpha = if (enabled) 1f else 0.5f
+    Row(
+        modifier = modifier.fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (icon != null) Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha), modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+            if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = subtitleColor.copy(alpha = alpha))
+        }
+        trailing?.invoke()
     }
 }
 
@@ -88,7 +152,7 @@ fun StatusChip(text: String, tone: ChipTone = ChipTone.NEUTRAL) {
         ChipTone.INFO -> scheme.primaryContainer to scheme.onPrimaryContainer
         ChipTone.SUCCESS -> scheme.secondaryContainer to scheme.onSecondaryContainer
         ChipTone.ERROR -> scheme.errorContainer to scheme.onErrorContainer
-        ChipTone.ACCENT -> scheme.tertiaryContainer to scheme.onTertiaryContainer
+        ChipTone.ACCENT -> scheme.primary to scheme.onPrimary
     }
     Surface(shape = RoundedCornerShape(6.dp), color = background, contentColor = foreground) {
         Text(text, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
@@ -118,7 +182,8 @@ fun SwitchRow(label: String, description: String?, checked: Boolean, enabled: Bo
     Row(
         Modifier.fillMaxWidth()
             .toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
-            .padding(vertical = 4.dp),
+            .heightIn(min = 56.dp)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -127,7 +192,9 @@ fun SwitchRow(label: String, description: String?, checked: Boolean, enabled: Bo
                 style = MaterialTheme.typography.bodyLarge,
                 color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (description != null) HintText(description)
+            if (description != null) {
+                Text(description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         Switch(checked = checked, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(start = 12.dp))
     }

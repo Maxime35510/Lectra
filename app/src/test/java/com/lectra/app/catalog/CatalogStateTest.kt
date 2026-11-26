@@ -59,18 +59,41 @@ class CatalogStateTest {
         fun job(status: JobStatus, created: Long) = JobRecord(
             id = "id$created", title = "t", sourceUri = "content://x/$created", displayName = "x.mp4",
             outputs = setOf(MediaOutput.TRANSCRIPT_TXT), durationUs = 1, recordingId = r.id, status = status, createdAt = created,
+            accountKey = "0123456789abcdef",
         )
-        assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, emptyList()))
-        assertFalse(RecordingStatuses.canQueue(r, emptyList()))
+        val key = "0123456789abcdef"
+        assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, emptyList(), key))
+        assertFalse(RecordingStatuses.canQueue(r, emptyList(), key))
         val offered = rec(1, download = Availability.AVAILABLE)
-        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList()))
-        assertTrue(RecordingStatuses.canQueue(offered, emptyList()))
-        assertEquals(RecordingStatus.QUEUED, RecordingStatuses.of(r, listOf(job(JobStatus.QUEUED, 1))))
-        assertEquals(RecordingStatus.PROCESSING, RecordingStatuses.of(r, listOf(job(JobStatus.RUNNING, 1))))
+        assertEquals(RecordingStatus.NOT_PROCESSED, RecordingStatuses.of(offered, emptyList(), key))
+        assertTrue(RecordingStatuses.canQueue(offered, emptyList(), key))
+        assertEquals(RecordingStatus.QUEUED, RecordingStatuses.of(r, listOf(job(JobStatus.QUEUED, 1)), key))
+        assertEquals(RecordingStatus.PROCESSING, RecordingStatuses.of(r, listOf(job(JobStatus.RUNNING, 1)), key))
         // The latest job wins.
-        assertEquals(RecordingStatus.COMPLETED, RecordingStatuses.of(r, listOf(job(JobStatus.FAILED, 1), job(JobStatus.COMPLETED, 2))))
-        assertEquals(RecordingStatus.FAILED, RecordingStatuses.of(offered, listOf(job(JobStatus.FAILED, 3))))
-        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3))))
+        assertEquals(RecordingStatus.COMPLETED, RecordingStatuses.of(r, listOf(job(JobStatus.FAILED, 1), job(JobStatus.COMPLETED, 2)), key))
+        assertEquals(RecordingStatus.FAILED, RecordingStatuses.of(offered, listOf(job(JobStatus.FAILED, 3)), key))
+        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3)), key))
+        // Another account's jobs never count, and an unidentified account cannot queue.
+        assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), "fedcba9876543210"))
+        assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), AccountKey.UNKNOWN))
+        assertFalse(RecordingStatuses.canQueue(offered, emptyList(), AccountKey.UNKNOWN))
+    }
+
+    @Test
+    fun `an unidentified account never inherits or shares a cache`() {
+        val a = NewRecordings.applyScan(CatalogSnapshot(), "_1_1", listOf(rec(1)), 1)
+        var loads = 0
+        val stored = { loads++; a }
+        // Same account: keep what is in memory.
+        assertEquals(a, AccountKey.baseSnapshot("0123456789abcdef", a, "0123456789abcdef", stored))
+        // Known account, then unknown identity: start empty, never that account's cache.
+        assertEquals(CatalogSnapshot(), AccountKey.baseSnapshot("0123456789abcdef", a, AccountKey.UNKNOWN, stored))
+        // Unknown, then a known account: load that account's own cache.
+        assertEquals(a, AccountKey.baseSnapshot(AccountKey.UNKNOWN, CatalogSnapshot(), "0123456789abcdef", stored))
+        assertEquals(1, loads)
+        assertFalse(AccountKey.isKnown(null))
+        assertFalse(AccountKey.isKnown(AccountKey.UNKNOWN))
+        assertTrue(AccountKey.isKnown("0123456789abcdef"))
     }
 
     @Test

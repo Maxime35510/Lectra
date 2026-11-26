@@ -26,36 +26,27 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class DownloadsFilter(val label: String) { ALL("All"), ACTIVE("Active"), COMPLETED("Completed") }
-
 data class DownloadsUiState(
     val loaded: Boolean = false,
     val jobs: List<JobRecord> = emptyList(),
-    val filter: DownloadsFilter = DownloadsFilter.ALL,
     val query: String = "",
     val message: String? = null,
 ) {
-    val visible: List<JobRecord>
-        get() = jobs.filter { job ->
-            JobQueue.matches(job, query) && when (filter) {
-                DownloadsFilter.ALL -> true
-                DownloadsFilter.ACTIVE -> job.status.isActive
-                DownloadsFilter.COMPLETED -> job.status == JobStatus.COMPLETED
-            }
-        }.sortedWith(
-            // Running first, then the queue in order, then the history (newest first).
-            compareBy<JobRecord>({ rank(it.status) }, { if (it.status == JobStatus.QUEUED) it.order else 0 })
-                .thenByDescending { it.finishedAt ?: it.createdAt },
-        )
+    private val matching: List<JobRecord> get() = jobs.filter { JobQueue.matches(it, query) }
+
+    /** Running and interrupted jobs. */
+    val inProgress: List<JobRecord>
+        get() = matching.filter { it.status == JobStatus.RUNNING || it.status == JobStatus.INTERRUPTED }
+            .sortedBy { if (it.status == JobStatus.RUNNING) 0 else 1 }
+
+    /** Queued jobs in the order they will run. */
+    val queue: List<JobRecord> get() = JobQueue.queued(matching)
+
+    /** Finished jobs, newest first. */
+    val history: List<JobRecord>
+        get() = matching.filter { !it.status.isActive }.sortedByDescending { it.finishedAt ?: it.createdAt }
 
     val queuedIds: List<String> get() = JobQueue.queued(jobs).map { it.id }
-
-    private fun rank(status: JobStatus) = when (status) {
-        JobStatus.RUNNING -> 0
-        JobStatus.INTERRUPTED -> 1
-        JobStatus.QUEUED -> 2
-        else -> 3
-    }
 }
 
 /** Queue and history actions. Processing itself stays in [ProcessingService]. */
@@ -75,7 +66,6 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
 
     private suspend fun repository() = JobRepository.get(getApplication())
 
-    fun setFilter(filter: DownloadsFilter) = _state.update { it.copy(filter = filter) }
     fun setQuery(query: String) = _state.update { it.copy(query = query.take(100)) }
     fun dismissMessage() = _state.update { it.copy(message = null) }
 
@@ -156,11 +146,12 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
-    /** Deletes the job's output files (never the imported original). The history entry stays. */
-    fun deleteFiles(job: JobRecord) {
+    /** Deletes the job's output files (never the imported original), then its history entry. */
+    fun deleteFilesAndHistory(job: JobRecord) {
+        if (job.status == JobStatus.RUNNING) return
         viewModelScope.launch {
-            val deleted = withContext(Dispatchers.IO) { job.results.count { OutputFolder.delete(getApplication(), it.contentUri.toUri()) } }
-            repository().update(job.id) { it.copy(results = emptyList(), message = "Output files deleted ($deleted).") }
+            withContext(Dispatchers.IO) { job.results.forEach { OutputFolder.delete(getApplication(), it.contentUri.toUri()) } }
+            removeFromHistory(job)
         }
     }
 

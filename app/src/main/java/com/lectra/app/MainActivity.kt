@@ -20,8 +20,8 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.ShortNavigationBar
+import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +44,9 @@ import com.lectra.app.ui.downloads.DownloadsScreen
 import com.lectra.app.ui.downloads.DownloadsViewModel
 import com.lectra.app.ui.home.HomeActions
 import com.lectra.app.ui.home.HomeScreen
+import com.lectra.app.ui.home.ProcessScreen
+import com.lectra.app.ui.transcript.TranscriptScreen
+import com.lectra.app.work.JobRecord
 import com.lectra.app.ui.main.MainViewModel
 import com.lectra.app.ui.media.MediaViewModel
 import com.lectra.app.ui.settings.SettingsScreen
@@ -112,10 +115,13 @@ class MainActivity : ComponentActivity() {
                 val session by sessionViewModel.state.collectAsStateWithLifecycle()
                 val live by ProcessingJobs.state.collectAsStateWithLifecycle()
                 val downloads by downloadsViewModel.state.collectAsStateWithLifecycle()
+                val catalog by catalogViewModel.state.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
                 // Never save a browser URL: it can carry a short-lived Collaborate token.
                 var browserUrl by remember { mutableStateOf<String?>(null) }
                 var playerVisible by remember { mutableStateOf(false) }
+                var setupOpen by rememberSaveable { mutableStateOf(false) }
+                var transcriptJobId by rememberSaveable { mutableStateOf<String?>(null) }
 
                 val openDownloads by openDownloadsRequests.collectAsStateWithLifecycle()
                 LaunchedEffect(openDownloads) { if (openDownloads > 0) tab = AppTab.DOWNLOADS }
@@ -148,13 +154,43 @@ class MainActivity : ComponentActivity() {
                     )
                     return@LectraTheme
                 }
+                val transcriptJob = transcriptJobId?.let { id -> downloads.jobs.firstOrNull { it.id == id } }
+                val transcriptFile = transcriptJob?.transcript
+                if (transcriptJob != null && transcriptFile != null) {
+                    TranscriptScreen(transcriptJob.title, transcriptFile, onClose = { transcriptJobId = null })
+                    return@LectraTheme
+                }
+                if (setupOpen) {
+                    ProcessScreen(
+                        media = media,
+                        recording = main.selectedRecording,
+                        outputs = main.outputs,
+                        queueBusy = live.running || downloads.queuedIds.isNotEmpty(),
+                        onToggle = viewModel::onOutputToggled,
+                        onFolderPicked = settingsViewModel::onFolderPicked,
+                        onStart = { allow ->
+                            mediaViewModel.enqueue(allow) {
+                                setupOpen = false
+                                tab = AppTab.DOWNLOADS
+                            }
+                        },
+                        onClose = {
+                            mediaViewModel.clear()
+                            viewModel.clearRecording()
+                            setupOpen = false
+                        },
+                    )
+                    return@LectraTheme
+                }
+                val openTranscript = { job: JobRecord -> transcriptJobId = job.id }
 
                 Scaffold(
                     bottomBar = {
                         if (!playerVisible) {
-                            NavigationBar {
+                            // 64 dp bar (Material 3 short navigation bar) above the system gesture area.
+                            ShortNavigationBar {
                                 AppTab.entries.forEach { item ->
-                                    NavigationBarItem(
+                                    ShortNavigationBarItem(
                                         selected = tab == item,
                                         onClick = { tab = item },
                                         icon = { Icon(painterResource(item.icon), null) },
@@ -173,25 +209,27 @@ class MainActivity : ComponentActivity() {
                             when (current) {
                                 AppTab.HOME -> HomeScreen(
                                     main = main,
-                                    media = media,
                                     session = session,
                                     live = live,
                                     interruptedJobs = downloads.jobs.count { it.status == JobStatus.INTERRUPTED },
-                                    queuedJobs = downloads.jobs.count { it.status == JobStatus.QUEUED },
+                                    queuedJobs = downloads.queuedIds.size,
+                                    recentTranscripts = downloads.jobs
+                                        .filter { it.status == JobStatus.COMPLETED && it.transcript?.partial == false }
+                                        .sortedByDescending { it.finishedAt ?: 0 }.take(3),
+                                    newRecordings = catalog.snapshot.recordings.values.flatten()
+                                        .filter { it.id in catalog.snapshot.newIds }.distinctBy { it.id },
                                     actions = HomeActions(
                                         onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                                         onBrowseCourses = { tab = AppTab.COURSES },
                                         onUrlChange = viewModel::onUrlChange,
-                                        onDetectLecture = { viewModel.onDetectLecture()?.let(openBrowser) },
+                                        onOpenLink = { viewModel.onDetectLecture()?.let { openBrowser(it); true } ?: false },
                                         onFilePicked = {
                                             viewModel.clearRecording()
                                             mediaViewModel.onFileChosen(it)
+                                            setupOpen = true
                                         },
-                                        onClearFile = mediaViewModel::clear,
-                                        onClearRecording = viewModel::clearRecording,
-                                        onOutputToggled = viewModel::onOutputToggled,
-                                        onEnqueue = { allow -> mediaViewModel.enqueue(allow) { tab = AppTab.DOWNLOADS } },
                                         onOpenDownloads = { tab = AppTab.DOWNLOADS },
+                                        onOpenTranscript = openTranscript,
                                     ),
                                 )
                                 AppTab.COURSES -> BlackboardCatalogScreen(
@@ -201,11 +239,11 @@ class MainActivity : ComponentActivity() {
                                     onUseRecording = { recording ->
                                         mediaViewModel.clear()
                                         viewModel.onRecordingSelected(recording)
-                                        tab = AppTab.HOME
+                                        setupOpen = true
                                     },
                                     onBrowserVisibleChange = { playerVisible = it },
                                 )
-                                AppTab.DOWNLOADS -> DownloadsScreen(downloadsViewModel)
+                                AppTab.DOWNLOADS -> DownloadsScreen(downloadsViewModel, onOpenTranscript = openTranscript)
                                 AppTab.SETTINGS -> SettingsScreen(
                                     viewModel = settingsViewModel,
                                     sessionState = session,

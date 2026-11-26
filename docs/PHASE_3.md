@@ -52,7 +52,7 @@ recording** is in the top bar so it no longer covers Collaborate's controls.
 
 ## Collaborate options observed on a real recording (2026-11-25)
 
-One recording in one module (PSB901XY), opened by the owner's account:
+One recording in one module (module B), opened by the owner's account:
 
 | Option in the Collaborate recording menu | Present |
 |---|---|
@@ -61,7 +61,7 @@ One recording in one module (PSB901XY), opened by the owner's account:
 | Download recording | **Not offered** |
 | Captions | **"No captions"** |
 
-The second module (PSB902XY) currently lists no recordings. This is a single
+The second module (module A) currently lists no recordings. This is a single
 observation. Download and caption availability must be checked on more
 recordings before Phase 4 is designed. Until then, Lectra shows download
 availability as `unknown` and never assumes it.

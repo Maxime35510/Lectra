@@ -176,8 +176,49 @@ Silent tests with synthetic speech files. The media volume was not touched.
 | Multi-selection | Pass | Selection bar; "Add to queue" disabled with the explanation that Blackboard does not offer the download |
 | Open in player | Not executed | Avoids any audio playback (owner's rule); unchanged since Phase 3 except the trigger |
 
-Unit tests: 103 passing (queue, codec, ETA, catalog, NEW, statuses,
-account key, notification texts). Lint: no warnings.
+## UX refinements (approved by the owner after the UX review)
+
+| Area | Change |
+|---|---|
+| Design | One accent colour (lavender/violet): secondary and tertiary roles moved into the same family, teal and amber removed. Grouped lists (`RowGroup`, `ListRow`, `SectionHeader`) on every screen. No mention of development phases in the UI ("Coming soon" instead) |
+| Navigation bar | Material 3 `ShortNavigationBar`: **64 dp** above the system gesture area (was 80 dp). Measured: 64 dp + 22 dp gesture area, was 80 + 22 |
+| Home | Dashboard: Lectra and its tagline, Blackboard status (Connect when needed), **Add lecture** (bottom sheet: Browse Blackboard and Paste URL when signed in, Import local file always), active job with progress and ETA, new recordings, the three latest transcripts |
+| New lecture | After a source is chosen: source, the three outputs, one "Saved to" line with Change, **Start processing fixed at the bottom**. A Blackboard recording shows "Download unavailable" and a disabled button |
+| Downloads | Sections In progress, Queue and History; one compact row per job (title, status, progress, ETA); secondary actions in a ⋮ menu (move, cancel, resume, retry, view, share, open, delete). One **Delete…** dialog: "Remove from history" (files kept) or "Delete files" (cannot be undone); the imported original is never deleted. Redundant file names removed |
+| Courses | New recordings on top, pull-to-refresh, relative dates ("Updated 5 min ago", recording dates parsed from Collaborate's month-first format), short module names ("XY T100 ABC123IT Example Studies FT" → "Example Studies") with the full name shown when the module is open |
+| Settings | Grouped lists: Accounts, Storage, Processing, Notifications, Appearance, About. Less text. Google Drive account and folder rows ready for Phase 6 |
+| Transcript viewer | In-app reader: timestamps, search with highlight and "n of m" navigation, Copy, Share TXT. No summary, chatbot or translation |
+
+**Accounts and privacy.** The account key is a pseudonymous identifier (a
+hash of the Blackboard user ID), not anonymous data, and stays in
+app-private storage. When the identity cannot be read, the account is
+"unknown": its catalog starts empty, is kept in memory only, never saved, and
+never mixed with a known account's cache (`AccountKey.baseSnapshot`, tested).
+Recording statuses only use jobs of the same account. Caches written under
+"unknown" by an earlier build are deleted when Courses opens. Diagnostic
+screenshots kept from earlier phases on the developer PC were deleted. Module
+codes and one recording title quoted in PHASE_3.md and PHASE_4.md were
+replaced by neutral labels (they remain in the git history of already merged
+commits).
+
+### Results of the refinements on the phone
+
+| Check | Result |
+|---|---|
+| Navigation bar | Pass: 64 dp measured (plus 22 dp gesture area) |
+| Home dashboard, Add lecture sheet | Pass: three sources when signed in |
+| New lecture screen | Pass: Start processing visible at the bottom without scrolling; Blackboard recording: disabled "Download not offered" |
+| Downloads sections and ETA | Pass: "In progress (1)" with stage, %, ETA, audio and elapsed time; then History |
+| Delete dialog | Pass: both choices and the "original never deleted" line shown; cancelled |
+| Transcript viewer | Pass after fix: search "hash" → "1 of 3", next → "2 of 3", Copy → "Transcript copied". The search field did not take focus at first (typed text was lost); it now does |
+| Relative dates | Pass after fix: a job finished seconds earlier showed a date instead of "Just now" |
+| Courses | Pass: "Updated just now", pull-to-refresh moved the stored refresh time, short names, NEW section (empty during this test) |
+| Accessibility | Pass: on the four tabs, 0 clickable element without a label and 0 touch target under 48 dp (rows clipped by the list edge excluded); system font scale 1.3 checked on Home, Downloads and Settings, then restored to 1.0 |
+| Themes | Pass: light and dark captures of the four screens |
+
+Unit tests: 108 passing (queue, codec, ETA, catalog, NEW, statuses,
+account isolation, module names, relative dates, transcript reading and
+search, notification texts). Lint: no warnings.
 
 ## Limitations
 

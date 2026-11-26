@@ -20,6 +20,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Removal of Collaborate access tokens from pasted links | Implemented |
 | Output checkboxes (Video MP4, Audio M4A, Transcript TXT) and destination, remembered | Implemented (Phase 5) |
 | Bottom navigation (Home, Courses, Downloads, Settings), System/Light/Dark theme | Implemented (Phase 5.5) |
+| Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
 | Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented (Phase 5.5); adding Blackboard recordings to the queue stays blocked (downloads not offered) |

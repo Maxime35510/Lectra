@@ -73,8 +73,10 @@ object RecordingStatuses {
      * Status of a recording from Lectra's own jobs, then from what the
      * provider offers. NEW is shown separately ([CatalogSnapshot.newIds]).
      */
-    fun of(recording: BlackboardRecording, jobs: List<JobRecord>): RecordingStatus {
-        val job = jobs.filter { it.recordingId == recording.id }.maxByOrNull { it.createdAt }
+    fun of(recording: BlackboardRecording, jobs: List<JobRecord>, accountKey: String?): RecordingStatus {
+        // Only this account's jobs count; an unidentified account has none.
+        val job = jobs.filter { it.recordingId == recording.id && AccountKey.isKnown(accountKey) && it.accountKey == accountKey }
+            .maxByOrNull { it.createdAt }
         return when (job?.status) {
             JobStatus.QUEUED, JobStatus.INTERRUPTED -> RecordingStatus.QUEUED
             JobStatus.RUNNING -> RecordingStatus.PROCESSING
@@ -87,13 +89,30 @@ object RecordingStatuses {
         }
     }
 
-    fun canQueue(recording: BlackboardRecording, jobs: List<JobRecord>): Boolean =
-        of(recording, jobs) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
+    fun canQueue(recording: BlackboardRecording, jobs: List<JobRecord>, accountKey: String?): Boolean =
+        AccountKey.isKnown(accountKey) && of(recording, jobs, accountKey) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
 }
 
-/** Separates accounts without storing the identity (Blackboard user ID) itself: a short SHA-256 of it. */
+/**
+ * Separates accounts without storing the identity (Blackboard user ID)
+ * itself: a short SHA-256 of it. This is pseudonymous, not anonymous data, so
+ * it stays in app-private storage like the rest of the catalog.
+ */
 object AccountKey {
     const val UNKNOWN = "unknown"
+
+    fun isKnown(key: String?): Boolean = key != null && key != UNKNOWN
+
+    /**
+     * Catalog to start from when [newKey] is read. An unidentified account
+     * starts empty and is never saved: it can never inherit or receive
+     * another account's cache.
+     */
+    fun baseSnapshot(currentKey: String?, current: CatalogSnapshot, newKey: String, stored: () -> CatalogSnapshot): CatalogSnapshot = when {
+        newKey == currentKey -> current
+        !isKnown(newKey) -> CatalogSnapshot()
+        else -> stored()
+    }
 
     fun of(identity: String?): String {
         val normalized = identity?.trim()?.lowercase().orEmpty()

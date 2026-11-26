@@ -58,7 +58,10 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     init {
         viewModelScope.launch {
             // Show the last account's cached catalog at once; the page refresh confirms the account.
-            val cached = withContext(Dispatchers.IO) { store.lastAccount()?.let { it to store.load(it) } }
+            val cached = withContext(Dispatchers.IO) {
+                store.deleteUnidentified()
+                store.lastAccount()?.let { it to store.load(it) }
+            }
             if (cached != null && _state.value.accountKey == null) {
                 _state.update { it.copy(accountKey = cached.first, snapshot = cached.second) }
             }
@@ -75,7 +78,8 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         val key = AccountKey.of(identity)
         viewModelScope.launch {
             val current = _state.value
-            val base = if (current.accountKey == key) current.snapshot else withContext(Dispatchers.IO) { store.load(key) }
+            val stored = if (current.accountKey != key && AccountKey.isKnown(key)) withContext(Dispatchers.IO) { store.load(key) } else null
+            val base = AccountKey.baseSnapshot(current.accountKey, current.snapshot, key) { stored ?: com.lectra.app.catalog.CatalogSnapshot() }
             val snapshot = NewRecordings.applyCourses(base, courses, System.currentTimeMillis())
             _state.update {
                 it.copy(

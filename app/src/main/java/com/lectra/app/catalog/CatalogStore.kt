@@ -14,6 +14,7 @@ class CatalogStore(context: Context) {
 
     /** Blocking: call off the main thread. */
     fun load(accountKey: String): CatalogSnapshot {
+        if (!AccountKey.isKnown(accountKey)) return CatalogSnapshot()
         val file = file(accountKey)
         if (!file.isFile) return CatalogSnapshot()
         return runCatching { Properties().apply { file.inputStream().use { load(it) } } }.getOrNull()
@@ -22,6 +23,8 @@ class CatalogStore(context: Context) {
 
     /** Blocking: call off the main thread. Atomic replace. */
     fun save(accountKey: String, snapshot: CatalogSnapshot) {
+        // An unidentified account is kept in memory only, never on disk.
+        if (!AccountKey.isKnown(accountKey)) return
         dir.mkdirs()
         val file = file(accountKey)
         val tmp = File(dir, file.name + ".tmp")
@@ -37,15 +40,22 @@ class CatalogStore(context: Context) {
 
     /** Account whose catalog was shown last, to display it at once on the next visit. */
     fun lastAccount(): String? = runCatching { File(dir, LAST).readText().trim() }.getOrNull()
-        ?.takeIf { it == AccountKey.UNKNOWN || it.matches(KEY) }
+        ?.takeIf { it.matches(KEY) }
 
     fun setLastAccount(accountKey: String) {
+        if (!AccountKey.isKnown(accountKey)) return
         dir.mkdirs()
         File(dir, LAST).writeText(accountKey)
     }
 
+    /** Removes caches written under an unidentified account by earlier builds. */
+    fun deleteUnidentified() {
+        File(dir, "${AccountKey.UNKNOWN}.catalog").delete()
+        if (runCatching { File(dir, LAST).readText().trim() }.getOrNull() == AccountKey.UNKNOWN) File(dir, LAST).delete()
+    }
+
     private fun file(accountKey: String): File {
-        require(accountKey == AccountKey.UNKNOWN || accountKey.matches(KEY)) { "Invalid account key" }
+        require(accountKey.matches(KEY)) { "Invalid account key" }
         return File(dir, "$accountKey.catalog")
     }
 

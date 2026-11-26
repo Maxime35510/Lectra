@@ -73,6 +73,11 @@ import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.ui.components.EmptyState
+import com.lectra.app.ui.components.SectionHeader
+import com.lectra.app.util.ModuleNames
+import com.lectra.app.util.RecordingDates
+import com.lectra.app.util.RelativeTime
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import com.lectra.app.ui.components.StatusChip
 import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.web.BlackboardSessionViewModel
@@ -81,8 +86,6 @@ import com.lectra.app.web.LectureLinks
 import com.lectra.app.web.OneShotPopupGate
 import org.json.JSONArray
 import org.json.JSONTokener
-import java.text.DateFormat
-import java.util.Date
 
 private const val RECORDINGS_SUFFIX = "/outline/collab/launchRecordings"
 
@@ -315,6 +318,10 @@ fun BlackboardCatalogScreen(
                         state = state,
                         onQuery = viewModel::query,
                         onConnect = onConnect,
+                        onRefresh = {
+                            viewModel.refreshAll()
+                            webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+                        },
                         onScanAll = {
                             viewModel.scanAll()
                             if (!viewModel.state.value.busy) viewModel.takeNextScan()?.let(loadModule)
@@ -345,7 +352,7 @@ fun BlackboardCatalogScreen(
 @Composable
 private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
     val selected = state.selection.mapNotNull(state::recording)
-    val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs) }
+    val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs, state.accountKey) }
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -369,11 +376,13 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CatalogContent(
     state: BlackboardCatalogState,
     onQuery: (String) -> Unit,
     onConnect: () -> Unit,
+    onRefresh: () -> Unit,
     onScanAll: () -> Unit,
     onToggleModule: (BlackboardCourse) -> Unit,
     onToggleSelection: (String) -> Unit,
@@ -391,6 +400,13 @@ private fun CatalogContent(
         }
     }
     var details by remember { mutableStateOf<String?>(null) }
+    val now = System.currentTimeMillis()
+    val newRecordings = if (query.isEmpty()) {
+        state.snapshot.recordings.values.flatten().filter { it.id in state.snapshot.newIds }.distinctBy { it.id }
+    } else {
+        emptyList()
+    }
+    PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
@@ -411,7 +427,7 @@ private fun CatalogContent(
                 val newTotal = state.snapshot.newIds.size
                 Text(
                     buildString {
-                        append(state.snapshot.lastRefreshedAt?.let { "Updated ${formatTime(it)}" } ?: "Not updated yet")
+                        append(state.snapshot.lastRefreshedAt?.let { "Updated ${RelativeTime.format(it, now).replaceFirstChar(Char::lowercase)}" } ?: "Not updated yet")
                         if (newTotal > 0) append(" · $newTotal new")
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -421,7 +437,7 @@ private fun CatalogContent(
                 TextButton(onClick = onScanAll, enabled = !state.busy && state.courses.isNotEmpty()) { Text("Check all modules") }
             }
             if (state.busy) {
-                val reading = state.course(state.loadingModule)?.name
+                val reading = state.course(state.loadingModule)?.name?.let(ModuleNames::short)
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text(
@@ -450,8 +466,34 @@ private fun CatalogContent(
             item {
                 EmptyState(
                     title = if (query.isEmpty()) "No courses yet" else "Nothing matches \"$query\"",
-                    body = if (query.isEmpty()) "Pull the refresh button once you are signed in to Blackboard." else "Try another word.",
+                    body = if (query.isEmpty()) "Pull down to refresh once you are signed in to Blackboard." else "Try another word.",
                 )
+            }
+        }
+        if (newRecordings.isNotEmpty()) {
+            item(key = "new") {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    SectionHeader("New recordings (${newRecordings.size})")
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
+                        newRecordings.forEachIndexed { i, recording ->
+                            if (i > 0) HorizontalDivider(Modifier.padding(start = 52.dp))
+                            RecordingRow(
+                                recording = recording,
+                                isNew = true,
+                                status = RecordingStatuses.of(recording, state.jobs, state.accountKey),
+                                selected = recording.id in state.selection,
+                                showDetails = details == "new-" + recording.id,
+                                module = ModuleNames.short(recording.courseName),
+                                now = now,
+                                onClick = { details = if (details == "new-" + recording.id) null else "new-" + recording.id },
+                                onToggleSelection = { onToggleSelection(recording.id) },
+                                onOpen = { onOpen(recording) },
+                                onUse = { onUse(recording) },
+                            )
+                        }
+                    }
+                    SectionHeader("Modules", Modifier.padding(top = 4.dp))
+                }
             }
         }
         items(modules, key = { it.first.id }) { (course, recordings) ->
@@ -470,6 +512,7 @@ private fun CatalogContent(
             )
         }
         item { Spacer(Modifier.size(16.dp)) }
+    }
     }
 }
 
@@ -494,7 +537,11 @@ private fun ModuleCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(course.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(ModuleNames.short(course.name), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                // The full name stays available: shown when the module is open.
+                if (expanded && ModuleNames.short(course.name) != course.name) {
+                    Text(course.name, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         when (count) {
@@ -526,9 +573,11 @@ private fun ModuleCard(
                     RecordingRow(
                         recording = recording,
                         isNew = recording.id in state.snapshot.newIds,
-                        status = RecordingStatuses.of(recording, state.jobs),
+                        status = RecordingStatuses.of(recording, state.jobs, state.accountKey),
                         selected = recording.id in state.selection,
                         showDetails = details == recording.id,
+                        module = null,
+                        now = System.currentTimeMillis(),
                         onClick = { onRecording(recording) },
                         onToggleSelection = { onToggleSelection(recording.id) },
                         onOpen = { onOpen(recording) },
@@ -547,6 +596,8 @@ private fun RecordingRow(
     status: RecordingStatus,
     selected: Boolean,
     showDetails: Boolean,
+    module: String?,
+    now: Long,
     onClick: () -> Unit,
     onToggleSelection: () -> Unit,
     onOpen: () -> Unit,
@@ -557,8 +608,9 @@ private fun RecordingRow(
             Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(recording.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val date = RecordingDates.parse(recording.date)?.let { RelativeTime.format(it, now) } ?: recording.date
                 Text(
-                    listOf(recording.date, recording.duration).filter { it.isNotBlank() }.joinToString(" · "),
+                    listOfNotNull(module, date, recording.duration).filter { it.isNotBlank() }.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -586,8 +638,6 @@ private fun RecordingRow(
     }
 }
 
-private fun formatTime(epochMs: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(epochMs))
 
 private fun recordingsPath(courseId: String) =
     "https://${LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$RECORDINGS_SUFFIX"
