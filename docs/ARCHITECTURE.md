@@ -60,8 +60,10 @@ and `setPrompt(int)`, with `AuthorizationRequest.Prompt.SELECT_ACCOUNT`,
 - **Connect / Add account:** `authorize()` with scope `drive.file` and
   `setPrompt(SELECT_ACCOUNT)`. Other accounts' grants are left untouched.
   The authorization result does **not** identify the account (Google's guide
-  says so), so Lectra reads it from Drive: the owner of the `Lectra` folder it
-  finds or creates. No extra scope is requested.
+  says so), so Lectra asks Drive: `about.get?fields=user(displayName,emailAddress)`,
+  which accepts `drive.file`. Nothing is created at connection. Only if Drive
+  hides the email does Lectra fall back to the owner of its `Lectra` folder.
+  No extra scope is requested.
 - **Silent token for a job:** `authorize()` with `setAccount(job.account)` and
   no prompt. If `hasResolution()` is true, the job becomes *Authentication
   required*; it never falls back to a different account.

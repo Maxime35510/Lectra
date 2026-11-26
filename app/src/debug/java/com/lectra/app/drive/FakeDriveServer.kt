@@ -60,6 +60,9 @@ class FakeDriveServer(private val storeFile: File? = null) : DriveTransport {
     val statusFailures = ArrayDeque<Int>()
     /** The next completed upload reports a wrong MD5. */
     var corruptNextUpload = false
+
+    /** Simulates an account whose email Drive does not reveal in `about.get`. */
+    var hideAboutEmail = false
     /** Number of chunk PUTs received, for tests. */
     var chunkRequests = 0
         private set
@@ -115,9 +118,18 @@ class FakeDriveServer(private val storeFile: File? = null) : DriveTransport {
             r.method == "POST" && path == "/upload/drive/v3/files" -> startSession(email, r)
             r.method == "POST" && path == "/drive/v3/files" -> createFolder(email, r)
             r.method == "GET" && path == "/drive/v3/files" -> list(email, query["q"].orEmpty())
+            r.method == "GET" && path == "/drive/v3/about" -> about(email, query["fields"])
             r.method == "GET" && path.startsWith("/drive/v3/files/") -> get(email, path.removePrefix("/drive/v3/files/"), query["alt"] == "media")
             else -> error(400, "badRequest", "Unsupported request")
         }
+    }
+
+    private fun about(email: String, fields: String?): HttpResponse {
+        if (fields.isNullOrBlank()) return error(400, "required", "The 'fields' parameter is required for this method.")
+        val account = accounts.first { it.email == email }
+        val user = JSONObject().put("displayName", account.name).put("kind", "drive#user").put("me", true)
+        if (!hideAboutEmail) user.put("emailAddress", account.email)
+        return json(200, JSONObject().put("user", user))
     }
 
     private fun get(email: String, id: String, media: Boolean): HttpResponse {

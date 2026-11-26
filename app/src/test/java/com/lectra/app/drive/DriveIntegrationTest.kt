@@ -96,16 +96,28 @@ class DriveIntegrationTest {
     private fun lectraFiles() = server.files.values.filter { it.mime != FOLDER_MIME && !it.trashed }
 
     @Test
-    fun `connecting finds or creates one Lectra folder per account and reveals the account`() = runBlocking {
+    fun `connecting reads the account from about without creating anything`() = runBlocking {
         val first = DriveUploader.identify(DriveApi(server.issueToken(one), server))
         assertEquals(one, first.email)
         assertEquals("Student One", first.displayName)
-        val again = DriveUploader.identify(DriveApi(server.issueToken(one), server))
-        assertEquals(first.defaultFolderId, again.defaultFolderId) // no second "Lectra" folder
-        val other = DriveUploader.identify(DriveApi(server.issueToken(two), server))
-        assertEquals(two, other.email)
-        assertTrue(other.defaultFolderId != first.defaultFolderId)
+        assertNull(first.defaultFolderId)
+        assertEquals(two, DriveUploader.identify(DriveApi(server.issueToken(two), server)).email)
+        assertTrue(server.files.isEmpty())
+        // One "Lectra" folder per account, created once, at the first upload.
+        val save: suspend (String, String) -> Unit = { _, _ -> }
+        val root = DriveUploader.ensureDefaultRoot(DriveApi(server.issueToken(one), server), first, save)
+        assertEquals(root, DriveUploader.ensureDefaultRoot(DriveApi(server.issueToken(one), server), first, save))
+        DriveUploader.ensureDefaultRoot(DriveApi(server.issueToken(two), server), DriveAccount(two), save)
         assertEquals(2, server.byName("Lectra").size)
+    }
+
+    @Test
+    fun `a hidden email falls back to the owner of the Lectra folder`() = runBlocking {
+        server.hideAboutEmail = true
+        val account = DriveUploader.identify(DriveApi(server.issueToken(one), server))
+        assertEquals(one, account.email)
+        assertNotNull(account.defaultFolderId)
+        assertEquals(1, server.byName("Lectra").size)
     }
 
     @Test

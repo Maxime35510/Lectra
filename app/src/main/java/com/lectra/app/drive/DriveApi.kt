@@ -36,6 +36,15 @@ class DriveApi(private val accessToken: String, private val transport: DriveTran
 
     suspend fun get(id: String): DriveItem = item(json("GET", "$API/files/${enc(id)}?fields=${enc(fields)}"))
 
+    /** The account behind the token (`about.get` accepts the drive.file scope; `fields` is required). */
+    suspend fun user(): DriveUser {
+        val user = JSONObject(json("GET", "$API/about?fields=${enc("user(displayName,emailAddress)")}")).optJSONObject("user")
+        return DriveUser(
+            email = user?.optString("emailAddress")?.ifBlank { null },
+            displayName = user?.optString("displayName")?.ifBlank { null },
+        )
+    }
+
     /** Child folder or file of [parentId] carrying `appProperties.lectraKey == key`. */
     suspend fun findByKey(parentId: String, key: String): DriveItem? = search(
         "'${DriveNames.queryValue(parentId)}' in parents and trashed = false and " +
@@ -142,3 +151,6 @@ class DriveApi(private val accessToken: String, private val transport: DriveTran
         const val UPLOAD = "https://www.googleapis.com/upload/drive/v3"
     }
 }
+
+/** Drive's `about.user`. The email may be missing if the user hides it. */
+data class DriveUser(val email: String?, val displayName: String?)

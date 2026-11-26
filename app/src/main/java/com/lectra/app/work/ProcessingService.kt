@@ -296,6 +296,7 @@ class ProcessingService : Service() {
         publish {
             it.copy(
                 stage = JobStage.UPLOADING, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null,
+                overallProgress = if (uploadTotal > 0) uploadDone.toFloat() / uploadTotal else 0f,
                 bytesDone = uploadDone, bytesTotal = uploadTotal,
             )
         }

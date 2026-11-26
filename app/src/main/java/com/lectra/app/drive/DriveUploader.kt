@@ -306,11 +306,15 @@ class DriveUploader(
         }
 
         /**
-         * After Google's account chooser: finds or creates the account's
-         * "Lectra" folder and reads its owner, which tells which account was
-         * chosen (the authorization result does not).
+         * After Google's account chooser: asks Drive which account the token
+         * belongs to (`about.get`, allowed with drive.file), because the
+         * authorization result does not say. Nothing is created in Drive; the
+         * "Lectra" folder is created at the first upload. Only if Drive hides
+         * the email does Lectra fall back to the owner of its own folder.
          */
         suspend fun identify(api: DriveApi): DriveAccount {
+            val user = api.user()
+            user.email?.let { return DriveAccount(email = it, displayName = user.displayName.orEmpty()) }
             val root = api.findByKey("root", "root")
                 ?: api.createFolder(DriveNames.uniqueName(DriveNames.ROOT, api.childNames("root")), "root", mapOf(DriveNames.KEY to "root"))
             val owned = if (root.ownerEmail != null) root else api.get(root.id)

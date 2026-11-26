@@ -16,10 +16,13 @@ the `drive.file` scope is used. Setup steps for Google Cloud Console are in
   Lectra never writes or logs.
 - **Connect / Add account**: `AuthorizationRequest` with `drive.file` and
   `Prompt.SELECT_ACCOUNT` (Google's account chooser). The authorization
-  result does not say which account was chosen, so Lectra learns it from
-  Drive itself: it finds or creates its `Lectra` folder and reads the
-  folder's owner (`owners.emailAddress`). No extra scope (no email, profile or
-  openid) is requested.
+  result does not say which account was chosen, so Lectra asks Drive:
+  `GET drive/v3/about?fields=user(displayName,emailAddress)`, which the
+  `drive.file` scope allows (`fields` is required). Nothing is created in
+  Drive at connection; `My Drive/Lectra` is created at the first upload. If
+  Drive ever hides the email, Lectra falls back to the owner of its own
+  `Lectra` folder. No extra scope (no email, profile or openid) is requested.
+  Validated with two real accounts.
 - **Several accounts**: every connected account is listed in Settings; one is
   active. Switching only changes the active account; nothing is revoked.
 - **Silent tokens**: `setAccount(Account(email, "com.google"))`. If Google
@@ -33,7 +36,11 @@ the `drive.file` scope is used. Setup steps for Google Cloud Console are in
   `Prompt.CONSENT`), available since `play-services-auth` 21.6.0. The chosen
   folder ID comes back in `tokenResponseParams["picked_file_ids"]`. Picking a
   folder grants `drive.file` access to it. Google no longer allows the Picker
-  in a WebView, so no API key or web page is involved.
+  in a WebView, so no API key or web page is involved. In the Picker a tap
+  opens a folder; a **long press** selects it, then *Insert*. The Picker
+  cannot create folders: the folder must exist in Drive first.
+- **Reconnecting** a disconnected account starts fresh: its folder choice
+  returns to `My Drive/Lectra`. Jobs created before keep their own folder.
 
 ## Destinations and job specification
 
@@ -160,5 +167,25 @@ and interruption, kill during upload and restart, expired authorization,
 full Drive, integrity check, Wi-Fi only, local deletion rule, transcript
 viewer and Share TXT from Drive, final and error notifications (silent).
 
-Real Google Drive: see the Phase 6 report in the pull request; nothing is
-considered validated before the owner's tests with a real account.
+Real Google Drive (debug APK signed with the PC debug key, owner's two test
+accounts, synthetic files only, 26 November 2026):
+
+| Check | Result |
+|---|---|
+| Installed APK certificates match the OAuth clients (debug and release SHA-1) | Pass |
+| Official Google account choice and `drive.file` consent | Pass |
+| Account identified through `about.get` | Pass |
+| Second account, switch active account, no revocation of the other | Pass |
+| Drive Picker: choose an existing folder (long press, Insert) | Pass |
+| Tree `Lectra test/Local imports/<title>/` with `Transcript.txt`, `Audio.m4a`, `Video.mp4` | Pass (checked by the owner in the Drive app: private) |
+| Phone + Google Drive keeps phone copies; Google Drive only deletes them after verification | Pass |
+| Progress in bytes during upload (ETA shows "calculating" on short uploads) | Pass |
+| Final notification: Open folder, Copy link, Share TXT (silent) | Pass |
+| Open folder opens the Drive app; Copy link copies a `drive.google.com/drive/folders/` link | Pass |
+| Transcript read and shared from Drive after local deletion | Pass |
+| App killed during an upload: *Upload interrupted*, retry resumes at the confirmed offset (64 MiB of 92.6 MB) | Pass |
+| Disconnect revokes; transcript then asks to reconnect; reconnect asks consent again and works | Pass |
+
+Not yet tested on a real Drive: release APK connection, multi-hour
+uploads, Wi-Fi-only waiting on mobile data, quota errors, expired grant after
+7 days in Testing status.
