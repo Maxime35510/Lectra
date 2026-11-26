@@ -1,19 +1,23 @@
 package com.lectra.app.work
 
-import com.lectra.app.media.JobCheckpoint
-import com.lectra.app.media.MediaJobSpec
 import com.lectra.app.media.MediaOutputFile
-import com.lectra.app.media.MediaProbeResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class JobStage { STARTING, DOWNLOADING_MODEL, PREPARING_AUDIO, COPYING_MEDIA, TRANSCRIBING, SAVING }
+enum class JobStage(val label: String) {
+    STARTING("Starting"),
+    DOWNLOADING_MODEL("Downloading speech model"),
+    PREPARING_AUDIO("Preparing audio"),
+    COPYING_MEDIA("Saving video and audio"),
+    TRANSCRIBING("Transcribing"),
+    SAVING("Saving results"),
+}
 
 enum class JobOutcome { COMPLETED, CANCELLED, INTERRUPTED, FAILED }
 
-/** What one job is doing. Shared by the service, the screens and the notifications. */
+/** Live progress of the job the service is running. Shared by the service, the screens and the notification. */
 data class JobState(
     val jobId: String? = null,
     val title: String = "",
@@ -25,52 +29,38 @@ data class JobState(
     val overallProgress: Float = 0f,
     val audioDoneMs: Long = 0,
     val audioTotalMs: Long = 0,
+    /** Wall-clock time the job started (kept across resumes). */
+    val startedAtMs: Long = 0,
+    /** Remaining time of the current stage; null while it is being calculated. */
+    val stageRemainingMs: Long? = null,
+    /** Remaining time of the whole job; null when it cannot be estimated reliably. */
+    val totalRemainingMs: Long? = null,
+    /** Other jobs waiting in the queue. */
+    val queuedAfter: Int = 0,
     val liveLines: List<String> = emptyList(),
     val outcome: JobOutcome? = null,
     val message: String? = null,
     val results: List<MediaOutputFile> = emptyList(),
-    val transcriptPreview: String? = null,
-)
-
-/** A job handed from the screen to [ProcessingService]. */
-data class ProcessingRequest(
-    val spec: MediaJobSpec,
-    val title: String,
-    val probe: MediaProbeResult?,
-    val durationUs: Long,
-    /** The user agreed to download the speech model if it is missing. */
-    val allowModelDownload: Boolean,
-    val resume: JobCheckpoint? = null,
 )
 
 /**
- * Process-wide job state. It does not depend on any screen or ViewModel, so a
+ * Process-wide live state. It does not depend on any screen or ViewModel, so a
  * job keeps running and reporting while Lectra is closed or the phone locked.
- * One job runs at a time (a queue is a later phase).
+ * The queue itself is persistent ([JobRepository]); this only mirrors the job
+ * running now.
  */
 object ProcessingJobs {
     private val _state = MutableStateFlow(JobState())
     val state: StateFlow<JobState> = _state.asStateFlow()
 
-    @Volatile
-    private var pending: ProcessingRequest? = null
+    private val _waitingForCharger = MutableStateFlow(false)
 
-    /** Returns false if a job is already running. */
-    @Synchronized
-    fun submit(request: ProcessingRequest): Boolean {
-        if (_state.value.running || pending != null) return false
-        pending = request
-        _state.value = JobState(jobId = request.spec.id, title = request.title, running = true, stage = JobStage.STARTING)
-        return true
-    }
-
-    @Synchronized
-    internal fun takePending(): ProcessingRequest? = pending.also { pending = null }
+    /** The queue is paused because "Process while charging only" is on and the phone is not charging. */
+    val waitingForCharger: StateFlow<Boolean> = _waitingForCharger.asStateFlow()
 
     internal fun update(transform: (JobState) -> JobState) = _state.update(transform)
 
-    /** Clears a finished job from the screen (results stay in Downloads/Lectra). */
-    fun dismiss() {
-        _state.update { if (it.running) it else JobState() }
+    internal fun setWaitingForCharger(waiting: Boolean) {
+        _waitingForCharger.value = waiting
     }
 }

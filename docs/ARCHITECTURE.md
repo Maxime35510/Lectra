@@ -138,11 +138,12 @@ deferred to the Drive upload work (Phases 6 and 7).
 
 ## Jobs, queue and history (architecture correction 3)
 
-One active job at a time. Each job has a stable ID, an immutable `JobSpec`
-(source URL, outputs, destination, Google account) and a persisted, append-only
-list of checkpoints and produced files. Phase 7 stores only the current job.
-Phase 9 can add a queue and history by keeping finished or pending jobs in the
-same keyed store, without changing the execution model.
+One active job at a time. Each job has a stable ID, an immutable
+specification (source, outputs, destination, folder, later the Google
+account) and a persisted checkpoint. **Implemented in Phase 5.5:**
+`work/JobRepository` keeps the queue and the history as one properties file
+per job; `ProcessingService` runs queued jobs one after the other; the
+Downloads screen shows the queue and the history. See docs/PHASE_5_5.md.
 
 ## Media tooling (architecture correction 4)
 

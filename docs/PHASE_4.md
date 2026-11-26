@@ -12,7 +12,7 @@
 
 ## 1. Investigation of the Collaborate player (2026-11-25)
 
-Recording: PSB901XY "recording_1", 02:37:15, opened by the owner's account in
+Recording: module B one recording, 02:37:15, opened by the owner's account in
 Lectra's debug WebView. The diagnostics were silent: the phone's media volume
 was set to 0 and verified, and the `<audio>`/`<video>` elements were muted and
 paused through DevTools before any inspection. Nothing was played. Only

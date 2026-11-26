@@ -7,22 +7,25 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-// Lectra uses a fixed brand palette (indigo with a teal accent) rather than
+// Lectra uses one fixed brand accent, lavender/violet, rather than
 // wallpaper-based dynamic colour, so the app looks the same on every phone.
+// Secondary and tertiary roles (used by Material 3 for the selected tab,
+// chips and tonal buttons) stay in the same violet family: there is no
+// competing accent. Red is kept only for errors.
 
 private val LightColors = lightColorScheme(
     primary = Color(0xFF4338CA),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFFE0E0FF),
     onPrimaryContainer = Color(0xFF14105C),
-    secondary = Color(0xFF00696B),
+    secondary = Color(0xFF5C5891),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFB3F0EF),
-    onSecondaryContainer = Color(0xFF002020),
-    tertiary = Color(0xFF7A5300),
+    secondaryContainer = Color(0xFFE3DFFF),
+    onSecondaryContainer = Color(0xFF191548),
+    tertiary = Color(0xFF6B4FA8),
     onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFFFDDB0),
-    onTertiaryContainer = Color(0xFF281800),
+    tertiaryContainer = Color(0xFFEBDDFF),
+    onTertiaryContainer = Color(0xFF24005A),
     background = Color(0xFFFBF8FF),
     onBackground = Color(0xFF1B1B21),
     surface = Color(0xFFFBF8FF),
@@ -45,14 +48,14 @@ private val DarkColors = darkColorScheme(
     onPrimary = Color(0xFF231F8F),
     primaryContainer = Color(0xFF3A35B2),
     onPrimaryContainer = Color(0xFFE0E0FF),
-    secondary = Color(0xFF80D4D4),
-    onSecondary = Color(0xFF003737),
-    secondaryContainer = Color(0xFF004F50),
-    onSecondaryContainer = Color(0xFFB3F0EF),
-    tertiary = Color(0xFFFFB94C),
-    onTertiary = Color(0xFF432C00),
-    tertiaryContainer = Color(0xFF5D3F00),
-    onTertiaryContainer = Color(0xFFFFDDB0),
+    secondary = Color(0xFFC6C1FF),
+    onSecondary = Color(0xFF2E2A60),
+    secondaryContainer = Color(0xFF44407A),
+    onSecondaryContainer = Color(0xFFE3DFFF),
+    tertiary = Color(0xFFD5BBFF),
+    onTertiary = Color(0xFF3B1A77),
+    tertiaryContainer = Color(0xFF53368F),
+    onTertiaryContainer = Color(0xFFEBDDFF),
     background = Color(0xFF12131A),
     onBackground = Color(0xFFE4E1E9),
     surface = Color(0xFF12131A),

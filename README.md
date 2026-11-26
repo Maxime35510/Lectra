@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1 to 5 complete. Phase 6 (Google Drive) awaits approval.**
+**Version 0.1.0, Phases 1 to 5.5 complete. Phase 6 (Google Drive) awaits approval.**
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
@@ -19,7 +19,12 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Blackboard and Collaborate link input and validation, Share-menu reception | Implemented |
 | Removal of Collaborate access tokens from pasted links | Implemented |
 | Output checkboxes (Video MP4, Audio M4A, Transcript TXT) and destination, remembered | Implemented (Phase 5) |
-| Light and dark themes | Implemented |
+| Bottom navigation (Home, Courses, Downloads, Settings), System/Light/Dark theme | Implemented (Phase 5.5) |
+| Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
+| Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
+| Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
+| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented (Phase 5.5); adding Blackboard recordings to the queue stays blocked (downloads not offered) |
+| Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Shown as observed; download not detected yet (`unknown`) |
@@ -28,11 +33,12 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Local Whisper transcription (`base.en`, English, automatic settings), timestamped UTF-8 TXT, preview and sharing | Implemented (Phase 5) |
 | Background processing: foreground service, silent progress notifications, cancel, checkpoint and resume | Implemented (Phase 5) |
 | Google Drive | Not implemented (Phase 6) |
-| Queue, history, Drive upload workflow | Not implemented (Phases 7 to 9) |
+| Drive upload workflow, Drive folder per account | Not implemented (Phases 6 and 7) |
 
 Permissions: Internet (Blackboard pages and the one-time speech model
-download), foreground service, notifications (optional) and wake lock, the last
-three only for running a transcription in the background
+download), network state (for "Wi-Fi only"), foreground service,
+notifications (optional) and wake lock, the last three only for running a
+transcription in the background
 ([docs/PHASE_5.md](docs/PHASE_5.md)). Authentication is performed inside the
 institution's real Blackboard and Microsoft pages.
 
@@ -89,6 +95,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_3.md](docs/PHASE_3.md): course and recording catalog, Collaborate player access, observations.
 - [docs/PHASE_4.md](docs/PHASE_4.md): Collaborate media investigation, media pipeline, silent validation.
 - [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
+- [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 
 ## Privacy

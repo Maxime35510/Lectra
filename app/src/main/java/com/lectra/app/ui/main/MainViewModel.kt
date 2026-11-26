@@ -3,8 +3,6 @@ package com.lectra.app.ui.main
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.lectra.app.settings.PreferencesStore
-import com.lectra.app.settings.UserPreferences
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.lectra.app.model.OutputType
 import com.lectra.app.model.BlackboardRecording
@@ -107,32 +105,36 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
     }
 
     init {
+        // Outputs and destination are shared with Settings and the local file
+        // flow: follow the stored values instead of reading them once.
         preferencesStore?.let { store ->
             viewModelScope.launch {
-                val saved = store.preferences.first()
-                _state.update { it.copy(outputs = saved.outputs, destination = saved.destination) }
+                store.preferences.collect { saved ->
+                    _state.update { it.copy(outputs = saved.outputs, destination = saved.destination) }
+                }
             }
         }
     }
 
     fun onOutputToggled(type: OutputType) {
         _state.update { it.copy(outputs = it.outputs.toggle(type)) }
-        persist()
+        val outputs = _state.value.outputs
+        preferencesStore?.let { store -> viewModelScope.launch { store.update { it.copy(outputs = outputs) } } }
     }
 
+    /** Only the phone works until Google Drive is integrated (Phase 6). */
     fun onDestinationSelected(destination: StorageDestination) {
+        if (destination != StorageDestination.PHONE) return
         _state.update { it.copy(destination = destination) }
-        persist()
-    }
-
-    private fun persist() {
-        val store = preferencesStore ?: return
-        val s = _state.value
-        viewModelScope.launch { store.save(UserPreferences(s.outputs, s.destination)) }
+        preferencesStore?.let { store -> viewModelScope.launch { store.update { it.copy(destination = destination) } } }
     }
 
     fun onRecordingSelected(recording: BlackboardRecording) {
         _state.update { it.copy(selectedRecording = recording) }
+    }
+
+    fun clearRecording() {
+        _state.update { it.copy(selectedRecording = null) }
     }
 
     private fun strippedCollaborateLink(input: String): String? {

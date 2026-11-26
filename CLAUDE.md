@@ -33,9 +33,11 @@ Tagline: "From lectures to knowledge."
 - Roadmap: 1 minimal app + CI · 1.5 stable APK signing · 2 Blackboard
   authentication and persistent session · 3 Collaborate recording access
   diagnostics · 4 authorized media and transcript acquisition · 5 local
-  Whisper transcription · 6 Google Drive · 7 automated processing workflow ·
-  8 notifications and sharing · 9 history, queue, multi-selection and
-  preferences · 10 testing, security, performance.
+  Whisper transcription · 5.5 UX redesign and downloads manager (bottom
+  navigation, persistent queue and history, ETA, Settings) · 6 Google Drive ·
+  7 automated processing workflow · 8 notifications and sharing · 9
+  remaining history, queue and preference work · 10 testing, security,
+  performance.
 - Never claim that Blackboard or provider media detection/download works
   until the owner has tested it on a real, authorized source.
 - Confirmed lecture recording provider: **Blackboard Collaborate** on
@@ -62,10 +64,10 @@ Tagline: "From lectures to knowledge."
   navigation library, no multi-module setup without a demonstrated need.
 - Kotlin, Jetpack Compose, Material 3, coroutines/Flow, DataStore for
   preferences.
-- One processing job at a time initially, but design job state keyed by a
-  job ID with an immutable job specification (source, outputs, Google account,
-  destination) and persisted checkpoints, so a queue and history can be added
-  in Phase 9 without redesign.
+- One processing job at a time. Job state is keyed by a job ID with an
+  immutable job specification (source, outputs, destination, folder, later
+  the Google account) and persisted checkpoints; the queue and history live
+  in `work/JobRepository` (one properties file per job).
 - Background work: see docs/ARCHITECTURE.md. Android 16 applies job runtime
   quotas to jobs running alongside a foreground service, so long CPU work
   (transcription) is not assumed to fit in a WorkManager worker. Decide in
@@ -101,8 +103,9 @@ Tagline: "From lectures to knowledge."
 - Expired links are expected. Fresh recording access always comes from the
   owner's authenticated Blackboard navigation, never from replaying or
   extending a token.
-- Selecting several recordings for sequential processing is a Phase 9
-  feature. Bulk processing must not be implemented earlier.
+- The persistent queue (one CPU job at a time) and multi-selection in
+  Courses were brought forward to Phase 5.5 by the owner. Recordings whose
+  download the provider does not offer can be selected but never queued.
 
 ## Security and privacy (non-negotiable)
 

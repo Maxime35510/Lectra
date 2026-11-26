@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.asStateFlow
 
 enum class BlackboardSessionState {
     NOT_CHECKED,
+
+    /** Blackboard cookies are stored on the phone; not yet confirmed by a page load. */
+    SAVED,
     CHECKING,
     AUTHENTICATING,
     CONNECTED,
@@ -39,6 +42,19 @@ class BlackboardSessionViewModel : ViewModel() {
             else -> _state.value
         }
     }
+
+    /** At launch: a stored session is shown as saved until a page confirms it. */
+    fun onStoredSession(present: Boolean) {
+        if (_state.value == BlackboardSessionState.NOT_CHECKED && present) _state.value = BlackboardSessionState.SAVED
+    }
+
+    /** Session check finished without an answer (offline, timeout): keep what is known. */
+    fun onProbeInconclusive() {
+        if (_state.value == BlackboardSessionState.CHECKING) _state.value = BlackboardSessionState.SAVED
+    }
+
+    val isSignedIn: Boolean
+        get() = _state.value == BlackboardSessionState.CONNECTED || _state.value == BlackboardSessionState.SAVED
 
     fun onAuthenticationFailure() {
         _state.value = BlackboardSessionState.EXPIRED

@@ -4,7 +4,7 @@ import android.content.Context
 import android.os.StatFs
 import android.os.SystemClock
 import androidx.core.net.toUri
-import com.lectra.app.storage.DownloadsExporter
+import com.lectra.app.storage.OutputFolder
 import com.lectra.app.transcription.DevicePolicy
 import com.lectra.app.transcription.ModelManager
 import com.lectra.app.transcription.TranscriptReport
@@ -28,7 +28,8 @@ class SystemInterruption(message: String) : CancellationException(message)
  * Runs one media job. It checks free space first, then writes every output
  * into a private work directory (`files/media/.work/<job id>/`, excluded from
  * backups) together with a [JobCheckpoint]. Only when all outputs have
- * succeeded are they published to Downloads/Lectra/ and the work deleted.
+ * succeeded are they published to the job's folder (Downloads/Lectra/ or the
+ * folder chosen in Settings) and the work deleted.
  *
  * - User cancellation or error: the transcript produced so far is published as
  *   `_transcript_partial.txt`, other partial files are deleted.
@@ -48,7 +49,17 @@ class MediaPipeline(private val context: Context) {
 
     /** Deletes published results. Returns how many were removed. */
     fun deleteOutputs(files: List<MediaOutputFile>): Int =
-        files.mapNotNull { it.contentUri }.count { DownloadsExporter.delete(context, it.toUri()) }
+        files.mapNotNull { it.contentUri }.count { OutputFolder.delete(context, it.toUri()) }
+
+    /** True when a checkpoint exists for [jobId], so the job can resume. */
+    fun hasCheckpoint(jobId: String): Boolean =
+        jobId.matches(JOB_ID) && JobCheckpoint.load(File(File(workRoot, jobId), JobCheckpoint.FILE_NAME)) != null
+
+    fun checkpoint(jobId: String): JobCheckpoint? =
+        if (jobId.matches(JOB_ID)) JobCheckpoint.load(File(File(workRoot, jobId), JobCheckpoint.FILE_NAME)) else null
+
+    /** Size of the private work folders (temporary WAV and partial outputs). */
+    fun workBytes(): Long = workRoot.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
 
     /** Jobs interrupted by Android that can be resumed (newest first). */
     fun resumableJobs(): List<JobCheckpoint> =
@@ -70,10 +81,10 @@ class MediaPipeline(private val context: Context) {
     }
 
     /** Publishes the transcript text of an interrupted job, then discards the job. */
-    suspend fun savePartialAndDiscard(checkpoint: JobCheckpoint): MediaOutputFile? = withContext(Dispatchers.IO) {
+    suspend fun savePartialAndDiscard(checkpoint: JobCheckpoint, folderUri: String?): MediaOutputFile? = withContext(Dispatchers.IO) {
         val base = FileNames.sanitizeBase(checkpoint.displayName)
         val file = File(File(workRoot, checkpoint.jobId), base + MediaOutput.TRANSCRIPT_TXT.fileSuffix)
-        val partial = if (file.isFile) savePartialTranscript(file, base) else null
+        val partial = if (file.isFile) savePartialTranscript(file, base, folderUri) else null
         discard(checkpoint.jobId)
         partial
     }
@@ -92,6 +103,10 @@ class MediaPipeline(private val context: Context) {
         resume: JobCheckpoint?,
         onProgress: (MediaProgress) -> Unit,
         onTranscriptSegment: (TranscriptSegment) -> Unit = {},
+        /** Destination folder fixed when the job was created; null = Downloads/Lectra. */
+        folderUri: String? = null,
+        /** Called when a step finishes after running from its start (not resumed), with its duration. */
+        onStepTimed: (MediaOutput, Long) -> Unit = { _, _ -> },
     ): List<MediaOutputFile> = withContext(Dispatchers.IO) {
         lastPartialTranscript = null
         require(spec.id.matches(JOB_ID)) { "Invalid job id" }
@@ -145,6 +160,7 @@ class MediaPipeline(private val context: Context) {
                 }
                 report(0f)
                 val startedAt = SystemClock.elapsedRealtime()
+                val freshStart = output != MediaOutput.TRANSCRIPT_TXT || checkpoint.transcriptNextSample == 0L
                 val wav = when (output) {
                     MediaOutput.VIDEO_MP4 -> {
                         MediaRemuxer.remux(context, uri, file, durationUs, { it.index == videoIndex || it.index == audioIndex }, report)
@@ -172,15 +188,17 @@ class MediaPipeline(private val context: Context) {
                 if (!file.isFile || file.length() == 0L) throw MediaException("${output.label} was not written.")
                 checkpoint = checkpoint.copy(completed = checkpoint.completed + output)
                 checkpoint.save(checkpointFile)
+                if (freshStart) onStepTimed(output, SystemClock.elapsedRealtime() - startedAt)
                 file to MediaOutputFile(output, file.name, file.length(), wav, SystemClock.elapsedRealtime() - startedAt, transcriptReport)
             }
             for ((file, result) in produced.filter { it.second.output in spec.outputs }) {
                 val entry = try {
-                    DownloadsExporter.export(context, file, result.output.mimeType)
+                    OutputFolder.export(context, file, result.output.mimeType, folderUri)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    throw MediaException("Saving to Downloads/${DownloadsExporter.RELATIVE_DIR} failed (${e.javaClass.simpleName}).", e)
+                    val where = if (folderUri == null) OutputFolder.DEFAULT_LABEL else "the chosen folder"
+                    throw MediaException("Saving to $where failed (${e.javaClass.simpleName}).", e)
                 }
                 published += result.copy(contentUri = entry.toString())
                 file.delete()
@@ -193,7 +211,7 @@ class MediaPipeline(private val context: Context) {
                 deleteOutputs(published)
                 throw t
             }
-            transcriptFile?.let { lastPartialTranscript = savePartialTranscript(it, base) }
+            transcriptFile?.let { lastPartialTranscript = savePartialTranscript(it, base, folderUri) }
             work.deleteRecursively()
             deleteOutputs(published)
             throw t
@@ -235,13 +253,13 @@ class MediaPipeline(private val context: Context) {
     }
 
     /** Publishes the text produced so far as `_transcript_partial.txt`. */
-    private suspend fun savePartialTranscript(file: File, base: String): MediaOutputFile? = withContext(NonCancellable) {
+    private suspend fun savePartialTranscript(file: File, base: String, folderUri: String?): MediaOutputFile? = withContext(NonCancellable) {
         val lines = runCatching { file.readLines(Charsets.UTF_8).count { it.startsWith("[") } }.getOrDefault(0)
         if (lines == 0) return@withContext null
         val partial = File(file.parentFile, base + "_transcript_partial.txt")
         if (!file.renameTo(partial)) return@withContext null
         runCatching {
-            val uri = DownloadsExporter.export(context, partial, MediaOutput.TRANSCRIPT_TXT.mimeType)
+            val uri = OutputFolder.export(context, partial, MediaOutput.TRANSCRIPT_TXT.mimeType, folderUri)
             MediaOutputFile(MediaOutput.TRANSCRIPT_TXT, partial.name, partial.length(), contentUri = uri.toString(), partial = true)
         }.getOrNull()
     }
