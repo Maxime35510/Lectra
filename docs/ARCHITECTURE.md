@@ -55,21 +55,23 @@ and `setPrompt(int)`, with `AuthorizationRequest.Prompt.SELECT_ACCOUNT`,
 `getAccessToken()`, `getGrantedScopes()`, `hasResolution()`,
 `getPendingIntent()` and `toGoogleSignInAccount()`.
 
-Planned design (Phase 6, **to validate** on device):
+**Implemented in Phase 6** (details in docs/PHASE_6.md):
 
-- **Connect / Change account:** `authorize()` with scope `drive.file` and
-  `setPrompt(SELECT_ACCOUNT)`. The previous account's grant is left untouched.
-  The chosen account is read from the result and stored as the selected
-  account in preferences.
-- **Silent token refresh for a job:** `authorize()` with
-  `setAccount(job.account)` and no prompt. If `hasResolution()` is true, the
-  job pauses and posts an "Authentication required" notification. It never
-  falls back to a different account.
+- **Connect / Add account:** `authorize()` with scope `drive.file` and
+  `setPrompt(SELECT_ACCOUNT)`. Other accounts' grants are left untouched.
+  The authorization result does **not** identify the account (Google's guide
+  says so), so Lectra reads it from Drive: the owner of the `Lectra` folder it
+  finds or creates. No extra scope is requested.
+- **Silent token for a job:** `authorize()` with `setAccount(job.account)` and
+  no prompt. If `hasResolution()` is true, the job becomes *Authentication
+  required*; it never falls back to a different account.
 - **Disconnect (explicit user action only):** `revokeAccess()` for that
-  account, then clear it from preferences. Jobs bound to it are blocked, not
+  account, then it is removed from Lectra. Jobs bound to it are blocked, not
   redirected.
-- `clearToken()` is used to discard a token the Drive API rejected (401)
-  before requesting a fresh one.
+- `clearToken()` discards a token the Drive API rejected (401) before one
+  silent retry.
+- **Drive Picker:** native, through the same API (`PICKER_OAUTH_TRIGGER`,
+  folder selection), since `play-services-auth` 21.6.0.
 
 ## Background processing (architecture correction 2)
 
@@ -132,9 +134,12 @@ automatic restart from the background. On the owner's HONOR phone the vendor
 memory manager killed the foreground service twice in a 2-hour job, so this
 path is the normal case, not an edge case. `work/InterruptionWatchdog` (an
 inexact alarm pushed back every minute while a job runs) posts "Processing
-interrupted · Tap to resume" a few minutes after such a kill. The one-time model download currently
-runs inside the same service. Moving network transfers to UIDT jobs is
-deferred to the Drive upload work (Phases 6 and 7).
+interrupted · Tap to resume" a few minutes after such a kill. The one-time
+model download and, since Phase 6, Google Drive uploads run in the same
+service; during an upload the service switches its foreground type to
+`dataSync` (the category for transfers) and back to `mediaProcessing` for
+processing. UIDT jobs were not needed: uploads are resumable and start from a
+user action or from Lectra being open.
 
 ## Jobs, queue and history (architecture correction 3)
 

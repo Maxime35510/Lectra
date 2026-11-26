@@ -72,7 +72,7 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DownloadsScreen(viewModel: DownloadsViewModel, onOpenTranscript: (JobRecord) -> Unit) {
+fun DownloadsScreen(viewModel: DownloadsViewModel, onOpenTranscript: (JobRecord) -> Unit, onReconnect: (JobRecord) -> Unit) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val live by viewModel.live.collectAsStateWithLifecycle()
     val waitingForCharger by viewModel.waitingForCharger.collectAsStateWithLifecycle()
@@ -106,6 +106,10 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onOpenTranscript: (JobRecord)
         openFile = { open(context, it) },
         share = { share(context, it) },
         delete = { confirmDelete = it },
+        retryUpload = viewModel::retryUpload,
+        reconnect = onReconnect,
+        openDriveFolder = { job -> job.driveFolderLink?.let { openLink(context, it) } },
+        copyDriveLink = { job -> job.driveFolderLink?.let { copyLink(context, it) } },
     )
 
     Scaffold(topBar = { TopAppBar(title = { Text("Downloads") }) }) { padding ->
@@ -170,6 +174,10 @@ private class JobActions(
     val openFile: (JobOutputRef) -> Unit,
     val share: (JobOutputRef) -> Unit,
     val delete: (JobRecord) -> Unit,
+    val retryUpload: (JobRecord) -> Unit,
+    val reconnect: (JobRecord) -> Unit,
+    val openDriveFolder: (JobRecord) -> Unit,
+    val copyDriveLink: (JobRecord) -> Unit,
 )
 
 private fun LazyListScope.section(title: String, jobs: List<JobRecord>, row: @Composable (JobRecord, Int) -> Unit) {
@@ -205,11 +213,15 @@ private fun JobRow(job: JobRecord, live: JobState?, now: Long, queueIndex: Int, 
             Text(
                 statusLine(job, live, queueIndex, now),
                 style = MaterialTheme.typography.bodyMedium,
-                color = if (job.status == JobStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (job.status == JobStatus.FAILED || job.status == JobStatus.UPLOAD_FAILED || job.status == JobStatus.AUTH_REQUIRED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (job.status == JobStatus.RUNNING && live != null) {
+            if ((job.status == JobStatus.RUNNING || job.status == JobStatus.UPLOADING) && live != null) {
                 LinearProgressIndicator(progress = { live.overallProgress }, modifier = Modifier.fillMaxWidth().padding(top = 2.dp))
                 ProcessingNotifications.progressDetails(live, now).take(2).forEach {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -233,17 +245,27 @@ private fun JobRow(job: JobRecord, live: JobState?, now: Long, queueIndex: Int, 
                         item("Resume") { actions.resume(job) }
                         if (MediaOutput.TRANSCRIPT_TXT in job.outputs) item("Save text so far") { actions.savePartial(job) }
                     }
-                    JobStatus.FAILED, JobStatus.CANCELLED -> item("Retry") { actions.retry(job) }
+                    JobStatus.FAILED -> item("Retry") { actions.retry(job) }
+                    // A cancelled upload keeps its files: retry only uploads them.
+                    JobStatus.CANCELLED -> if (job.processed && job.usesDrive) item("Retry upload") { actions.retryUpload(job) } else item("Retry") { actions.retry(job) }
+                    JobStatus.UPLOADING -> item("Cancel upload") { actions.cancel(job) }
+                    JobStatus.AUTH_REQUIRED -> item("Reconnect Google Drive") { actions.reconnect(job) }
+                    JobStatus.WAITING_FOR_WIFI, JobStatus.UPLOAD_INTERRUPTED, JobStatus.UPLOAD_FAILED -> item("Retry upload") { actions.retryUpload(job) }
                     JobStatus.COMPLETED -> Unit
+                }
+                if (job.driveFolderLink != null && job.results.any { it.driveVerified }) {
+                    item("Open Drive folder") { actions.openDriveFolder(job) }
+                    item("Copy Drive link") { actions.copyDriveLink(job) }
                 }
                 if (transcript != null) {
                     item(if (transcript.partial) "View partial transcript" else "View transcript") { actions.openTranscript(job) }
-                    item("Share TXT") { actions.share(transcript) }
+                    // A transcript kept only on Drive is shared from the viewer.
+                    if (!transcript.localDeleted) item("Share TXT") { actions.share(transcript) }
                 }
-                job.results.filter { it.output != MediaOutput.TRANSCRIPT_TXT }.forEach { file ->
+                job.results.filter { it.output != MediaOutput.TRANSCRIPT_TXT && !it.localDeleted }.forEach { file ->
                     item(if (file.output == MediaOutput.VIDEO_MP4) "Open video" else "Open audio") { actions.openFile(file) }
                 }
-                if (job.status != JobStatus.RUNNING && job.status != JobStatus.QUEUED) item("Delete…") { actions.delete(job) }
+                if (job.status != JobStatus.RUNNING && job.status != JobStatus.QUEUED && job.status != JobStatus.UPLOADING) item("Delete…") { actions.delete(job) }
             }
         }
     }
@@ -253,19 +275,24 @@ private fun JobRow(job: JobRecord, live: JobState?, now: Long, queueIndex: Int, 
 private fun StatusIcon(job: JobRecord, live: JobState?) {
     Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
         when (job.status) {
-            JobStatus.RUNNING -> CircularProgressIndicator(progress = { live?.overallProgress ?: 0f }, modifier = Modifier.size(22.dp), strokeWidth = 3.dp)
+            JobStatus.RUNNING, JobStatus.UPLOADING ->
+                CircularProgressIndicator(progress = { live?.overallProgress ?: 0f }, modifier = Modifier.size(22.dp), strokeWidth = 3.dp)
             else -> Icon(
                 painterResource(
                     when (job.status) {
-                        JobStatus.QUEUED -> R.drawable.ic_schedule
-                        JobStatus.INTERRUPTED -> R.drawable.ic_replay
-                        JobStatus.COMPLETED -> R.drawable.ic_check_circle
-                        JobStatus.FAILED -> R.drawable.ic_error
+                        JobStatus.QUEUED, JobStatus.WAITING_FOR_WIFI -> R.drawable.ic_schedule
+                        JobStatus.INTERRUPTED, JobStatus.UPLOAD_INTERRUPTED -> R.drawable.ic_replay
+                        JobStatus.COMPLETED -> if (job.usesDrive) R.drawable.ic_cloud else R.drawable.ic_check_circle
+                        JobStatus.FAILED, JobStatus.UPLOAD_FAILED, JobStatus.AUTH_REQUIRED -> R.drawable.ic_error
                         else -> R.drawable.ic_close
                     },
                 ),
                 contentDescription = null,
-                tint = if (job.status == JobStatus.FAILED) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                tint = if (job.status == JobStatus.FAILED || job.status == JobStatus.UPLOAD_FAILED || job.status == JobStatus.AUTH_REQUIRED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.primary
+                },
             )
         }
     }
@@ -285,8 +312,17 @@ private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Lo
         JobStatus.RUNNING -> live?.let(ProcessingNotifications::progressText) ?: "Starting"
         JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs"
         JobStatus.INTERRUPTED -> "Interrupted · work saved"
-        JobStatus.COMPLETED -> listOfNotNull("Completed", finished, outputs).joinToString(" · ") +
-            if (job.results.isEmpty()) " · files deleted" else ""
+        JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") +
+            when {
+                job.results.isEmpty() -> " · files deleted"
+                job.results.all { it.localDeleted } -> " · on Drive only"
+                else -> ""
+            }
+        JobStatus.UPLOADING -> live?.let(ProcessingNotifications::progressText) ?: "Uploading to Google Drive"
+        JobStatus.WAITING_FOR_WIFI -> "Waiting for Wi-Fi · ${uploadedShare(job)}"
+        JobStatus.UPLOAD_INTERRUPTED -> "Upload interrupted · ${uploadedShare(job)}"
+        JobStatus.AUTH_REQUIRED -> "Authentication required · reconnect Google Drive"
+        JobStatus.UPLOAD_FAILED -> "Upload failed · ${job.message ?: "unknown error"}"
         JobStatus.CANCELLED -> listOfNotNull("Cancelled", finished).joinToString(" · ") +
             if (job.transcript?.partial == true) " · partial text saved" else ""
         JobStatus.FAILED -> "Failed · ${job.message ?: "unknown error"}"
@@ -319,6 +355,19 @@ private fun DeleteDialog(job: JobRecord, viewModel: DownloadsViewModel, onDismis
             }
         },
     )
+}
+
+private fun uploadedShare(job: JobRecord): String {
+    val done = job.results.count { it.driveVerified }
+    return "$done of ${job.results.size} files on Drive"
+}
+
+private fun openLink(context: Context, link: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link.toUri())) }
+}
+
+private fun copyLink(context: Context, link: String) {
+    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Google Drive folder", link))
 }
 
 private fun open(context: Context, file: JobOutputRef) {

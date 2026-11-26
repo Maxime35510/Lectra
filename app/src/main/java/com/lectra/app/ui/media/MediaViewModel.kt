@@ -14,6 +14,10 @@ import com.lectra.app.media.MediaProbeResult
 import com.lectra.app.media.OutputAvailability
 import com.lectra.app.media.StoragePlanner
 import com.lectra.app.model.OutputSelection
+import com.lectra.app.model.StorageDestination
+import com.lectra.app.drive.DriveAccounts
+import com.lectra.app.drive.DriveAccountsStore
+import com.lectra.app.drive.DriveNames
 import com.lectra.app.settings.DataStorePreferencesStore
 import com.lectra.app.settings.UserPreferences
 import com.lectra.app.transcription.DevicePolicy
@@ -42,7 +46,13 @@ data class MediaUiState(
     val error: String? = null,
     val modelInstalled: Boolean = false,
     val modelSizeBytes: Long = 0,
+    val drive: DriveAccounts = DriveAccounts(),
 ) {
+    val destination: StorageDestination get() = preferences.destination
+
+    /** A Drive destination needs a connected account. */
+    val destinationReady: Boolean get() = !destination.usesGoogleDrive || drive.activeAccount != null
+
     /** Outputs that will actually be produced for this file. */
     val selected: Set<MediaOutput>
         get() = listOfNotNull(
@@ -55,7 +65,7 @@ data class MediaUiState(
         get() = probe?.let { StoragePlanner.peakEstimate(it, selected) } ?: 0
     val enoughSpace: Boolean get() = StoragePlanner.hasEnoughSpace(requiredBytes, freeBytes)
     val needsModelDownload: Boolean get() = MediaOutput.TRANSCRIPT_TXT in selected && !modelInstalled
-    val canQueue: Boolean get() = probe != null && selected.isNotEmpty() && !probing && enoughSpace
+    val canQueue: Boolean get() = probe != null && selected.isNotEmpty() && !probing && enoughSpace && destinationReady
 }
 
 /**
@@ -73,6 +83,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch {
             preferences.preferences.collect { saved -> _state.update { it.copy(outputs = saved.outputs, preferences = saved) } }
+        }
+        viewModelScope.launch {
+            DriveAccountsStore.get(application).state.collect { drive -> _state.update { it.copy(drive = drive) } }
         }
         refreshDevice()
     }
@@ -128,17 +141,25 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         val probe = s.probe ?: return
         val uri = sourceUri ?: return
         if (!s.canQueue || (s.needsModelDownload && !allowModelDownload)) return
+        val destination = s.destination
+        // The job keeps the account and folder chosen now: switching later never redirects it.
+        val account = s.drive.activeAccount.takeIf { destination.usesGoogleDrive }
         val record = JobRecord(
             id = UUID.randomUUID().toString(),
             title = probe.displayName.substringBeforeLast('.').ifBlank { probe.displayName },
             sourceUri = uri.toString(),
             displayName = probe.displayName,
             outputs = s.selected,
-            destination = s.preferences.effectiveDestination,
+            destination = destination,
             folderUri = s.preferences.folderUri,
             durationUs = probe.durationUs,
             allowModelDownload = allowModelDownload,
             createdAt = System.currentTimeMillis(),
+            googleAccount = account?.email,
+            driveRootId = account?.folderId,
+            driveRootName = account?.let { it.folderName ?: "My Drive/${DriveNames.ROOT}" },
+            // "Phone + Google Drive" always keeps the phone copy.
+            deleteLocalAfterUpload = destination == StorageDestination.GOOGLE_DRIVE && s.preferences.deleteAfterUpload,
         )
         viewModelScope.launch {
             JobRepository.get(getApplication()).add(record)

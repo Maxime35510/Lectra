@@ -20,7 +20,7 @@ enum class ThemeMode { SYSTEM, LIGHT, DARK }
 /** Choices Lectra remembers between launches. */
 data class UserPreferences(
     val outputs: OutputSelection = OutputSelection.DEFAULT,
-    /** Default destination of new jobs. Only PHONE works until Google Drive (Phase 6). */
+    /** Default destination of new jobs, also remembered from the New lecture screen. */
     val destination: StorageDestination = StorageDestination.PHONE,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** Storage Access Framework tree chosen by the user; null = Downloads/Lectra. */
@@ -30,15 +30,14 @@ data class UserPreferences(
     val wifiOnly: Boolean = false,
     /** Start queued jobs only while the phone is charging. */
     val chargingOnly: Boolean = false,
-    /** Phase 6: delete the phone copy once Drive confirms the upload. Off until the user turns it on. */
+    /** "Google Drive" destination only: delete the phone copy once Drive confirmed the upload. Off by default. */
     val deleteAfterUpload: Boolean = false,
     /** Sound for the "finished" notification. Off by default: every notification is silent. */
     val notificationSound: Boolean = false,
     /** Speeds measured on this phone, for remaining-time estimates. */
     val speeds: SpeedProfile = SpeedProfile(),
 ) {
-    /** Destination actually usable now: Drive is not integrated before Phase 6. */
-    val effectiveDestination: StorageDestination get() = StorageDestination.PHONE
+    val effectiveDestination: StorageDestination get() = destination
 }
 
 /** Storage abstraction so ViewModels stay testable on the JVM. */

@@ -29,6 +29,39 @@ class QueueAndEtaTest {
     }
 
     @Test
+    fun `drive fields survive encoding`() {
+        val record = job("2").copy(
+            destination = com.lectra.app.model.StorageDestination.GOOGLE_DRIVE, processed = true,
+            googleAccount = "student@example.com", driveRootId = "root-id", driveRootName = "My Drive/Lectra",
+            deleteLocalAfterUpload = true, courseId = "_1_1", courseName = "Example Studies",
+            driveFolderId = "folder-id", driveFolderLink = "https://drive.google.com/drive/folders/folder-id",
+            status = JobStatus.UPLOAD_INTERRUPTED,
+            results = listOf(
+                JobOutputRef(MediaOutput.TRANSCRIPT_TXT, "w2_transcript.txt", 10, "content://media/external/downloads/9",
+                    driveFileId = "file-id", driveVerified = true, localDeleted = true),
+                JobOutputRef(MediaOutput.AUDIO_M4A, "w2.m4a", 100, "content://media/external/downloads/10",
+                    uploadSession = "https://www.googleapis.com/upload/drive/v3/files?upload_id=synthetic", uploadedBytes = 50),
+            ),
+        )
+        assertEquals(record, JobRecordCodec.decode(JobRecordCodec.encode(record)))
+        assertFalse(record.allUploaded)
+        assertTrue(record.usesDrive)
+    }
+
+    @Test
+    fun `an upload stopped by a restart resumes without processing again`() {
+        val uploading = job("3", JobStatus.UPLOADING).copy(processed = true)
+        val recovered = JobQueue.recoverAfterRestart(uploading, hasCheckpoint = false)
+        assertEquals(JobStatus.UPLOAD_INTERRUPTED, recovered.status)
+        assertTrue(recovered.processed)
+        assertTrue(JobStatus.UPLOAD_INTERRUPTED.isActive && JobStatus.UPLOAD_INTERRUPTED.uploadRetryable)
+        assertTrue(JobStatus.WAITING_FOR_WIFI.isActive && JobStatus.AUTH_REQUIRED.isActive)
+        assertFalse(JobStatus.UPLOAD_FAILED.isActive)
+        assertTrue(JobStatus.UPLOAD_FAILED.uploadRetryable)
+        assertFalse(JobStatus.COMPLETED.uploadRetryable)
+    }
+
+    @Test
     fun `queue runs in order and can be reordered`() {
         val jobs = listOf(job("a", order = 3), job("b", order = 1), job("c", JobStatus.COMPLETED, order = 0), job("d", order = 2))
         assertEquals(listOf("b", "d", "a"), JobQueue.queued(jobs).map { it.id })

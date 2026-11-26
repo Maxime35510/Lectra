@@ -123,6 +123,7 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.play.services.auth)
 
     testImplementation(libs.junit)
 }
