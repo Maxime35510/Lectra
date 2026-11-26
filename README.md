@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1 to 5.5 complete. Phase 6 (Google Drive) awaits approval.**
+**Version 0.1.0, Phases 1 to 5.5 complete. Phase 6 (Google Drive) in validation.**
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
@@ -33,7 +33,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Local Whisper transcription (`base.en`, English, automatic settings), timestamped UTF-8 TXT, preview and sharing | Implemented (Phase 5) |
 | Background processing: foreground service, silent progress notifications, cancel, checkpoint and resume | Implemented (Phase 5) |
 | Google Drive | Not implemented (Phase 6) |
-| Drive upload workflow, Drive folder per account | Not implemented (Phases 6 and 7) |
+| Google Drive: several accounts, folder per account (Drive Picker), resumable verified uploads, Lectra/Module/Recording tree, Wi-Fi only, safe deletion of the phone copy | Implemented (Phase 6); see docs/PHASE_6.md and docs/GOOGLE_SETUP.md |
 
 Permissions: Internet (Blackboard pages and the one-time speech model
 download), network state (for "Wi-Fi only"), foreground service,
@@ -96,6 +96,8 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_4.md](docs/PHASE_4.md): Collaborate media investigation, media pipeline, silent validation.
 - [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
 - [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
+- [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
+- [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 
 ## Privacy

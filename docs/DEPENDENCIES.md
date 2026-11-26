@@ -31,6 +31,7 @@ Plugin Portal and services.gradle.org on 2026-11-24.
 | `androidx.lifecycle:lifecycle-viewmodel` | 2.11.1 | Apache 2.0 | `ViewModel` |
 | `androidx.core:core-ktx` | 1.19.0 | Apache 2.0 | `NotificationCompat` for the processing notifications, `toUri()` (Phase 5) |
 | `androidx.datastore:datastore-preferences` | 1.3.0 | Apache 2.0 | Remembers the chosen outputs and destination (Phase 5) |
+| `com.google.android.gms:play-services-auth` | 22.0.0 (Aug 2026, current) | Android Software Development Kit License / Google APIs Terms of Service | Google Identity Services `AuthorizationClient` for the `drive.file` scope, account choice, revocation and the native Drive Picker (Phase 6). Brings `play-services-base`, `-basement`, `-tasks`, `-auth-base`, `-auth-api-phone`. About +2.7 MB to the unminified debug APK. Google Drive REST v3 is called over HTTPS with the platform `HttpURLConnection` and `org.json`: no Google API client library |
 | whisper.cpp (native, static) | v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037` | MIT | On-device speech recognition (Phase 5). Fetched by CMake `FetchContent`, archive checked by SHA-256 `ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720`. Adds 1.8 MB (`liblectra_whisper.so`, uncompressed) to the APK |
 
 ### Speech models (downloaded after install, never in the APK or the repository)
@@ -61,6 +62,7 @@ icon libraries are not needed.
 | Library | Version | Licence |
 |---|---|---|
 | JUnit | 4.13.2 | EPL 1.0 |
+| org.json:json | 20250517 | Public domain (JSON License removed since 20231013) — `testImplementation` only: Android's own `org.json` is a stub on the JVM, so the Drive integration tests and `FakeDriveServer` need the real implementation. Not in the APK |
 
 ## GitHub Actions
 

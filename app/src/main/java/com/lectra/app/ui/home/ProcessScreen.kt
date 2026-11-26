@@ -54,6 +54,13 @@ import com.lectra.app.media.OutputAvailability
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.OutputType
+import com.lectra.app.model.StorageDestination
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.RadioButton
+import androidx.compose.runtime.remember
 import com.lectra.app.storage.OutputFolder
 import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.ui.components.ListRow
@@ -76,6 +83,11 @@ fun ProcessScreen(
     queueBusy: Boolean,
     onToggle: (OutputType) -> Unit,
     onFolderPicked: (Uri) -> Unit,
+    onDestination: (StorageDestination) -> Unit,
+    onConnectDrive: () -> Unit,
+    onChooseDriveFolder: (String) -> Unit,
+    onUseAccount: (String) -> Unit,
+    driveSimulated: Boolean,
     onStart: (allowModelDownload: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -118,6 +130,7 @@ fun ProcessScreen(
                         recording != null -> "Blackboard does not offer a download for this recording."
                         media.error != null -> media.error
                         media.probe != null && media.selected.isEmpty() -> "Choose at least one output this file supports."
+                        !media.destinationReady -> "Connect Google Drive, or choose My phone."
                         media.probe != null && !media.enoughSpace ->
                             "Not enough space: about ${MediaFormatting.bytes(media.requiredBytes)} needed, ${MediaFormatting.bytes(media.freeBytes)} free."
                         else -> null
@@ -186,12 +199,77 @@ fun ProcessScreen(
                 )
             }
 
+            SectionHeader("Save to")
             RowGroup {
-                ListRow(
-                    "Saved to",
-                    subtitle = media.preferences.folderName ?: OutputFolder.DEFAULT_LABEL,
-                    icon = R.drawable.ic_folder,
-                ) { TextButton(onClick = { folderPicker.launch(null) }) { Text("Change") } }
+                val options = listOf(
+                    StorageDestination.PHONE to "My phone",
+                    StorageDestination.GOOGLE_DRIVE to "Google Drive",
+                    StorageDestination.PHONE_AND_DRIVE to "Phone + Google Drive",
+                )
+                options.forEachIndexed { i, (destination, label) ->
+                    if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp))
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = media.destination == destination, role = Role.RadioButton, onClick = { onDestination(destination) })
+                            .heightIn(min = 56.dp)
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = media.destination == destination, onClick = null, modifier = Modifier.padding(12.dp))
+                        Text(label, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+            RowGroup {
+                val destination = media.destination
+                val phoneRow = destination != StorageDestination.GOOGLE_DRIVE || !media.preferences.deleteAfterUpload
+                if (phoneRow) {
+                    ListRow(
+                        "Phone folder",
+                        subtitle = media.preferences.folderName ?: OutputFolder.DEFAULT_LABEL,
+                        icon = R.drawable.ic_folder,
+                    ) { TextButton(onClick = { folderPicker.launch(null) }) { Text("Change") } }
+                }
+                if (destination.usesGoogleDrive) {
+                    val account = media.drive.activeAccount
+                    if (account == null) {
+                        if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
+                        ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_cloud) {
+                            TextButton(onClick = onConnectDrive) { Text("Connect") }
+                        }
+                    } else {
+                        var accountMenu by remember { mutableStateOf(false) }
+                        if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
+                        ListRow(
+                            "Google account",
+                            subtitle = if (driveSimulated) "${account.email} · simulated (test)" else account.email,
+                            icon = R.drawable.ic_cloud,
+                        ) {
+                            Box {
+                                TextButton(onClick = { accountMenu = true }) { Text("Change") }
+                                DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {
+                                    media.drive.accounts.forEach { a ->
+                                        DropdownMenuItem(text = { Text(a.email) }, onClick = { accountMenu = false; onUseAccount(a.email) })
+                                    }
+                                    DropdownMenuItem(text = { Text("Add another account") }, onClick = { accountMenu = false; onConnectDrive() })
+                                }
+                            }
+                        }
+                        HorizontalDivider(Modifier.padding(start = 56.dp))
+                        ListRow("Drive folder", subtitle = account.folderName ?: "My Drive/Lectra", icon = R.drawable.ic_folder) {
+                            TextButton(onClick = { onChooseDriveFolder(account.email) }) { Text("Change") }
+                        }
+                    }
+                }
+            }
+            if (media.destination == StorageDestination.GOOGLE_DRIVE) {
+                Text(
+                    if (media.preferences.deleteAfterUpload) "The phone copy is deleted once Google Drive confirms the upload (Settings)."
+                    else "A phone copy is kept. You can delete it after upload in Settings.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
         }
     }

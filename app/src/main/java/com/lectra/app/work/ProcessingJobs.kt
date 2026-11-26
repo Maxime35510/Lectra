@@ -12,6 +12,7 @@ enum class JobStage(val label: String) {
     PREPARING_AUDIO("Preparing audio"),
     COPYING_MEDIA("Saving video and audio"),
     TRANSCRIBING("Transcribing"),
+    UPLOADING("Uploading to Google Drive"),
     SAVING("Saving results"),
 }
 
@@ -37,6 +38,16 @@ data class JobState(
     val totalRemainingMs: Long? = null,
     /** Other jobs waiting in the queue. */
     val queuedAfter: Int = 0,
+    /** Upload stage: bytes Drive confirmed, and the total of the job's files. */
+    val bytesDone: Long = 0,
+    val bytesTotal: Long = 0,
+    /** Set when every requested file is saved, Drive included. */
+    val driveReady: Boolean = false,
+    /** The transcript is verified on Drive (its phone copy may have been deleted). */
+    val transcriptOnDrive: Boolean = false,
+    val driveFolderLink: String? = null,
+    /** Status of a failed or paused upload, for the notification. */
+    val uploadStatus: JobStatus? = null,
     val liveLines: List<String> = emptyList(),
     val outcome: JobOutcome? = null,
     val message: String? = null,

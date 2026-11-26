@@ -45,12 +45,23 @@ import com.lectra.app.R
 import com.lectra.app.media.MediaFormatting
 import com.lectra.app.settings.ThemeMode
 import com.lectra.app.storage.OutputFolder
-import com.lectra.app.ui.components.ComingSoonBadge
 import com.lectra.app.ui.components.ListRow
 import com.lectra.app.ui.components.RowGroup
 import com.lectra.app.ui.components.SectionHeader
 import com.lectra.app.ui.components.SwitchRow
+import com.lectra.app.model.StorageDestination
+import com.lectra.app.ui.drive.DriveUiState
 import com.lectra.app.web.BlackboardSessionState
+
+/** Google Drive actions; Google's own screens are launched by the activity. */
+class DriveActions(
+    val connect: () -> Unit,
+    val setActive: (String) -> Unit,
+    val chooseFolder: (String) -> Unit,
+    val useDefaultFolder: (String) -> Unit,
+    val disconnect: (String) -> Unit,
+    val dismissMessage: () -> Unit,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +70,8 @@ fun SettingsScreen(
     sessionState: BlackboardSessionState,
     onConnectBlackboard: () -> Unit,
     onDisconnectBlackboard: () -> Unit,
+    drive: DriveUiState,
+    driveActions: DriveActions,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val prefs = state.preferences
@@ -67,6 +80,21 @@ fun SettingsScreen(
         if (uri != null) viewModel.onFolderPicked(uri)
     }
     var confirmDisconnect by remember { mutableStateOf(false) }
+    var confirmDriveDisconnect by remember { mutableStateOf<String?>(null) }
+    confirmDriveDisconnect?.let { email ->
+        AlertDialog(
+            onDismissRequest = { confirmDriveDisconnect = null },
+            title = { Text("Disconnect $email?") },
+            text = {
+                Text(
+                    "Lectra loses access to this account's Drive. Files already uploaded stay in Google Drive. " +
+                        "Lectures waiting to upload to this account will ask you to reconnect it.",
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmDriveDisconnect = null; driveActions.disconnect(email) }) { Text("Disconnect") } },
+            dismissButton = { TextButton(onClick = { confirmDriveDisconnect = null }) { Text("Cancel") } },
+        )
+    }
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
     val signedIn = sessionState == BlackboardSessionState.CONNECTED || sessionState == BlackboardSessionState.SAVED
 
@@ -85,10 +113,10 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            state.message?.let { message ->
+            (drive.message ?: state.message)?.let { message ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary, modifier = Modifier.weight(1f))
-                    IconButton(onClick = viewModel::dismissMessage) { Icon(painterResource(R.drawable.ic_close), "Dismiss") }
+                    IconButton(onClick = { viewModel.dismissMessage(); driveActions.dismissMessage() }) { Icon(painterResource(R.drawable.ic_close), "Dismiss") }
                 }
             }
 
@@ -98,8 +126,24 @@ fun SettingsScreen(
                     if (signedIn) TextButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
                     else TextButton(onClick = onConnectBlackboard) { Text("Connect") }
                 }
+                drive.accounts.accounts.forEach { account ->
+                    val active = account.email.equals(drive.accounts.active, ignoreCase = true)
+                    Divider()
+                    ListRow(
+                        if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
+                        subtitle = account.email + if (active) " · active" else " · tap to use",
+                        icon = R.drawable.ic_cloud,
+                        onClick = if (active) null else ({ driveActions.setActive(account.email) }),
+                    ) { TextButton(onClick = { confirmDriveDisconnect = account.email }) { Text("Disconnect") } }
+                }
                 Divider()
-                ListRow("Google Drive", subtitle = "Access limited to files Lectra creates", icon = R.drawable.ic_cloud, enabled = false) { ComingSoonBadge() }
+                ListRow(
+                    if (drive.accounts.accounts.isEmpty()) "Connect Google Drive" else "Add another Google account",
+                    subtitle = "Access only to the files Lectra creates or you pick",
+                    icon = R.drawable.ic_add,
+                    enabled = !drive.busy,
+                    onClick = driveActions.connect,
+                )
             }
 
             SectionHeader("Storage")
@@ -120,8 +164,19 @@ fun SettingsScreen(
                     Divider()
                     ListRow("Use ${OutputFolder.DEFAULT_LABEL}", icon = R.drawable.ic_replay, onClick = viewModel::resetFolder)
                 }
-                Divider()
-                ListRow("Google Drive folder", subtitle = "My Drive/Lectra", icon = R.drawable.ic_cloud, enabled = false) { ComingSoonBadge() }
+                drive.accounts.activeAccount?.let { account ->
+                    Divider()
+                    ListRow(
+                        "Google Drive folder",
+                        subtitle = account.folderName ?: "My Drive/Lectra",
+                        icon = R.drawable.ic_cloud,
+                        onClick = { driveActions.chooseFolder(account.email) },
+                    ) { TextButton(onClick = { driveActions.chooseFolder(account.email) }) { Text("Change") } }
+                    if (account.folderId != null) {
+                        Divider()
+                        ListRow("Use My Drive/Lectra", icon = R.drawable.ic_replay, onClick = { driveActions.useDefaultFolder(account.email) })
+                    }
+                }
                 Divider()
                 ListRow("Free space", subtitle = MediaFormatting.bytes(state.freeBytes), icon = R.drawable.ic_info)
                 Divider()
@@ -134,18 +189,33 @@ fun SettingsScreen(
 
             SectionHeader("Processing")
             RowGroup {
-                ListRow("Default destination", subtitle = "Phone", icon = R.drawable.ic_download) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Drive", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        ComingSoonBadge()
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Default destination", style = MaterialTheme.typography.bodyLarge)
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val options = listOf(StorageDestination.PHONE to "Phone", StorageDestination.GOOGLE_DRIVE to "Drive", StorageDestination.PHONE_AND_DRIVE to "Both")
+                        options.forEachIndexed { index, (destination, label) ->
+                            SegmentedButton(
+                                selected = prefs.destination == destination,
+                                onClick = { viewModel.setDestination(destination) },
+                                shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            ) { Text(label) }
+                        }
+                    }
+                    if (prefs.destination.usesGoogleDrive && drive.accounts.accounts.isEmpty()) {
+                        Text("Connect a Google account to use Drive.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     }
                 }
                 Divider()
-                SwitchRow("Wi-Fi only for downloads", null, prefs.wifiOnly, onChange = viewModel::setWifiOnly)
+                SwitchRow("Wi-Fi only for downloads and uploads", null, prefs.wifiOnly, onChange = viewModel::setWifiOnly)
                 Divider()
                 SwitchRow("Process while charging only", null, prefs.chargingOnly, onChange = viewModel::setChargingOnly)
                 Divider()
-                SwitchRow("Delete phone copy after upload", "Coming soon", prefs.deleteAfterUpload, enabled = false, onChange = {})
+                SwitchRow(
+                    "Delete phone copy after upload",
+                    "Google Drive only, once Drive confirms the file. Phone + Google Drive always keeps it.",
+                    prefs.deleteAfterUpload,
+                    onChange = viewModel::setDeleteAfterUpload,
+                )
             }
 
             SectionHeader("Notifications")

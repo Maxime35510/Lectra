@@ -3,7 +3,6 @@ package com.lectra.app.ui.transcript
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,47 +50,34 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
 import com.lectra.app.R
 import com.lectra.app.transcription.TranscriptLine
 import com.lectra.app.transcription.TranscriptReader
 import com.lectra.app.work.JobOutputRef
-import kotlinx.coroutines.Dispatchers
+import com.lectra.app.work.JobRecord
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
-private const val MAX_BYTES = 8 * 1024 * 1024
 
 private sealed interface Loaded {
     data object Loading : Loaded
-    data class Ready(val text: String, val lines: List<TranscriptLine>) : Loaded
-    data object Missing : Loaded
+    data class Ready(val text: String, val lines: List<TranscriptLine>, val fromDrive: Boolean) : Loaded
+    data class Missing(val reason: String) : Loaded
 }
 
 /** Minimal reader for a transcript Lectra produced: timestamps, search, copy, share. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TranscriptScreen(title: String, file: JobOutputRef, onClose: () -> Unit) {
+fun TranscriptScreen(job: JobRecord, file: JobOutputRef, autoShare: Boolean = false, onAutoShared: () -> Unit = {}, onClose: () -> Unit) {
+    val title = job.title
     BackHandler(onBack = onClose)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
-    val loaded by produceState<Loaded>(Loaded.Loading, file.contentUri) {
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                context.contentResolver.openInputStream(file.contentUri.toUri())?.use { input ->
-                    // Bounded read (a 2-hour transcript is about 110 KB).
-                    val out = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(64 * 1024)
-                    while (out.size() < MAX_BYTES) {
-                        val n = input.read(buffer, 0, minOf(buffer.size, MAX_BYTES - out.size()))
-                        if (n < 0) break
-                        out.write(buffer, 0, n)
-                    }
-                    out.toString(Charsets.UTF_8.name())
-                }
-            }.getOrNull()
-        }?.let { Loaded.Ready(it, TranscriptReader.parse(it)) } ?: Loaded.Missing
+    val loaded by produceState<Loaded>(Loaded.Loading, file.contentUri, file.driveFileId) {
+        value = when (val t = TranscriptAccess.load(context, job, file)) {
+            is TranscriptAccess.Text.Ready -> Loaded.Ready(t.text, TranscriptReader.parse(t.text), t.fromDrive)
+            is TranscriptAccess.Text.Unavailable -> Loaded.Missing(t.reason)
+        }
     }
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
@@ -100,6 +86,13 @@ fun TranscriptScreen(title: String, file: JobOutputRef, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
     val ready = loaded as? Loaded.Ready
+    // Opened from the notification's "Share TXT": share once the text is loaded.
+    LaunchedEffect(ready, autoShare) {
+        if (autoShare && ready != null) {
+            onAutoShared()
+            TranscriptAccess.share(context, file, ready.text)
+        }
+    }
     val matches = remember(ready, query) { ready?.let { TranscriptReader.search(it.lines, query) }.orEmpty() }
     LaunchedEffect(matches, current) {
         matches.getOrNull(current)?.let { listState.animateScrollToItem(it) }
@@ -135,7 +128,9 @@ fun TranscriptScreen(title: String, file: JobOutputRef, onClose: () -> Unit) {
                                 scope.launch { snackbar.showSnackbar("Transcript copied") }
                             }
                         }, enabled = ready != null) { Icon(painterResource(R.drawable.ic_content_copy), "Copy") }
-                        IconButton(onClick = { share(context, file) }) { Icon(painterResource(R.drawable.ic_share), "Share TXT") }
+                        IconButton(onClick = { ready?.let { TranscriptAccess.share(context, file, it.text) } }, enabled = ready != null) {
+                            Icon(painterResource(R.drawable.ic_share), "Share TXT")
+                        }
                     }
                 },
             )
@@ -143,6 +138,14 @@ fun TranscriptScreen(title: String, file: JobOutputRef, onClose: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (ready?.fromDrive == true && !searching) {
+                Text(
+                    "Opened from Google Drive · the phone copy was deleted after upload",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (searching && query.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -160,8 +163,8 @@ fun TranscriptScreen(title: String, file: JobOutputRef, onClose: () -> Unit) {
             }
             when (val l = loaded) {
                 Loaded.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-                Loaded.Missing -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text("This transcript file is no longer available. It may have been moved or deleted.", style = MaterialTheme.typography.bodyLarge)
+                is Loaded.Missing -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Text(l.reason, style = MaterialTheme.typography.bodyLarge)
                 }
                 is Loaded.Ready -> SelectionContainer {
                     LazyColumn(
@@ -208,16 +211,4 @@ private fun highlight(
 
 private fun copy(context: Context, title: String, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(title, text))
-}
-
-private fun share(context: Context, file: JobOutputRef) {
-    val uri = file.contentUri.toUri()
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "text/plain"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        putExtra(Intent.EXTRA_SUBJECT, file.fileName)
-        clipData = ClipData.newRawUri(file.fileName, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(Intent.createChooser(send, "Share transcript"))
 }

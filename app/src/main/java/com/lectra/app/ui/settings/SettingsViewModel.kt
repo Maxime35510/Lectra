@@ -58,6 +58,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setWifiOnly(value: Boolean) = save { it.copy(wifiOnly = value) }
     fun setChargingOnly(value: Boolean) = save { it.copy(chargingOnly = value) }
     fun setNotificationSound(value: Boolean) = save { it.copy(notificationSound = value) }
+    fun setDeleteAfterUpload(value: Boolean) = save { it.copy(deleteAfterUpload = value) }
+
+    /** Default for new lectures; existing jobs keep their destination. */
+    fun setDestination(destination: com.lectra.app.model.StorageDestination) = save { it.copy(destination = destination) }
 
     /** A folder picked with the system folder picker. Existing jobs keep their own folder. */
     fun onFolderPicked(tree: Uri) {

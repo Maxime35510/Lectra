@@ -58,6 +58,22 @@
         <receiver
             android:name=".work.InterruptionReceiver"
             android:exported="false" />
+
+        <!-- "Copy link" in the final notification (Google Drive folder link). -->
+        <receiver
+            android:name=".work.CopyLinkReceiver"
+            android:exported="false" />
+
+        <!-- Shares a transcript kept only on Google Drive (downloaded to the private cache). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
     </application>
 
 </manifest>

@@ -79,9 +79,10 @@ object RecordingStatuses {
             .maxByOrNull { it.createdAt }
         return when (job?.status) {
             JobStatus.QUEUED, JobStatus.INTERRUPTED -> RecordingStatus.QUEUED
-            JobStatus.RUNNING -> RecordingStatus.PROCESSING
+            JobStatus.RUNNING, JobStatus.UPLOADING, JobStatus.WAITING_FOR_WIFI,
+            JobStatus.UPLOAD_INTERRUPTED, JobStatus.AUTH_REQUIRED -> RecordingStatus.PROCESSING
             JobStatus.COMPLETED -> RecordingStatus.COMPLETED
-            JobStatus.FAILED -> RecordingStatus.FAILED
+            JobStatus.FAILED, JobStatus.UPLOAD_FAILED -> RecordingStatus.FAILED
             JobStatus.CANCELLED, null ->
                 // Lectra only acquires what the provider explicitly offers.
                 if (recording.authorizedDownload == Availability.AVAILABLE) RecordingStatus.NOT_PROCESSED

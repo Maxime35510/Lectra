@@ -36,8 +36,8 @@ data class DownloadsUiState(
 
     /** Running and interrupted jobs. */
     val inProgress: List<JobRecord>
-        get() = matching.filter { it.status == JobStatus.RUNNING || it.status == JobStatus.INTERRUPTED }
-            .sortedBy { if (it.status == JobStatus.RUNNING) 0 else 1 }
+        get() = matching.filter { it.status.isActive && it.status != JobStatus.QUEUED }
+            .sortedBy { if (it.status == JobStatus.RUNNING || it.status == JobStatus.UPLOADING) 0 else 1 }
 
     /** Queued jobs in the order they will run. */
     val queue: List<JobRecord> get() = JobQueue.queued(matching)
@@ -118,6 +118,27 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                     allowModelDownload = true, startedAt = null, finishedAt = null, message = null,
                 )
             }
+            ProcessingService.startQueue(getApplication())
+        }
+    }
+
+    /** Uploads again without processing the media again (files are on the phone). */
+    fun retryUpload(job: JobRecord) {
+        viewModelScope.launch {
+            val repo = repository()
+            val first = (JobQueue.queued(repo.jobs.value).minOfOrNull { it.order } ?: 0) - 1
+            repo.update(job.id) { it.copy(status = JobStatus.QUEUED, order = first, message = null, finishedAt = null) }
+            ProcessingService.startQueue(getApplication())
+        }
+    }
+
+    /** Jobs waiting for Wi-Fi start again once the phone is on an unmetered network. */
+    fun onUnmeteredNetwork() {
+        viewModelScope.launch {
+            val repo = repository()
+            val waiting = repo.jobs.value.filter { it.status == JobStatus.WAITING_FOR_WIFI }
+            if (waiting.isEmpty()) return@launch
+            waiting.forEach { job -> repo.update(job.id) { it.copy(status = JobStatus.QUEUED, message = null) } }
             ProcessingService.startQueue(getApplication())
         }
     }

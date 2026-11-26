@@ -122,9 +122,8 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
         preferencesStore?.let { store -> viewModelScope.launch { store.update { it.copy(outputs = outputs) } } }
     }
 
-    /** Only the phone works until Google Drive is integrated (Phase 6). */
+    /** Remembered for the next lecture; jobs already created keep their own destination. */
     fun onDestinationSelected(destination: StorageDestination) {
-        if (destination != StorageDestination.PHONE) return
         _state.update { it.copy(destination = destination) }
         preferencesStore?.let { store -> viewModelScope.launch { store.update { it.copy(destination = destination) } } }
     }

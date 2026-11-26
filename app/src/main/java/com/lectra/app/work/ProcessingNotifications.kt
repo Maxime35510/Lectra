@@ -64,7 +64,9 @@ object ProcessingNotifications {
 
     /** Detail lines: audio processed, elapsed time, total remaining time (unit-tested). */
     fun progressDetails(state: JobState, nowMs: Long): List<String> = buildList {
-        if (state.audioTotalMs > 0) {
+        if (state.stage == JobStage.UPLOADING && state.bytesTotal > 0) {
+            add("${MediaFormatting.bytes(state.bytesDone)} of ${MediaFormatting.bytes(state.bytesTotal)} to Google Drive")
+        } else if (state.stage != JobStage.UPLOADING && state.audioTotalMs > 0) {
             add(
                 "Audio ${MediaFormatting.duration(state.audioDoneMs * 1000)} of ${MediaFormatting.duration(state.audioTotalMs * 1000)}",
             )
@@ -113,7 +115,33 @@ object ProcessingNotifications {
         val transcript = state.results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
         val title: String
         val text: String
-        when (state.outcome) {
+        val upload = state.uploadStatus
+        when {
+            state.driveReady -> {
+                title = "Your lecture is ready"
+                text = state.title
+            }
+            upload == JobStatus.WAITING_FOR_WIFI -> {
+                title = "Waiting for Wi-Fi"
+                text = "${state.title}: the upload starts on Wi-Fi."
+            }
+            upload == JobStatus.AUTH_REQUIRED -> {
+                title = "Authentication required"
+                text = "Open Lectra to reconnect Google Drive. ${state.title} is kept on the phone."
+            }
+            upload == JobStatus.UPLOAD_INTERRUPTED -> {
+                title = "Upload interrupted"
+                text = state.message ?: "Open Lectra to continue the upload."
+            }
+            upload == JobStatus.UPLOAD_FAILED -> {
+                title = "Upload failed"
+                text = state.message ?: "The files stay on the phone."
+            }
+            upload == JobStatus.CANCELLED -> {
+                title = "Upload cancelled"
+                text = "The files stay on the phone."
+            }
+            else -> when (state.outcome) {
             JobOutcome.COMPLETED -> {
                 title = if (transcript != null) "Transcript ready" else "Processing complete"
                 text = state.title
@@ -130,6 +158,7 @@ object ProcessingNotifications {
                 title = "Processing failed"
                 text = listOfNotNull(state.message, transcript?.let { "The text transcribed so far was saved." }).joinToString(" ")
             }
+            }
         }
         val builder = NotificationCompat.Builder(context, if (sound) CHANNEL_RESULT_SOUND else CHANNEL_RESULT)
             .setSmallIcon(R.drawable.ic_notification)
@@ -139,9 +168,27 @@ object ProcessingNotifications {
             .setSilent(!sound)
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
-        transcript?.contentUri?.toUri()?.let { uri ->
-            builder.addAction(0, "Open TXT", openText(context, uri))
-            builder.addAction(0, "Share", shareText(context, uri, transcript.fileName))
+        val link = state.driveFolderLink
+        if (state.driveReady && link != null) {
+            builder.addAction(0, "Open folder", PendingIntent.getActivity(
+                context, 6, Intent(Intent.ACTION_VIEW, link.toUri()), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            builder.addAction(0, "Copy link", PendingIntent.getBroadcast(
+                context, 7, Intent(context, CopyLinkReceiver::class.java).putExtra(CopyLinkReceiver.EXTRA_LINK, link),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            ))
+            val localUri = transcript?.contentUri?.toUri()
+            val jobId = state.jobId
+            when {
+                localUri != null -> builder.addAction(0, "Share TXT", shareText(context, localUri, transcript.fileName))
+                // Only on Drive: Lectra opens the transcript (downloaded from Drive) and its share sheet.
+                state.transcriptOnDrive && jobId != null -> builder.addAction(0, "Share TXT", shareFromLectra(context, jobId))
+            }
+        } else if (upload == null) {
+            transcript?.contentUri?.toUri()?.let { uri ->
+                builder.addAction(0, "Open TXT", openText(context, uri))
+                builder.addAction(0, "Share", shareText(context, uri, transcript.fileName))
+            }
         }
         notify(context, builder.build())
     }
@@ -182,6 +229,14 @@ object ProcessingNotifications {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    private fun shareFromLectra(context: Context, jobId: String): PendingIntent = PendingIntent.getActivity(
+        context, 8,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_SHARE_TRANSCRIPT, jobId)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
     private fun cancelJob(context: Context, jobId: String?): PendingIntent = PendingIntent.getService(
         context, 2,
         Intent(context, ProcessingService::class.java).setAction(ProcessingService.ACTION_CANCEL)
@@ -207,5 +262,17 @@ object ProcessingNotifications {
             context, 4, Intent.createChooser(send, "Share transcript"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+    }
+}
+
+/** "Copy link" action of the final notification. Copies the private Drive folder link; no sharing permission changes. */
+class CopyLinkReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val link = intent.getStringExtra(EXTRA_LINK)?.takeIf { it.startsWith("https://drive.google.com/") } ?: return
+        context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Google Drive folder", link))
+    }
+
+    companion object {
+        const val EXTRA_LINK = "com.lectra.app.extra.LINK"
     }
 }

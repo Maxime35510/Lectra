@@ -92,6 +92,16 @@ class BackgroundProcessingTest {
             ProcessingNotifications.progressDetails(transcribing.copy(totalRemainingMs = null, audioTotalMs = 0, queuedAfter = 0), 1_000_000 + 6 * 60_000)
                 .single(),
         )
+        // Uploads show bytes sent to Drive, never the audio position of the finished processing.
+        val uploading = transcribing.copy(stage = JobStage.UPLOADING, queuedAfter = 0, totalRemainingMs = null)
+        assertEquals(
+            "Elapsed 6 min · Total: calculating remaining time",
+            ProcessingNotifications.progressDetails(uploading, 1_000_000 + 6 * 60_000).single(),
+        )
+        assertEquals(
+            "2.0 MB of 4.0 MB to Google Drive",
+            ProcessingNotifications.progressDetails(uploading.copy(bytesDone = 2_097_152, bytesTotal = 4_194_304), 1_000_000 + 6 * 60_000).first(),
+        )
         assertEquals("100%", ProcessingNotifications.percent(1.4f))
         assertEquals(
             "The phone stopped Lectra after 55% of \"Week 5\" was transcribed. The text is saved.",

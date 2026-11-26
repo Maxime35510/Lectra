@@ -1,6 +1,15 @@
 package com.lectra.app
 
+import android.app.PendingIntent
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import com.lectra.app.ui.drive.DriveViewModel
+import com.lectra.app.ui.settings.DriveActions
 import android.os.Bundle
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -83,10 +92,23 @@ class MainActivity : ComponentActivity() {
     private val mediaViewModel: MediaViewModel by viewModels()
     private val downloadsViewModel: DownloadsViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
+    private val driveViewModel: DriveViewModel by viewModels()
+
+    /** Restarts uploads waiting for Wi-Fi as soon as the phone is on an unmetered network (while Lectra is open). */
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            ) {
+                downloadsViewModel.onUnmeteredNetwork()
+            }
+        }
+    }
     private val sessionProbe by lazy { SessionProbe(sessionViewModel) }
 
     /** Incremented when a notification asks to show Downloads. */
     private val openDownloadsRequests = MutableStateFlow(0)
+    private val shareTranscriptRequests = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -96,6 +118,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShareIntent(intent)
             handleOpenDownloads(intent)
+            handleShareTranscript(intent)
             // Show Home as connected or not according to the real session.
             val stored = sessionProbe.hasStoredSession()
             sessionViewModel.onStoredSession(stored)
@@ -116,12 +139,27 @@ class MainActivity : ComponentActivity() {
                 val live by ProcessingJobs.state.collectAsStateWithLifecycle()
                 val downloads by downloadsViewModel.state.collectAsStateWithLifecycle()
                 val catalog by catalogViewModel.state.collectAsStateWithLifecycle()
+                val drive by driveViewModel.state.collectAsStateWithLifecycle()
+                // Google's own screens (account choice, consent, Drive Picker).
+                val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+                    if (result.resultCode == RESULT_OK) driveViewModel.onResult(result.data) else driveViewModel.onCancelled()
+                }
+                val launchGoogle: (PendingIntent) -> Unit = { googleLauncher.launch(IntentSenderRequest.Builder(it).build()) }
                 var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
                 // Never save a browser URL: it can carry a short-lived Collaborate token.
                 var browserUrl by remember { mutableStateOf<String?>(null) }
                 var playerVisible by remember { mutableStateOf(false) }
                 var setupOpen by rememberSaveable { mutableStateOf(false) }
                 var transcriptJobId by rememberSaveable { mutableStateOf<String?>(null) }
+                var autoShareJobId by remember { mutableStateOf<String?>(null) }
+                val shareRequest by shareTranscriptRequests.collectAsStateWithLifecycle()
+                LaunchedEffect(shareRequest) {
+                    shareRequest?.let { id ->
+                        transcriptJobId = id
+                        autoShareJobId = id
+                        shareTranscriptRequests.value = null
+                    }
+                }
 
                 val openDownloads by openDownloadsRequests.collectAsStateWithLifecycle()
                 LaunchedEffect(openDownloads) { if (openDownloads > 0) tab = AppTab.DOWNLOADS }
@@ -157,7 +195,12 @@ class MainActivity : ComponentActivity() {
                 val transcriptJob = transcriptJobId?.let { id -> downloads.jobs.firstOrNull { it.id == id } }
                 val transcriptFile = transcriptJob?.transcript
                 if (transcriptJob != null && transcriptFile != null) {
-                    TranscriptScreen(transcriptJob.title, transcriptFile, onClose = { transcriptJobId = null })
+                    TranscriptScreen(
+                        transcriptJob, transcriptFile,
+                        autoShare = autoShareJobId == transcriptJob.id,
+                        onAutoShared = { autoShareJobId = null },
+                        onClose = { transcriptJobId = null },
+                    )
                     return@LectraTheme
                 }
                 if (setupOpen) {
@@ -168,6 +211,11 @@ class MainActivity : ComponentActivity() {
                         queueBusy = live.running || downloads.queuedIds.isNotEmpty(),
                         onToggle = viewModel::onOutputToggled,
                         onFolderPicked = settingsViewModel::onFolderPicked,
+                        onDestination = viewModel::onDestinationSelected,
+                        onConnectDrive = { driveViewModel.connect(launchGoogle) },
+                        onChooseDriveFolder = { email -> driveViewModel.pickFolder(email, launchGoogle) },
+                        onUseAccount = driveViewModel::setActive,
+                        driveSimulated = drive.simulated,
                         onStart = { allow ->
                             mediaViewModel.enqueue(allow) {
                                 setupOpen = false
@@ -218,6 +266,7 @@ class MainActivity : ComponentActivity() {
                                         .sortedByDescending { it.finishedAt ?: 0 }.take(3),
                                     newRecordings = catalog.snapshot.recordings.values.flatten()
                                         .filter { it.id in catalog.snapshot.newIds }.distinctBy { it.id },
+                                    drive = drive,
                                     actions = HomeActions(
                                         onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                                         onBrowseCourses = { tab = AppTab.COURSES },
@@ -230,6 +279,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onOpenDownloads = { tab = AppTab.DOWNLOADS },
                                         onOpenTranscript = openTranscript,
+                                        onConnectDrive = { driveViewModel.connect(launchGoogle) },
                                     ),
                                 )
                                 AppTab.COURSES -> BlackboardCatalogScreen(
@@ -243,12 +293,25 @@ class MainActivity : ComponentActivity() {
                                     },
                                     onBrowserVisibleChange = { playerVisible = it },
                                 )
-                                AppTab.DOWNLOADS -> DownloadsScreen(downloadsViewModel, onOpenTranscript = openTranscript)
+                                AppTab.DOWNLOADS -> DownloadsScreen(
+                                    downloadsViewModel,
+                                    onOpenTranscript = openTranscript,
+                                    onReconnect = { job -> driveViewModel.reconnect(job, launchGoogle) },
+                                )
                                 AppTab.SETTINGS -> SettingsScreen(
                                     viewModel = settingsViewModel,
                                     sessionState = session,
                                     onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                                     onDisconnectBlackboard = disconnect,
+                                    drive = drive,
+                                    driveActions = DriveActions(
+                                        connect = { driveViewModel.connect(launchGoogle) },
+                                        setActive = driveViewModel::setActive,
+                                        chooseFolder = { email -> driveViewModel.pickFolder(email, launchGoogle) },
+                                        useDefaultFolder = driveViewModel::useDefaultFolder,
+                                        disconnect = driveViewModel::disconnect,
+                                        dismissMessage = driveViewModel::dismissMessage,
+                                    ),
                                 )
                             }
                         }
@@ -262,6 +325,17 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleShareIntent(intent)
         handleOpenDownloads(intent)
+        handleShareTranscript(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { getSystemService(ConnectivityManager::class.java)?.registerDefaultNetworkCallback(networkCallback) }
+    }
+
+    override fun onStop() {
+        runCatching { getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(networkCallback) }
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -276,6 +350,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** "Share TXT" from the final notification when the transcript is only on Drive. */
+    private fun handleShareTranscript(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_SHARE_TRANSCRIPT) ?: return
+        intent.removeExtra(EXTRA_SHARE_TRANSCRIPT)
+        // A job ID is a UUID; anything else is ignored.
+        if (id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }) shareTranscriptRequests.value = id
+    }
+
     private fun handleShareIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         // Shared text is untrusted; the ViewModel extracts and validates the link.
@@ -286,5 +368,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
+        const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
     }
 }

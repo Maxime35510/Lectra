@@ -21,6 +21,14 @@ import com.lectra.app.media.MediaOutputFile
 import com.lectra.app.media.MediaPipeline
 import com.lectra.app.media.MediaProbe
 import com.lectra.app.media.SystemInterruption
+import com.lectra.app.drive.AuthRequired
+import com.lectra.app.drive.DriveAccountsStore
+import com.lectra.app.drive.DriveEnvironment
+import com.lectra.app.drive.DriveUploader
+import com.lectra.app.drive.UploadInterrupted
+import com.lectra.app.drive.UploadStop
+import com.lectra.app.drive.WaitingForWifi
+import com.lectra.app.model.StorageDestination
 import com.lectra.app.settings.DataStorePreferencesStore
 import com.lectra.app.storage.OutputFolder
 import com.lectra.app.transcription.DevicePolicy
@@ -177,6 +185,12 @@ class ProcessingService : Service() {
         )
         ProcessingJobs.update { latest }
         notifyProgress()
+        if (record.processed) {
+            // Processing already succeeded: only the Google Drive upload is left (no new Whisper run).
+            uploadStage(repository, record)
+            return
+        }
+        setForegroundType(processingType())
         try {
             if (record.folderUri != null) {
                 val folder = withContext(Dispatchers.IO) { OutputFolder.state(applicationContext, record.folderUri) }
@@ -238,6 +252,14 @@ class ProcessingService : Service() {
                 },
             )
             releaseSource(record.sourceUri)
+            if (record.usesDrive) {
+                val refs = results.mapNotNull { r -> r.contentUri?.let { JobOutputRef(r.output, r.fileName, r.sizeBytes, it, r.partial) } }
+                val processed = withContext(NonCancellable) {
+                    repository.update(record.id) { it.copy(processed = true, results = refs, status = JobStatus.UPLOADING) }
+                } ?: return
+                uploadStage(repository, processed)
+                return
+            }
             finish(repository, record, JobOutcome.COMPLETED, null, results)
         } catch (e: SystemInterruption) {
             finish(repository, record, JobOutcome.INTERRUPTED, e.message, emptyList())
@@ -251,6 +273,119 @@ class ProcessingService : Service() {
             finish(repository, record, JobOutcome.FAILED, e.message, emptyList())
         } catch (e: Exception) {
             finish(repository, record, JobOutcome.FAILED, "Processing failed (${e.javaClass.simpleName}).", listOfNotNull(pipeline.lastPartialTranscript))
+        }
+    }
+
+    /**
+     * Google Drive stage, separate from processing: the files already exist on
+     * the phone. A failure here never re-runs Whisper; Retry starts again here.
+     */
+    private suspend fun uploadStage(repository: JobRepository, start: JobRecord) {
+        val preferences = DataStorePreferencesStore(applicationContext).preferences.first()
+        val accounts = DriveAccountsStore.get(applicationContext).state.value
+        val account = accounts.find(start.googleAccount)
+        if (account == null) {
+            endUpload(repository, start.id, JobStatus.AUTH_REQUIRED, "The Google account of this lecture is not connected. Connect it in Settings, then retry.")
+            return
+        }
+        var job = repository.update(start.id) { it.copy(status = JobStatus.UPLOADING, message = null) } ?: return
+        setForegroundType(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        currentStep = null
+        val uploadTotal = job.results.sumOf { it.sizeBytes }
+        val uploadDone = job.results.filter { it.driveVerified }.sumOf { it.sizeBytes }
+        publish {
+            it.copy(
+                stage = JobStage.UPLOADING, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null,
+                overallProgress = if (uploadTotal > 0) uploadDone.toFloat() / uploadTotal else 0f,
+                bytesDone = uploadDone, bytesTotal = uploadTotal,
+            )
+        }
+        try {
+            val uploader = DriveUploader(
+                account = account,
+                tokens = DriveEnvironment.tokens(applicationContext),
+                files = DriveEnvironment.localFiles(applicationContext),
+                transport = DriveEnvironment.transport(applicationContext),
+                wifiOnly = preferences.wifiOnly,
+                isMetered = ::isMeteredNetwork,
+                saveDefaultRoot = { email, id -> DriveAccountsStore.get(applicationContext).setDefaultFolder(email, id) },
+                persist = { j -> withContext(NonCancellable) { repository.update(j.id) { j.copy(status = it.status) } } ?: j },
+                onProgress = { sent, total ->
+                    val fraction = if (total > 0) sent.toFloat() / total else 1f
+                    val remaining = estimate(StageKind.UPLOAD, fraction)
+                    publish {
+                        it.copy(
+                            stage = JobStage.UPLOADING, stageProgress = fraction, overallProgress = fraction,
+                            bytesDone = sent, bytesTotal = total, stageRemainingMs = remaining, totalRemainingMs = remaining,
+                        )
+                    }
+                },
+            )
+            job = uploader.upload(job)
+            if (job.destination == StorageDestination.GOOGLE_DRIVE && job.deleteLocalAfterUpload && job.allUploaded) {
+                job = deleteLocalCopies(repository, uploader, job)
+            }
+            withContext(NonCancellable) {
+                repository.update(job.id) { job.copy(status = JobStatus.COMPLETED, finishedAt = System.currentTimeMillis(), message = null) }
+            }
+            latest = latest.copy(
+                running = false, outcome = JobOutcome.COMPLETED, message = null, stageRemainingMs = null, totalRemainingMs = null,
+                driveFolderLink = job.driveFolderLink, driveReady = true, transcriptOnDrive = job.transcript?.driveVerified == true,
+                results = job.results.filter { !it.localDeleted }.map { MediaOutputFile(it.output, it.fileName, it.sizeBytes, contentUri = it.contentUri, partial = it.partial) },
+            )
+            ProcessingJobs.update { latest }
+            notifyFinished()
+        } catch (e: SystemInterruption) {
+            endUpload(repository, job.id, JobStatus.UPLOAD_INTERRUPTED, "Android stopped the upload. It continues where it stopped.")
+        } catch (e: CancellationException) {
+            endUpload(repository, job.id, JobStatus.CANCELLED, "Upload cancelled. The files stay on the phone; Retry uploads them.")
+        } catch (e: WaitingForWifi) {
+            endUpload(repository, job.id, JobStatus.WAITING_FOR_WIFI, e.message)
+        } catch (e: AuthRequired) {
+            endUpload(repository, job.id, JobStatus.AUTH_REQUIRED, e.message)
+        } catch (e: UploadInterrupted) {
+            endUpload(repository, job.id, JobStatus.UPLOAD_INTERRUPTED, e.message)
+        } catch (e: UploadStop) {
+            endUpload(repository, job.id, JobStatus.UPLOAD_FAILED, e.message)
+        } catch (e: Exception) {
+            endUpload(repository, job.id, JobStatus.UPLOAD_FAILED, "The upload failed (${e.javaClass.simpleName}). The files stay on the phone.")
+        }
+    }
+
+    /**
+     * "Google Drive" only: removes the phone copy of each file Drive confirmed
+     * (MD5 and size), after checking the remote file once more. The Drive ID
+     * is already saved. Any doubt keeps the local file. Never the original.
+     */
+    private suspend fun deleteLocalCopies(repository: JobRepository, uploader: DriveUploader, job: JobRecord): JobRecord {
+        var current = job
+        for (ref in job.results) {
+            if (!LocalCopyPolicy.mayDelete(job, ref)) continue
+            if (!uploader.stillOnDrive(ref)) continue
+            val deleted = withContext(Dispatchers.IO) { OutputFolder.delete(applicationContext, ref.contentUri.toUri()) }
+            if (!deleted) continue
+            current = current.copy(results = current.results.map { if (it.output == ref.output) it.copy(localDeleted = true) else it })
+            current = withContext(NonCancellable) { repository.update(current.id) { current.copy(status = it.status) } } ?: current
+        }
+        return current
+    }
+
+    private suspend fun endUpload(repository: JobRepository, id: String, status: JobStatus, message: String?) = withContext(NonCancellable) {
+        repository.update(id) { it.copy(status = status, message = message, finishedAt = if (status == JobStatus.CANCELLED || status == JobStatus.UPLOAD_FAILED) System.currentTimeMillis() else null) }
+        latest = latest.copy(
+            running = false,
+            outcome = if (status == JobStatus.CANCELLED) JobOutcome.CANCELLED else JobOutcome.FAILED,
+            message = message, uploadStatus = status, stageRemainingMs = null, totalRemainingMs = null,
+        )
+        val final = latest
+        ProcessingJobs.update { final }
+        notifyFinished()
+    }
+
+    private suspend fun notifyFinished() {
+        if (canNotify(this@ProcessingService)) {
+            val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
+            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
         }
     }
 
@@ -358,6 +493,17 @@ class ProcessingService : Service() {
             val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
             ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
         }
+    }
+
+    private fun processingType() = if (Build.VERSION.SDK_INT >= 35) {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+    } else {
+        ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+    }
+
+    /** Media work runs as mediaProcessing (Android 15+), transfers as dataSync. */
+    private fun setForegroundType(type: Int) {
+        runCatching { startForeground(ProcessingNotifications.PROGRESS_ID, ProcessingNotifications.progress(this, latest), type) }
     }
 
     private fun releaseSource(uri: String) {

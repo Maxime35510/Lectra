@@ -5,9 +5,18 @@ import com.lectra.app.model.StorageDestination
 import java.util.Properties
 
 enum class JobStatus {
-    QUEUED, RUNNING, INTERRUPTED, COMPLETED, CANCELLED, FAILED;
+    QUEUED, RUNNING, INTERRUPTED, COMPLETED, CANCELLED, FAILED,
 
-    val isActive: Boolean get() = this == QUEUED || this == RUNNING || this == INTERRUPTED
+    /** Google Drive stage (processing is done; local files exist). */
+    UPLOADING, WAITING_FOR_WIFI, UPLOAD_INTERRUPTED, AUTH_REQUIRED, UPLOAD_FAILED;
+
+    val isActive: Boolean
+        get() = this == QUEUED || this == RUNNING || this == INTERRUPTED || this == UPLOADING ||
+            this == WAITING_FOR_WIFI || this == UPLOAD_INTERRUPTED || this == AUTH_REQUIRED
+
+    /** The upload can be retried without processing the media again. */
+    val uploadRetryable: Boolean
+        get() = this == WAITING_FOR_WIFI || this == UPLOAD_INTERRUPTED || this == AUTH_REQUIRED || this == UPLOAD_FAILED
 }
 
 /** A file a job published. [contentUri] is a MediaStore or Storage Access Framework URI. */
@@ -17,6 +26,15 @@ data class JobOutputRef(
     val sizeBytes: Long,
     val contentUri: String,
     val partial: Boolean = false,
+    /** Drive file once its upload was confirmed by Drive. */
+    val driveFileId: String? = null,
+    /** True when Drive's MD5 and size matched the local file. */
+    val driveVerified: Boolean = false,
+    /** Resumable session URL (a temporary credential: never logged or shown). */
+    val uploadSession: String? = null,
+    val uploadedBytes: Long = 0,
+    /** The phone copy was deleted after a verified upload ("Google Drive" destination). */
+    val localDeleted: Boolean = false,
 )
 
 /**
@@ -49,8 +67,25 @@ data class JobRecord(
     val finishedAt: Long? = null,
     val message: String? = null,
     val results: List<JobOutputRef> = emptyList(),
+    /** Media processing finished; a retry only uploads. */
+    val processed: Boolean = false,
+    /** Google account chosen when the job was created (never changed silently). */
+    val googleAccount: String? = null,
+    /** Drive folder chosen when the job was created; null = the account's "My Drive/Lectra". */
+    val driveRootId: String? = null,
+    val driveRootName: String? = null,
+    /** "Google Drive" only: delete the phone copy once Drive confirmed the upload. */
+    val deleteLocalAfterUpload: Boolean = false,
+    /** Blackboard module, for the Drive folder tree. */
+    val courseId: String? = null,
+    val courseName: String? = null,
+    /** The job's own Drive folder (…/Module/Recording) and its link. */
+    val driveFolderId: String? = null,
+    val driveFolderLink: String? = null,
 ) {
     val transcript: JobOutputRef? get() = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
+    val usesDrive: Boolean get() = destination.usesGoogleDrive
+    val allUploaded: Boolean get() = results.isNotEmpty() && results.all { it.driveVerified }
 }
 
 /** Plain-text encoding (java.util.Properties), readable on the JVM for tests. */
@@ -83,7 +118,21 @@ object JobRecordCodec {
             this["result.$i.size"] = r.sizeBytes.toString()
             this["result.$i.uri"] = r.contentUri
             this["result.$i.partial"] = r.partial.toString()
+            r.driveFileId?.let { this["result.$i.driveId"] = it }
+            this["result.$i.verified"] = r.driveVerified.toString()
+            r.uploadSession?.let { this["result.$i.session"] = it }
+            this["result.$i.uploaded"] = r.uploadedBytes.toString()
+            this["result.$i.localDeleted"] = r.localDeleted.toString()
         }
+        this["processed"] = record.processed.toString()
+        record.googleAccount?.let { this["googleAccount"] = it }
+        record.driveRootId?.let { this["driveRootId"] = it }
+        record.driveRootName?.let { this["driveRootName"] = it }
+        this["deleteLocalAfterUpload"] = record.deleteLocalAfterUpload.toString()
+        record.courseId?.let { this["courseId"] = it }
+        record.courseName?.let { this["courseName"] = it }
+        record.driveFolderId?.let { this["driveFolderId"] = it }
+        record.driveFolderLink?.let { this["driveFolderLink"] = it }
     }
 
     /** Returns null for unreadable or unknown-version content. */
@@ -96,6 +145,11 @@ object JobRecordCodec {
                 sizeBytes = p.getProperty("result.$i.size", "0").toLong(),
                 contentUri = p.getProperty("result.$i.uri")!!,
                 partial = p.getProperty("result.$i.partial").toBoolean(),
+                driveFileId = p.getProperty("result.$i.driveId"),
+                driveVerified = p.getProperty("result.$i.verified").toBoolean(),
+                uploadSession = p.getProperty("result.$i.session"),
+                uploadedBytes = p.getProperty("result.$i.uploaded", "0").toLong(),
+                localDeleted = p.getProperty("result.$i.localDeleted").toBoolean(),
             )
         }
         JobRecord(
@@ -117,8 +171,30 @@ object JobRecordCodec {
             finishedAt = p.getProperty("finishedAt")?.toLong(),
             message = p.getProperty("message"),
             results = results,
+            processed = p.getProperty("processed").toBoolean(),
+            googleAccount = p.getProperty("googleAccount"),
+            driveRootId = p.getProperty("driveRootId"),
+            driveRootName = p.getProperty("driveRootName"),
+            deleteLocalAfterUpload = p.getProperty("deleteLocalAfterUpload").toBoolean(),
+            courseId = p.getProperty("courseId"),
+            courseName = p.getProperty("courseName"),
+            driveFolderId = p.getProperty("driveFolderId"),
+            driveFolderLink = p.getProperty("driveFolderLink"),
         ).takeIf { it.outputs.isNotEmpty() }
     }.getOrNull()
+}
+
+/** When a phone copy may be deleted after an upload (unit-tested). */
+object LocalCopyPolicy {
+    /**
+     * Only for the "Google Drive" destination with the setting on, and only
+     * for a file Drive confirmed (ID saved, MD5 and size verified). "Phone +
+     * Google Drive" always keeps the phone copy. The service also re-checks the
+     * Drive file just before deleting.
+     */
+    fun mayDelete(job: JobRecord, ref: JobOutputRef): Boolean =
+        job.destination == StorageDestination.GOOGLE_DRIVE && job.deleteLocalAfterUpload &&
+            ref.driveVerified && ref.driveFileId != null && !ref.localDeleted
 }
 
 /** Queue rules, kept pure so they are unit-tested. */
@@ -151,7 +227,10 @@ object JobQueue {
      * RUNNING was stopped by Android. It can resume when its checkpoint exists.
      */
     fun recoverAfterRestart(job: JobRecord, hasCheckpoint: Boolean): JobRecord =
-        if (job.status != JobStatus.RUNNING) {
+        if (job.status == JobStatus.UPLOADING) {
+            // Processing is done and the files exist: only the upload resumes.
+            job.copy(status = JobStatus.UPLOAD_INTERRUPTED, message = "The upload stopped. It continues where it stopped.")
+        } else if (job.status != JobStatus.RUNNING) {
             job
         } else if (hasCheckpoint) {
             job.copy(status = JobStatus.INTERRUPTED, message = "The phone stopped Lectra. The work done so far is saved.")
