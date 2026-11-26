@@ -185,7 +185,9 @@ accounts, synthetic files only, 26 November 2026):
 | Transcript read and shared from Drive after local deletion | Pass |
 | App killed during an upload: *Upload interrupted*, retry resumes at the confirmed offset (64 MiB of 92.6 MB) | Pass |
 | Disconnect revokes; transcript then asks to reconnect; reconnect asks consent again and works | Pass |
+| Existing jobs keep their destination, account and folder after switch, revoke and reconnect | Pass |
+| Release APK from CI (stable key): Google connection and an M4A upload to `My Drive/Lectra` | Pass |
 
-Not yet tested on a real Drive: release APK connection, multi-hour
+Not yet tested on a real Drive: multi-hour
 uploads, Wi-Fi-only waiting on mobile data, quota errors, expired grant after
 7 days in Testing status.
