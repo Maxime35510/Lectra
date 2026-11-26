@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
 
     /** Incremented when a notification asks to show Downloads. */
     private val openDownloadsRequests = MutableStateFlow(0)
+    private val shareTranscriptRequests = MutableStateFlow<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -117,6 +118,7 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleShareIntent(intent)
             handleOpenDownloads(intent)
+            handleShareTranscript(intent)
             // Show Home as connected or not according to the real session.
             val stored = sessionProbe.hasStoredSession()
             sessionViewModel.onStoredSession(stored)
@@ -149,6 +151,15 @@ class MainActivity : ComponentActivity() {
                 var playerVisible by remember { mutableStateOf(false) }
                 var setupOpen by rememberSaveable { mutableStateOf(false) }
                 var transcriptJobId by rememberSaveable { mutableStateOf<String?>(null) }
+                var autoShareJobId by remember { mutableStateOf<String?>(null) }
+                val shareRequest by shareTranscriptRequests.collectAsStateWithLifecycle()
+                LaunchedEffect(shareRequest) {
+                    shareRequest?.let { id ->
+                        transcriptJobId = id
+                        autoShareJobId = id
+                        shareTranscriptRequests.value = null
+                    }
+                }
 
                 val openDownloads by openDownloadsRequests.collectAsStateWithLifecycle()
                 LaunchedEffect(openDownloads) { if (openDownloads > 0) tab = AppTab.DOWNLOADS }
@@ -184,7 +195,12 @@ class MainActivity : ComponentActivity() {
                 val transcriptJob = transcriptJobId?.let { id -> downloads.jobs.firstOrNull { it.id == id } }
                 val transcriptFile = transcriptJob?.transcript
                 if (transcriptJob != null && transcriptFile != null) {
-                    TranscriptScreen(transcriptJob, transcriptFile, onClose = { transcriptJobId = null })
+                    TranscriptScreen(
+                        transcriptJob, transcriptFile,
+                        autoShare = autoShareJobId == transcriptJob.id,
+                        onAutoShared = { autoShareJobId = null },
+                        onClose = { transcriptJobId = null },
+                    )
                     return@LectraTheme
                 }
                 if (setupOpen) {
@@ -309,6 +325,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         handleShareIntent(intent)
         handleOpenDownloads(intent)
+        handleShareTranscript(intent)
     }
 
     override fun onStart() {
@@ -333,6 +350,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** "Share TXT" from the final notification when the transcript is only on Drive. */
+    private fun handleShareTranscript(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_SHARE_TRANSCRIPT) ?: return
+        intent.removeExtra(EXTRA_SHARE_TRANSCRIPT)
+        // A job ID is a UUID; anything else is ignored.
+        if (id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }) shareTranscriptRequests.value = id
+    }
+
     private fun handleShareIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND || intent.type != "text/plain") return
         // Shared text is untrusted; the ViewModel extracts and validates the link.
@@ -343,5 +368,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
+        const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
     }
 }

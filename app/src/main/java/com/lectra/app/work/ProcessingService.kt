@@ -291,7 +291,14 @@ class ProcessingService : Service() {
         var job = repository.update(start.id) { it.copy(status = JobStatus.UPLOADING, message = null) } ?: return
         setForegroundType(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         currentStep = null
-        publish { it.copy(stage = JobStage.UPLOADING, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null) }
+        val uploadTotal = job.results.sumOf { it.sizeBytes }
+        val uploadDone = job.results.filter { it.driveVerified }.sumOf { it.sizeBytes }
+        publish {
+            it.copy(
+                stage = JobStage.UPLOADING, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null,
+                bytesDone = uploadDone, bytesTotal = uploadTotal,
+            )
+        }
         try {
             val uploader = DriveUploader(
                 account = account,
@@ -322,7 +329,7 @@ class ProcessingService : Service() {
             }
             latest = latest.copy(
                 running = false, outcome = JobOutcome.COMPLETED, message = null, stageRemainingMs = null, totalRemainingMs = null,
-                driveFolderLink = job.driveFolderLink, driveReady = true,
+                driveFolderLink = job.driveFolderLink, driveReady = true, transcriptOnDrive = job.transcript?.driveVerified == true,
                 results = job.results.filter { !it.localDeleted }.map { MediaOutputFile(it.output, it.fileName, it.sizeBytes, contentUri = it.contentUri, partial = it.partial) },
             )
             ProcessingJobs.update { latest }

@@ -43,6 +43,8 @@ data class JobState(
     val bytesTotal: Long = 0,
     /** Set when every requested file is saved, Drive included. */
     val driveReady: Boolean = false,
+    /** The transcript is verified on Drive (its phone copy may have been deleted). */
+    val transcriptOnDrive: Boolean = false,
     val driveFolderLink: String? = null,
     /** Status of a failed or paused upload, for the notification. */
     val uploadStatus: JobStatus? = null,

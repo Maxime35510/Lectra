@@ -217,7 +217,7 @@ private fun ConnectionStatus(session: BlackboardSessionState, drive: DriveUiStat
                 BlackboardSessionState.CONNECTED, BlackboardSessionState.SAVED -> Unit
                 BlackboardSessionState.CHECKING, BlackboardSessionState.AUTHENTICATING ->
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                else -> OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_blackboard)) }
+                else -> OutlinedButton(onClick = onConnect) { Text("Connect") }
             }
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))

@@ -66,7 +66,7 @@ object ProcessingNotifications {
     fun progressDetails(state: JobState, nowMs: Long): List<String> = buildList {
         if (state.stage == JobStage.UPLOADING && state.bytesTotal > 0) {
             add("${MediaFormatting.bytes(state.bytesDone)} of ${MediaFormatting.bytes(state.bytesTotal)} to Google Drive")
-        } else if (state.audioTotalMs > 0) {
+        } else if (state.stage != JobStage.UPLOADING && state.audioTotalMs > 0) {
             add(
                 "Audio ${MediaFormatting.duration(state.audioDoneMs * 1000)} of ${MediaFormatting.duration(state.audioTotalMs * 1000)}",
             )
@@ -177,7 +177,13 @@ object ProcessingNotifications {
                 context, 7, Intent(context, CopyLinkReceiver::class.java).putExtra(CopyLinkReceiver.EXTRA_LINK, link),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             ))
-            transcript?.contentUri?.toUri()?.let { uri -> builder.addAction(0, "Share TXT", shareText(context, uri, transcript.fileName)) }
+            val localUri = transcript?.contentUri?.toUri()
+            val jobId = state.jobId
+            when {
+                localUri != null -> builder.addAction(0, "Share TXT", shareText(context, localUri, transcript.fileName))
+                // Only on Drive: Lectra opens the transcript (downloaded from Drive) and its share sheet.
+                state.transcriptOnDrive && jobId != null -> builder.addAction(0, "Share TXT", shareFromLectra(context, jobId))
+            }
         } else if (upload == null) {
             transcript?.contentUri?.toUri()?.let { uri ->
                 builder.addAction(0, "Open TXT", openText(context, uri))
@@ -219,6 +225,14 @@ object ProcessingNotifications {
         context, 1,
         Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun shareFromLectra(context: Context, jobId: String): PendingIntent = PendingIntent.getActivity(
+        context, 8,
+        Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_SHARE_TRANSCRIPT, jobId)
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )

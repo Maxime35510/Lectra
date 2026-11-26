@@ -98,7 +98,9 @@ New statuses: *Uploading*, *Waiting for Wi-Fi*, *Upload interrupted*,
 *Uploaded*. Menu actions: Retry upload, Reconnect Google Drive, Open Drive
 folder, Copy Drive link. When every requested file is saved the notification
 says **Your lecture is ready** with **Open folder**, **Copy link** and
-**Share TXT**. The real Drive folder ID and link are stored in the history.
+**Share TXT**. When the transcript is only on Drive (phone copy deleted),
+Share TXT opens Lectra on the transcript, downloads it from Drive and opens
+the share sheet. The real Drive folder ID and link are stored in the history.
 Lectra never changes sharing permissions: folders and files stay private;
 the link only opens for the account owner.
 
@@ -131,3 +133,32 @@ deleted after processing, as before.
   restricts starting a foreground service from the background).
 - Blackboard recordings still cannot be queued (downloads not offered), so
   the Module/Recording tree is ready but only `Local imports` is used today.
+
+## Simulated test environment (debug builds only)
+
+`src/debug` contains `FakeDriveServer` (an in-process Drive REST v3 subset:
+folders, appProperties queries, resumable sessions, MD5, quota, injected
+connection losses, lost sessions, corrupted uploads) and `DebugDriveHooks`.
+The simulation is active only while `files/debug_simulated_drive` exists in
+the debug app's private storage (created over ADB). Fictitious accounts use
+`@example.test`. Settings, Home and New lecture then say *simulated*.
+`src/release` replaces `DebugDriveHooks` with a stub that returns `null`, so
+release builds contain no simulation code (checked on the APK: no
+`FakeDriveServer`, `SimulatedGoogle`, `debug_simulated_drive` or
+`example.test` string).
+
+Scenario switches next to the flag: `debug_sim_auth_expired`,
+`debug_sim_quota` (bytes allowed), `debug_sim_drop_chunks` (number of
+connection losses). `DriveIntegrationTest` runs the same server on the JVM.
+
+## Validation status
+
+Simulated (unit and integration tests on the JVM, and on the phone with the
+debug build in simulation mode): connection and several accounts, account
+switch, folder choice, folder tree and duplicates, resumable upload, retries
+and interruption, kill during upload and restart, expired authorization,
+full Drive, integrity check, Wi-Fi only, local deletion rule, transcript
+viewer and Share TXT from Drive, final and error notifications (silent).
+
+Real Google Drive: see the Phase 6 report in the pull request; nothing is
+considered validated before the owner's tests with a real account.

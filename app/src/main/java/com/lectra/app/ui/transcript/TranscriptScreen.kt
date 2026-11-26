@@ -67,7 +67,7 @@ private sealed interface Loaded {
 /** Minimal reader for a transcript Lectra produced: timestamps, search, copy, share. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun TranscriptScreen(job: JobRecord, file: JobOutputRef, onClose: () -> Unit) {
+fun TranscriptScreen(job: JobRecord, file: JobOutputRef, autoShare: Boolean = false, onAutoShared: () -> Unit = {}, onClose: () -> Unit) {
     val title = job.title
     BackHandler(onBack = onClose)
     val context = LocalContext.current
@@ -86,6 +86,13 @@ fun TranscriptScreen(job: JobRecord, file: JobOutputRef, onClose: () -> Unit) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(searching) { if (searching) focus.requestFocus() }
     val ready = loaded as? Loaded.Ready
+    // Opened from the notification's "Share TXT": share once the text is loaded.
+    LaunchedEffect(ready, autoShare) {
+        if (autoShare && ready != null) {
+            onAutoShared()
+            TranscriptAccess.share(context, file, ready.text)
+        }
+    }
     val matches = remember(ready, query) { ready?.let { TranscriptReader.search(it.lines, query) }.orEmpty() }
     LaunchedEffect(matches, current) {
         matches.getOrNull(current)?.let { listState.animateScrollToItem(it) }
