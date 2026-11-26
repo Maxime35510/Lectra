@@ -6,9 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.core.net.toUri
-import com.lectra.app.drive.AuthOutcome
+import com.lectra.app.drive.AuthRequired
 import com.lectra.app.drive.DriveApi
-import com.lectra.app.drive.DriveAuth
+import com.lectra.app.drive.DriveEnvironment
+import com.lectra.app.drive.UploadStop
 import com.lectra.app.work.JobOutputRef
 import com.lectra.app.work.JobRecord
 import kotlinx.coroutines.Dispatchers
@@ -25,7 +26,7 @@ object TranscriptAccess {
     private const val MAX_BYTES = 8L * 1024 * 1024
 
     sealed interface Text {
-        data class Ready(val text: String) : Text
+        data class Ready(val text: String, val fromDrive: Boolean = false) : Text
         data class Unavailable(val reason: String) : Text
     }
 
@@ -35,14 +36,17 @@ object TranscriptAccess {
         }
         val id = file.driveFileId ?: return@withContext Text.Unavailable("This transcript file is no longer available. It may have been moved or deleted.")
         val email = job.googleAccount ?: return@withContext Text.Unavailable("The Google account of this lecture is not connected.")
-        when (val auth = DriveAuth.token(context, email)) {
-            is AuthOutcome.Granted -> runCatching {
-                val out = ByteArrayOutputStream()
-                DriveApi(auth.accessToken).download(id, out, MAX_BYTES)
-                Text.Ready(out.toString(Charsets.UTF_8.name()))
-            }.getOrElse { Text.Unavailable("The transcript could not be downloaded from Google Drive (${it.javaClass.simpleName}).") }
-            is AuthOutcome.NeedsUser -> Text.Unavailable("Reconnect Google Drive (Settings) to open this transcript.")
-            is AuthOutcome.Failed -> Text.Unavailable(auth.message)
+        try {
+            val token = DriveEnvironment.tokens(context).token(email)
+            val out = ByteArrayOutputStream()
+            DriveApi(token, DriveEnvironment.transport(context)).download(id, out, MAX_BYTES)
+            Text.Ready(out.toString(Charsets.UTF_8.name()), fromDrive = true)
+        } catch (e: AuthRequired) {
+            Text.Unavailable("Reconnect Google Drive (Settings) to open this transcript.")
+        } catch (e: UploadStop) {
+            Text.Unavailable(e.message ?: "Google Drive is not available.")
+        } catch (e: Exception) {
+            Text.Unavailable("The transcript could not be downloaded from Google Drive (${e.javaClass.simpleName}).")
         }
     }
 

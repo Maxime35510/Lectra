@@ -51,6 +51,7 @@ import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.ui.components.ListRow
 import com.lectra.app.ui.components.RowGroup
 import com.lectra.app.ui.components.SectionHeader
+import com.lectra.app.ui.drive.DriveUiState
 import com.lectra.app.ui.main.LinkNotice
 import com.lectra.app.ui.main.MainUiState
 import com.lectra.app.util.ModuleNames
@@ -58,6 +59,7 @@ import com.lectra.app.util.RelativeTime
 import com.lectra.app.web.BlackboardSessionState
 import com.lectra.app.web.LectureLinks
 import com.lectra.app.work.JobRecord
+import com.lectra.app.work.JobStage
 import com.lectra.app.work.JobState
 import com.lectra.app.work.ProcessingNotifications
 
@@ -70,6 +72,7 @@ data class HomeActions(
     val onFilePicked: (android.net.Uri) -> Unit,
     val onOpenDownloads: () -> Unit,
     val onOpenTranscript: (JobRecord) -> Unit,
+    val onConnectDrive: () -> Unit,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,6 +85,7 @@ fun HomeScreen(
     queuedJobs: Int,
     recentTranscripts: List<JobRecord>,
     newRecordings: List<BlackboardRecording>,
+    drive: DriveUiState,
     actions: HomeActions,
 ) {
     val signedIn = session == BlackboardSessionState.CONNECTED || session == BlackboardSessionState.SAVED
@@ -135,7 +139,7 @@ fun HomeScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { BlackboardStatus(session, actions.onConnect) }
+            item { ConnectionStatus(session, drive, actions.onConnect, actions.onConnectDrive) }
             item {
                 Button(onClick = { showSources = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                     Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
@@ -178,7 +182,10 @@ fun HomeScreen(
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp))
                         ListRow(
                             job.title,
-                            subtitle = job.finishedAt?.let { RelativeTime.format(it, System.currentTimeMillis()) },
+                            subtitle = listOfNotNull(
+                                job.finishedAt?.let { RelativeTime.format(it, System.currentTimeMillis()) },
+                                "on Google Drive".takeIf { job.usesDrive && job.allUploaded },
+                            ).joinToString(" · ").ifEmpty { null },
                             icon = R.drawable.ic_description,
                             onClick = { actions.onOpenTranscript(job) },
                         )
@@ -191,7 +198,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun BlackboardStatus(session: BlackboardSessionState, onConnect: () -> Unit) {
+private fun ConnectionStatus(session: BlackboardSessionState, drive: DriveUiState, onConnect: () -> Unit, onConnectDrive: () -> Unit) {
     RowGroup {
         ListRow(
             "Blackboard",
@@ -213,6 +220,15 @@ private fun BlackboardStatus(session: BlackboardSessionState, onConnect: () -> U
                 else -> OutlinedButton(onClick = onConnect) { Text(stringResource(R.string.connect_blackboard)) }
             }
         }
+        HorizontalDivider(Modifier.padding(start = 56.dp))
+        val account = drive.accounts.activeAccount
+        ListRow(
+            if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
+            subtitle = account?.email ?: "Not connected · optional",
+            icon = R.drawable.ic_cloud,
+        ) {
+            if (account == null) OutlinedButton(onClick = onConnectDrive, enabled = !drive.busy) { Text("Connect") }
+        }
     }
 }
 
@@ -220,7 +236,11 @@ private fun BlackboardStatus(session: BlackboardSessionState, onConnect: () -> U
 private fun ActiveJobCard(live: JobState, queued: Int, onOpen: () -> Unit) {
     Card(onClick = onOpen, colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Processing", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(
+                if (live.stage == JobStage.UPLOADING) "Uploading to Google Drive" else "Processing",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
             Text(live.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             LinearProgressIndicator(progress = { live.overallProgress }, modifier = Modifier.fillMaxWidth())
             Text(ProcessingNotifications.progressText(live), style = MaterialTheme.typography.bodyMedium)

@@ -62,6 +62,7 @@ icon libraries are not needed.
 | Library | Version | Licence |
 |---|---|---|
 | JUnit | 4.13.2 | EPL 1.0 |
+| org.json:json | 20250517 | Public domain (JSON License removed since 20231013) — `testImplementation` only: Android's own `org.json` is a stub on the JVM, so the Drive integration tests and `FakeDriveServer` need the real implementation. Not in the APK |
 
 ## GitHub Actions
 

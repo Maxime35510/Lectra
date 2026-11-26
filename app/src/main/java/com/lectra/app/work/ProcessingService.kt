@@ -23,6 +23,7 @@ import com.lectra.app.media.MediaProbe
 import com.lectra.app.media.SystemInterruption
 import com.lectra.app.drive.AuthRequired
 import com.lectra.app.drive.DriveAccountsStore
+import com.lectra.app.drive.DriveEnvironment
 import com.lectra.app.drive.DriveUploader
 import com.lectra.app.drive.UploadInterrupted
 import com.lectra.app.drive.UploadStop
@@ -293,9 +294,13 @@ class ProcessingService : Service() {
         publish { it.copy(stage = JobStage.UPLOADING, stageProgress = 0f, stageRemainingMs = null, totalRemainingMs = null) }
         try {
             val uploader = DriveUploader(
-                context = applicationContext,
                 account = account,
+                tokens = DriveEnvironment.tokens(applicationContext),
+                files = DriveEnvironment.localFiles(applicationContext),
+                transport = DriveEnvironment.transport(applicationContext),
                 wifiOnly = preferences.wifiOnly,
+                isMetered = ::isMeteredNetwork,
+                saveDefaultRoot = { email, id -> DriveAccountsStore.get(applicationContext).setDefaultFolder(email, id) },
                 persist = { j -> withContext(NonCancellable) { repository.update(j.id) { j.copy(status = it.status) } } ?: j },
                 onProgress = { sent, total ->
                     val fraction = if (total > 0) sent.toFloat() / total else 1f
@@ -347,7 +352,7 @@ class ProcessingService : Service() {
     private suspend fun deleteLocalCopies(repository: JobRepository, uploader: DriveUploader, job: JobRecord): JobRecord {
         var current = job
         for (ref in job.results) {
-            if (!ref.driveVerified || ref.localDeleted || ref.driveFileId == null) continue
+            if (!LocalCopyPolicy.mayDelete(job, ref)) continue
             if (!uploader.stillOnDrive(ref)) continue
             val deleted = withContext(Dispatchers.IO) { OutputFolder.delete(applicationContext, ref.contentUri.toUri()) }
             if (!deleted) continue

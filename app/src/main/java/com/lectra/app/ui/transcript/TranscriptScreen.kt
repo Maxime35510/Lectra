@@ -60,7 +60,7 @@ import kotlinx.coroutines.launch
 
 private sealed interface Loaded {
     data object Loading : Loaded
-    data class Ready(val text: String, val lines: List<TranscriptLine>) : Loaded
+    data class Ready(val text: String, val lines: List<TranscriptLine>, val fromDrive: Boolean) : Loaded
     data class Missing(val reason: String) : Loaded
 }
 
@@ -75,7 +75,7 @@ fun TranscriptScreen(job: JobRecord, file: JobOutputRef, onClose: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val loaded by produceState<Loaded>(Loaded.Loading, file.contentUri, file.driveFileId) {
         value = when (val t = TranscriptAccess.load(context, job, file)) {
-            is TranscriptAccess.Text.Ready -> Loaded.Ready(t.text, TranscriptReader.parse(t.text))
+            is TranscriptAccess.Text.Ready -> Loaded.Ready(t.text, TranscriptReader.parse(t.text), t.fromDrive)
             is TranscriptAccess.Text.Unavailable -> Loaded.Missing(t.reason)
         }
     }
@@ -131,6 +131,14 @@ fun TranscriptScreen(job: JobRecord, file: JobOutputRef, onClose: () -> Unit) {
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            if (ready?.fromDrive == true && !searching) {
+                Text(
+                    "Opened from Google Drive · the phone copy was deleted after upload",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (searching && query.isNotBlank()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(

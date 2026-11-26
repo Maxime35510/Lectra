@@ -199,6 +199,7 @@ class MainActivity : ComponentActivity() {
                         onConnectDrive = { driveViewModel.connect(launchGoogle) },
                         onChooseDriveFolder = { email -> driveViewModel.pickFolder(email, launchGoogle) },
                         onUseAccount = driveViewModel::setActive,
+                        driveSimulated = drive.simulated,
                         onStart = { allow ->
                             mediaViewModel.enqueue(allow) {
                                 setupOpen = false
@@ -249,6 +250,7 @@ class MainActivity : ComponentActivity() {
                                         .sortedByDescending { it.finishedAt ?: 0 }.take(3),
                                     newRecordings = catalog.snapshot.recordings.values.flatten()
                                         .filter { it.id in catalog.snapshot.newIds }.distinctBy { it.id },
+                                    drive = drive,
                                     actions = HomeActions(
                                         onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                                         onBrowseCourses = { tab = AppTab.COURSES },
@@ -261,6 +263,7 @@ class MainActivity : ComponentActivity() {
                                         },
                                         onOpenDownloads = { tab = AppTab.DOWNLOADS },
                                         onOpenTranscript = openTranscript,
+                                        onConnectDrive = { driveViewModel.connect(launchGoogle) },
                                     ),
                                 )
                                 AppTab.COURSES -> BlackboardCatalogScreen(

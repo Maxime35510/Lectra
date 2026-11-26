@@ -184,6 +184,19 @@ object JobRecordCodec {
     }.getOrNull()
 }
 
+/** When a phone copy may be deleted after an upload (unit-tested). */
+object LocalCopyPolicy {
+    /**
+     * Only for the "Google Drive" destination with the setting on, and only
+     * for a file Drive confirmed (ID saved, MD5 and size verified). "Phone +
+     * Google Drive" always keeps the phone copy. The service also re-checks the
+     * Drive file just before deleting.
+     */
+    fun mayDelete(job: JobRecord, ref: JobOutputRef): Boolean =
+        job.destination == StorageDestination.GOOGLE_DRIVE && job.deleteLocalAfterUpload &&
+            ref.driveVerified && ref.driveFileId != null && !ref.localDeleted
+}
+
 /** Queue rules, kept pure so they are unit-tested. */
 object JobQueue {
     /** Queued jobs in the order they will run. */

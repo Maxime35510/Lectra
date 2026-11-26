@@ -87,6 +87,7 @@ fun ProcessScreen(
     onConnectDrive: () -> Unit,
     onChooseDriveFolder: (String) -> Unit,
     onUseAccount: (String) -> Unit,
+    driveSimulated: Boolean,
     onStart: (allowModelDownload: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -221,7 +222,8 @@ fun ProcessScreen(
             }
             RowGroup {
                 val destination = media.destination
-                if (destination != StorageDestination.GOOGLE_DRIVE || !media.preferences.deleteAfterUpload) {
+                val phoneRow = destination != StorageDestination.GOOGLE_DRIVE || !media.preferences.deleteAfterUpload
+                if (phoneRow) {
                     ListRow(
                         "Phone folder",
                         subtitle = media.preferences.folderName ?: OutputFolder.DEFAULT_LABEL,
@@ -231,14 +233,18 @@ fun ProcessScreen(
                 if (destination.usesGoogleDrive) {
                     val account = media.drive.activeAccount
                     if (account == null) {
-                        HorizontalDivider(Modifier.padding(start = 56.dp))
+                        if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
                         ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_cloud) {
                             TextButton(onClick = onConnectDrive) { Text("Connect") }
                         }
                     } else {
                         var accountMenu by remember { mutableStateOf(false) }
-                        HorizontalDivider(Modifier.padding(start = 56.dp))
-                        ListRow("Google account", subtitle = account.email, icon = R.drawable.ic_cloud) {
+                        if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
+                        ListRow(
+                            "Google account",
+                            subtitle = if (driveSimulated) "${account.email} · simulated (test)" else account.email,
+                            icon = R.drawable.ic_cloud,
+                        ) {
                             Box {
                                 TextButton(onClick = { accountMenu = true }) { Text("Change") }
                                 DropdownMenu(expanded = accountMenu, onDismissRequest = { accountMenu = false }) {

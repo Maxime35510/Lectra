@@ -32,29 +32,11 @@ class DriveAccountsStore private constructor(private val file: File) {
         _state.value = DriveAccounts(accounts, active)
     }
 
-    suspend fun upsert(account: DriveAccount, makeActive: Boolean) = mutate { s ->
-        val existing = s.find(account.email)
-        val merged = existing?.copy(
-            displayName = account.displayName.ifBlank { existing.displayName },
-            defaultFolderId = account.defaultFolderId ?: existing.defaultFolderId,
-        ) ?: account
-        s.copy(accounts = s.accounts.filterNot { it.email.equals(account.email, true) } + merged, active = if (makeActive || s.active == null) merged.email else s.active)
-    }
-
-    suspend fun setActive(email: String) = mutate { s -> if (s.find(email) != null) s.copy(active = email) else s }
-
-    suspend fun setFolder(email: String, folderId: String?, folderName: String?) = mutate { s ->
-        s.copy(accounts = s.accounts.map { if (it.email.equals(email, true)) it.copy(folderId = folderId, folderName = folderName) else it })
-    }
-
-    suspend fun setDefaultFolder(email: String, folderId: String) = mutate { s ->
-        s.copy(accounts = s.accounts.map { if (it.email.equals(email, true)) it.copy(defaultFolderId = folderId) else it })
-    }
-
-    suspend fun remove(email: String) = mutate { s ->
-        val rest = s.accounts.filterNot { it.email.equals(email, true) }
-        s.copy(accounts = rest, active = if (s.active.equals(email, true)) rest.firstOrNull()?.email else s.active)
-    }
+    suspend fun upsert(account: DriveAccount, makeActive: Boolean) = mutate { DriveAccountsOps.upsert(it, account, makeActive) }
+    suspend fun setActive(email: String) = mutate { DriveAccountsOps.setActive(it, email) }
+    suspend fun setFolder(email: String, folderId: String?, folderName: String?) = mutate { DriveAccountsOps.setFolder(it, email, folderId, folderName) }
+    suspend fun setDefaultFolder(email: String, folderId: String) = mutate { DriveAccountsOps.setDefaultFolder(it, email, folderId) }
+    suspend fun remove(email: String) = mutate { DriveAccountsOps.remove(it, email) }
 
     private suspend fun mutate(transform: (DriveAccounts) -> DriveAccounts) = withContext(Dispatchers.IO) {
         mutex.withLock {

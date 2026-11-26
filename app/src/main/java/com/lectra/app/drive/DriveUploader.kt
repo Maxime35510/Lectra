@@ -1,16 +1,11 @@
 package com.lectra.app.drive
 
-import android.annotation.SuppressLint
-import android.content.Context
-import android.net.ConnectivityManager
-import androidx.core.net.toUri
+import com.lectra.app.media.MediaOutput
 import com.lectra.app.work.JobOutputRef
 import com.lectra.app.work.JobRecord
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.security.MessageDigest
@@ -24,28 +19,48 @@ class FolderUnavailable : UploadStop("The Google Drive folder is no longer avail
 class UploadInterrupted(message: String) : UploadStop(message)
 class UploadFailed(message: String) : UploadStop(message)
 
+/** Access tokens for one account. [token] throws [AuthRequired] when Google needs the user. */
+interface DriveTokens {
+    suspend fun token(email: String): String
+    suspend fun invalidate(token: String)
+}
+
+/** Reads the job's local files (content URIs in the app). The caller closes the stream. */
+fun interface LocalFiles {
+    suspend fun open(ref: JobOutputRef): InputStream
+}
+
 /**
  * Uploads a processed job's files to the job's Google account and folder:
- * Lectra/Module/Recording or Lectra/Local imports/File title. Transcript
- * first. Each file uses a resumable session saved in the job record, so an
+ * Root/Module/Recording or Root/Local imports/File title. Transcript first.
+ * Each file uses a resumable session saved in the job record, so an
  * interrupted upload continues where it stopped, and a retry never creates a
  * second copy (files carry the job ID and output in their appProperties).
  * A file counts as uploaded only when Drive's MD5 and size match the local
- * file.
+ * file. Free of Android types so that it runs against a simulated Drive in
+ * unit tests.
  */
 class DriveUploader(
-    private val context: Context,
     private val account: DriveAccount,
+    private val tokens: DriveTokens,
+    private val files: LocalFiles,
+    private val transport: DriveTransport,
     private val wifiOnly: Boolean,
+    private val isMetered: () -> Boolean,
+    /** Remembers the account's "My Drive/Lectra" folder once created. */
+    private val saveDefaultRoot: suspend (email: String, folderId: String) -> Unit,
     /** Saves the job after every meaningful change (session, offset, file ID). */
     private val persist: suspend (JobRecord) -> JobRecord,
     /** Bytes confirmed by Drive across all files of the job, and the total. */
     private val onProgress: (sent: Long, total: Long) -> Unit,
+    private val chunkSize: Int = ResumableUpload.CHUNK,
+    private val sleep: suspend (Long) -> Unit = { delay(it) },
 ) {
     private var token: String? = null
 
     suspend fun upload(start: JobRecord): JobRecord {
         var job = start
+        if (wifiOnly && isMetered()) throw WaitingForWifi()
         val rootId = call { api -> resolveRoot(api, job) }
         val folderId = call { api -> ensureJobFolder(api, rootId, job) }
         job = persist(job.copy(driveFolderId = folderId, driveFolderLink = DriveNames.folderLink(folderId)))
@@ -62,16 +77,28 @@ class DriveUploader(
         return job
     }
 
+    /** Checks once more, just before a local deletion, that Drive still holds the same file. */
+    suspend fun stillOnDrive(ref: JobOutputRef): Boolean {
+        val id = ref.driveFileId ?: return false
+        return runCatching {
+            val (size, md5) = digest(ref)
+            val item = call { api -> api.get(id) }
+            !item.trashed && matches(item, size, md5)
+        }.getOrDefault(false)
+    }
+
     /** The job's root: the folder chosen when it was created, else the account's "My Drive/Lectra". */
     private suspend fun resolveRoot(api: DriveApi, job: JobRecord): String {
         job.driveRootId?.let { id ->
-            val item = runCatching { api.get(id) }.getOrElse { e ->
-                if (e is DriveHttpException && e.failure == DriveFailure.NOT_FOUND) throw FolderUnavailable() else throw e
+            val item = try {
+                api.get(id)
+            } catch (e: DriveHttpException) {
+                if (e.failure == DriveFailure.NOT_FOUND) throw FolderUnavailable() else throw e
             }
             if (item.trashed) throw FolderUnavailable()
             return id
         }
-        return ensureDefaultRoot(context, api, account)
+        return ensureDefaultRoot(api, account, saveDefaultRoot)
     }
 
     private suspend fun ensureJobFolder(api: DriveApi, rootId: String, job: JobRecord): String {
@@ -88,7 +115,7 @@ class DriveUploader(
         return parent
     }
 
-    private suspend fun uploadOne(start: JobRecord, output: com.lectra.app.media.MediaOutput, folderId: String, onSent: (Long) -> Unit): JobRecord {
+    private suspend fun uploadOne(start: JobRecord, output: MediaOutput, folderId: String, onSent: (Long) -> Unit): JobRecord {
         var job = start
         val ref0 = job.results.first { it.output == output }
         val (size, md5) = digest(ref0)
@@ -106,11 +133,14 @@ class DriveUploader(
         var session = ref0.uploadSession
         var offset = 0L
         if (session != null) {
-            when (val r = runCatching { call { api -> api.status(session!!, size) } }.getOrElse { e ->
-                if (e is DriveHttpException && e.failure == DriveFailure.SESSION_LOST) null else throw e
-            }) {
-                is ChunkResult.Done -> return finish(job, output, r.item, size, md5)
-                is ChunkResult.Incomplete -> offset = r.nextOffset
+            val resumed = try {
+                call { api -> api.status(session!!, size) }
+            } catch (e: DriveHttpException) {
+                if (e.failure == DriveFailure.SESSION_LOST) null else throw e
+            }
+            when (resumed) {
+                is ChunkResult.Done -> return finish(job, output, resumed.item, size, md5)
+                is ChunkResult.Incomplete -> offset = resumed.nextOffset
                 null -> session = null
             }
         }
@@ -125,22 +155,35 @@ class DriveUploader(
             offset = 0
             job = persist(update { it.copy(uploadSession = session, uploadedBytes = 0) })
         }
+        onSent(offset)
 
-        val buffer = ByteArray(ResumableUpload.CHUNK)
-        var input = open(ref0, offset)
+        val buffer = ByteArray(chunkSize)
+        var input = openAt(ref0, offset)
         try {
             while (true) {
                 currentCoroutineContext().ensureActive()
                 if (wifiOnly && isMetered()) throw WaitingForWifi()
                 val length = readFully(input, buffer)
-                val result = call { api -> api.putChunk(session!!, buffer, length, offset, size) }
+                val sent = offset
+                val result = try {
+                    call { api -> api.putChunk(session!!, buffer, length, sent, size) }
+                } catch (e: UploadStop) {
+                    // Keep the confirmed offset for the next run.
+                    persist(update { it.copy(uploadedBytes = offset) })
+                    throw e
+                } catch (e: DriveHttpException) {
+                    if (e.failure != DriveFailure.SESSION_LOST) throw e
+                    // The session expired mid-upload: forget it, the next retry starts a new one.
+                    persist(update { it.copy(uploadSession = null, uploadedBytes = 0) })
+                    throw UploadInterrupted("The upload session expired. Retry starts this file again.")
+                }
                 when (result) {
                     is ChunkResult.Done -> return finish(job, output, result.item, size, md5)
                     is ChunkResult.Incomplete -> {
                         if (result.nextOffset != offset + length) {
-                            // Drive kept fewer bytes than sent: continue from what it confirmed.
+                            // Drive kept a different amount than sent: continue from what it confirmed.
                             input.close()
-                            input = open(ref0, result.nextOffset)
+                            input = openAt(ref0, result.nextOffset)
                         }
                         offset = result.nextOffset
                         onSent(offset)
@@ -153,8 +196,9 @@ class DriveUploader(
         }
     }
 
-    private suspend fun finish(job: JobRecord, output: com.lectra.app.media.MediaOutput, item: DriveItem, size: Long, md5: String): JobRecord {
+    private suspend fun finish(job: JobRecord, output: MediaOutput, item: DriveItem, size: Long, md5: String): JobRecord {
         if (!matches(item, size, md5)) {
+            persist(job.copy(results = job.results.map { if (it.output == output) it.copy(uploadSession = null, uploadedBytes = 0) else it }))
             throw UploadFailed("Google Drive received a different file (integrity check failed). The phone copy is kept.")
         }
         return persist(job.copy(results = job.results.map {
@@ -162,41 +206,31 @@ class DriveUploader(
         }))
     }
 
-    /** Checks once more, just before a local deletion, that Drive still holds the same file. */
-    suspend fun stillOnDrive(ref: JobOutputRef): Boolean {
-        val id = ref.driveFileId ?: return false
-        return runCatching {
-            val (size, md5) = digest(ref)
-            val item = call { api -> api.get(id) }
-            !item.trashed && matches(item, size, md5)
-        }.getOrDefault(false)
-    }
-
     /** MD5 when Drive reports one (binary files), always the size. */
     private fun matches(item: DriveItem, size: Long, md5: String): Boolean =
         item.size == size && (item.md5 == null || item.md5.equals(md5, ignoreCase = true))
 
-    /** Runs a Drive call with a valid token, refreshing it once, and retrying network and server errors. */
+    /** Runs a Drive call with a valid token, renewing it once, and retrying network and server errors. */
     private suspend fun <T> call(block: suspend (DriveApi) -> T): T {
-        var refreshed = false
+        var renewed = false
         var attempt = 0
         while (true) {
             currentCoroutineContext().ensureActive()
-            val api = DriveApi(token ?: freshToken())
+            val current = token ?: tokens.token(account.email).also { token = it }
             try {
-                return block(api)
+                return block(DriveApi(current, transport))
             } catch (e: DriveHttpException) {
                 when (e.failure) {
                     DriveFailure.AUTH -> {
-                        if (refreshed) throw AuthRequired()
-                        token?.let { DriveAuth.clearToken(context, it) }
+                        if (renewed) throw AuthRequired()
+                        tokens.invalidate(current)
                         token = null
-                        refreshed = true
+                        renewed = true
                     }
                     DriveFailure.QUOTA -> throw DriveFull()
                     DriveFailure.RETRY -> {
-                        if (++attempt > MAX_RETRIES) throw UploadInterrupted("Google Drive is busy. The upload will continue on retry.")
-                        delay(DriveErrors.backoffMs(attempt))
+                        if (++attempt > MAX_RETRIES) throw UploadInterrupted("Google Drive is busy. The upload continues where it stopped on retry.")
+                        sleep(DriveErrors.backoffMs(attempt))
                     }
                     DriveFailure.NOT_FOUND -> throw FolderUnavailable()
                     DriveFailure.SESSION_LOST -> throw e
@@ -205,23 +239,15 @@ class DriveUploader(
             } catch (e: IOException) {
                 if (wifiOnly && isMetered()) throw WaitingForWifi()
                 if (++attempt > MAX_RETRIES) throw UploadInterrupted("The connection was lost. The upload continues where it stopped on retry.")
-                delay(DriveErrors.backoffMs(attempt))
+                sleep(DriveErrors.backoffMs(attempt))
             }
         }
     }
 
-    private suspend fun freshToken(): String = when (val outcome = DriveAuth.token(context, account.email)) {
-        is AuthOutcome.Granted -> outcome.accessToken.also { token = it }
-        is AuthOutcome.NeedsUser -> throw AuthRequired()
-        is AuthOutcome.Failed -> throw UploadInterrupted(outcome.message)
-    }
-
-    private suspend fun digest(ref: JobOutputRef): Pair<Long, String> = withContext(Dispatchers.IO) {
+    private suspend fun digest(ref: JobOutputRef): Pair<Long, String> {
         val md = MessageDigest.getInstance("MD5")
         var size = 0L
-        val stream = context.contentResolver.openInputStream(ref.contentUri.toUri())
-            ?: throw UploadFailed("The file ${ref.fileName} is no longer on the phone.")
-        stream.use { input ->
+        files.open(ref).use { input ->
             val buffer = ByteArray(1024 * 1024)
             while (true) {
                 val n = input.read(buffer)
@@ -230,14 +256,12 @@ class DriveUploader(
                 size += n
             }
         }
-        size to md.digest().joinToString("") { "%02x".format(it) }
+        return size to md.digest().joinToString("") { "%02x".format(it) }
     }
 
-    /** Opens the local file at [offset]. The caller closes the stream (see uploadOne's finally). */
-    @SuppressLint("Recycle")
-    private suspend fun open(ref: JobOutputRef, offset: Long): InputStream = withContext(Dispatchers.IO) {
-        val input = context.contentResolver.openInputStream(ref.contentUri.toUri())
-            ?: throw UploadFailed("The file ${ref.fileName} is no longer on the phone.")
+    /** Opens the local file at [offset]. The caller closes the stream. */
+    private suspend fun openAt(ref: JobOutputRef, offset: Long): InputStream {
+        val input = files.open(ref)
         try {
             var skipped = 0L
             while (skipped < offset) {
@@ -249,39 +273,49 @@ class DriveUploader(
                     skipped += n
                 }
             }
-            input
+            return input
         } catch (t: Throwable) {
             input.close()
             throw t
         }
     }
 
-    private suspend fun readFully(input: InputStream, buffer: ByteArray): Int = withContext(Dispatchers.IO) {
+    private fun readFully(input: InputStream, buffer: ByteArray): Int {
         var n = 0
         while (n < buffer.size) {
             val r = input.read(buffer, n, buffer.size - n)
             if (r < 0) break
             n += r
         }
-        n
+        return n
     }
-
-    private fun isMetered(): Boolean = context.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: true
 
     companion object {
         private const val MAX_RETRIES = 5
 
         /** "My Drive/Lectra" for this account, created once by Lectra and remembered. */
-        suspend fun ensureDefaultRoot(context: Context, api: DriveApi, account: DriveAccount): String {
+        suspend fun ensureDefaultRoot(api: DriveApi, account: DriveAccount, save: suspend (String, String) -> Unit): String {
             account.defaultFolderId?.let { id ->
                 val item = runCatching { api.get(id) }.getOrNull()
                 if (item != null && !item.trashed) return id
             }
             val id = api.findByKey("root", "root")?.id
                 ?: api.createFolder(DriveNames.uniqueName(DriveNames.ROOT, api.childNames("root")), "root", mapOf(DriveNames.KEY to "root")).id
-            DriveAccountsStore.get(context).setDefaultFolder(account.email, id)
+            save(account.email, id)
             return id
+        }
+
+        /**
+         * After Google's account chooser: finds or creates the account's
+         * "Lectra" folder and reads its owner, which tells which account was
+         * chosen (the authorization result does not).
+         */
+        suspend fun identify(api: DriveApi): DriveAccount {
+            val root = api.findByKey("root", "root")
+                ?: api.createFolder(DriveNames.uniqueName(DriveNames.ROOT, api.childNames("root")), "root", mapOf(DriveNames.KEY to "root"))
+            val owned = if (root.ownerEmail != null) root else api.get(root.id)
+            val email = owned.ownerEmail ?: throw UploadFailed("Google Drive did not tell which account was chosen.")
+            return DriveAccount(email = email, displayName = owned.ownerName.orEmpty(), defaultFolderId = root.id)
         }
     }
 }
-

@@ -48,6 +48,33 @@ object DriveAccountsCodec {
     }
 }
 
+/** Pure account list operations (used by [DriveAccountsStore], unit-tested). */
+object DriveAccountsOps {
+    fun upsert(s: DriveAccounts, account: DriveAccount, makeActive: Boolean): DriveAccounts {
+        val existing = s.find(account.email)
+        val merged = existing?.copy(
+            displayName = account.displayName.ifBlank { existing.displayName },
+            defaultFolderId = account.defaultFolderId ?: existing.defaultFolderId,
+        ) ?: account
+        val others = s.accounts.filterNot { it.email.equals(account.email, true) }
+        return s.copy(accounts = others + merged, active = if (makeActive || s.active == null) merged.email else s.active)
+    }
+
+    /** Switching never touches the other accounts. */
+    fun setActive(s: DriveAccounts, email: String): DriveAccounts = if (s.find(email) != null) s.copy(active = s.find(email)!!.email) else s
+
+    fun setFolder(s: DriveAccounts, email: String, folderId: String?, folderName: String?): DriveAccounts =
+        s.copy(accounts = s.accounts.map { if (it.email.equals(email, true)) it.copy(folderId = folderId, folderName = folderName) else it })
+
+    fun setDefaultFolder(s: DriveAccounts, email: String, folderId: String): DriveAccounts =
+        s.copy(accounts = s.accounts.map { if (it.email.equals(email, true)) it.copy(defaultFolderId = folderId) else it })
+
+    fun remove(s: DriveAccounts, email: String): DriveAccounts {
+        val rest = s.accounts.filterNot { it.email.equals(email, true) }
+        return s.copy(accounts = rest, active = if (s.active.equals(email, true)) rest.firstOrNull()?.email else s.active)
+    }
+}
+
 /** One folder level of the Drive tree, identified by a stable key stored in its appProperties. */
 data class FolderLevel(val key: String, val name: String)
 

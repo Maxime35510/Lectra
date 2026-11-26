@@ -130,8 +130,8 @@ fun SettingsScreen(
                     val active = account.email.equals(drive.accounts.active, ignoreCase = true)
                     Divider()
                     ListRow(
-                        account.email,
-                        subtitle = if (active) "Google Drive · active account" else "Google Drive · tap to use",
+                        if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
+                        subtitle = account.email + if (active) " · active" else " · tap to use",
                         icon = R.drawable.ic_cloud,
                         onClick = if (active) null else ({ driveActions.setActive(account.email) }),
                     ) { TextButton(onClick = { confirmDriveDisconnect = account.email }) { Text("Disconnect") } }
@@ -168,7 +168,7 @@ fun SettingsScreen(
                     Divider()
                     ListRow(
                         "Google Drive folder",
-                        subtitle = "${account.folderName ?: "My Drive/Lectra"} · ${account.email}",
+                        subtitle = account.folderName ?: "My Drive/Lectra",
                         icon = R.drawable.ic_cloud,
                         onClick = { driveActions.chooseFolder(account.email) },
                     ) { TextButton(onClick = { driveActions.chooseFolder(account.email) }) { Text("Change") } }
@@ -206,7 +206,7 @@ fun SettingsScreen(
                     }
                 }
                 Divider()
-                SwitchRow("Wi-Fi only for downloads", null, prefs.wifiOnly, onChange = viewModel::setWifiOnly)
+                SwitchRow("Wi-Fi only for downloads and uploads", null, prefs.wifiOnly, onChange = viewModel::setWifiOnly)
                 Divider()
                 SwitchRow("Process while charging only", null, prefs.chargingOnly, onChange = viewModel::setChargingOnly)
                 Divider()

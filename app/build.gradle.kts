@@ -126,4 +126,6 @@ dependencies {
     implementation(libs.play.services.auth)
 
     testImplementation(libs.junit)
+    // Real org.json on the JVM (android.jar only has stubs) for the simulated-Drive tests.
+    testImplementation(libs.org.json)
 }
