@@ -12,6 +12,8 @@ import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.work.JobRecord
 import com.lectra.app.work.JobRepository
+import com.lectra.app.catalog.CatalogSync
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -25,8 +27,17 @@ data class BlackboardCatalogState(
     val accountKey: String? = null,
     val snapshot: CatalogSnapshot = CatalogSnapshot(),
     val jobs: List<JobRecord> = emptyList(),
+    /** Open modules, saved per account so they stay open across tabs and restarts. */
     val expanded: Set<String> = emptySet(),
-    val loadingCourses: Boolean = true,
+    /** Reading the module list in the background (the saved catalog stays visible). */
+    val loadingCourses: Boolean = false,
+    /** The current read was asked by the student (pull or Refresh): shows the pull indicator. */
+    val manualRefresh: Boolean = false,
+    /** The phone has no validated internet connection: the saved catalog is shown as is. */
+    val offline: Boolean = false,
+    /** First visible item and offset of the list, kept while another tab is shown. */
+    val scrollIndex: Int = 0,
+    val scrollOffset: Int = 0,
     /** Module whose recordings the hidden page is reading. */
     val loadingModule: String? = null,
     /** Modules still to read for "Check all modules". */
@@ -63,16 +74,23 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     private val _state = MutableStateFlow(BlackboardCatalogState())
     val state: StateFlow<BlackboardCatalogState> = _state.asStateFlow()
 
+    /** Completed once the saved catalog was read from disk (or found absent). */
+    private val cacheReady = CompletableDeferred<Unit>()
+    private var coursesAttemptAt: Long? = null
+    private val moduleAttemptAt = mutableMapOf<String, Long>()
+
     init {
         viewModelScope.launch {
-            // Show the last account's cached catalog at once; the page refresh confirms the account.
+            // Show the last account's cached catalog at once; a later read confirms the account.
             val cached = withContext(Dispatchers.IO) {
                 store.deleteUnidentified()
-                store.lastAccount()?.let { it to store.load(it) }
+                store.lastAccount()?.let { Triple(it, store.load(it), store.loadExpanded(it)) }
             }
             if (cached != null && _state.value.accountKey == null) {
-                _state.update { it.copy(accountKey = cached.first, snapshot = cached.second) }
+                _state.update { it.copy(accountKey = cached.first, snapshot = cached.second, expanded = cached.third) }
             }
+            CatalogPerf.event("saved catalog ready: ${_state.value.snapshot.courses.size} modules")
+            cacheReady.complete(Unit)
         }
         viewModelScope.launch(Dispatchers.IO) {
             val simulated = AcquisitionEnvironment.simulated(application)?.catalog(application)
@@ -83,10 +101,47 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun loadingCourses() = _state.update { it.copy(loadingCourses = true, error = false) }
+    fun loadingCourses() {
+        CatalogPerf.start("courses")
+        coursesAttemptAt = System.currentTimeMillis()
+        _state.update { it.copy(loadingCourses = true, error = false) }
+    }
+
+    /**
+     * Courses became visible: decides, after the saved catalog is loaded,
+     * whether the module list must be read again ([CatalogSync]). Returns
+     * true when the caller must start the read. Opening the tab again does
+     * not trigger a read while the saved list is recent.
+     */
+    suspend fun onCoursesShown(online: Boolean): Boolean {
+        cacheReady.await()
+        val s = _state.value
+        val decision = CatalogSync.courses(s.snapshot.coursesRefreshedAt, coursesAttemptAt, System.currentTimeMillis(), online)
+        _state.update { it.copy(offline = !online) }
+        CatalogPerf.event("Courses shown: ${s.snapshot.courses.size} saved modules; automatic read=${decision.read} (${decision.reason})")
+        return decision.read && !s.busy
+    }
+
+    fun setOffline(offline: Boolean) = _state.update { it.copy(offline = offline) }
+
+    /**
+     * Courses left the screen (another tab, or recreated): its hidden page is
+     * destroyed, so a read in progress stops. That is not a failure: the saved
+     * catalog stays, nothing is left "busy", and the next showing may read again.
+     */
+    fun onScreenDisposed() {
+        val s = _state.value
+        if (s.loadingCourses) coursesAttemptAt = null
+        s.loadingModule?.let { moduleAttemptAt.remove(it) }
+        if (s.busy) CatalogPerf.event("read interrupted: Courses left the screen")
+        _state.update { it.copy(loadingCourses = false, loadingModule = null, scanQueue = emptyList(), manualRefresh = false, webCourse = null) }
+    }
+
+    fun saveScroll(index: Int, offset: Int) = _state.update { it.copy(scrollIndex = index, scrollOffset = offset) }
 
     /** Course list read from "My Courses". [identity] (Blackboard user ID) separates accounts and is only hashed. */
     fun coursesLoaded(courses: List<BlackboardCourse>, identity: String?) {
+        CatalogPerf.end("courses", "courses list read (${courses.size} modules)")
         val key = AccountKey.of(identity)
         viewModelScope.launch {
             val current = _state.value
@@ -95,7 +150,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             val snapshot = NewRecordings.applyCourses(base, courses, System.currentTimeMillis())
             _state.update {
                 it.copy(
-                    accountKey = key, snapshot = snapshot, loadingCourses = false, error = false,
+                    accountKey = key, snapshot = snapshot, loadingCourses = false, manualRefresh = false, error = false, offline = false,
                     expanded = if (it.accountKey == key) it.expanded else emptySet(),
                     selection = if (it.accountKey == key) it.selection else emptySet(),
                 )
@@ -104,34 +159,57 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
-    fun moduleRequested(courseId: String) = _state.update { it.copy(loadingModule = courseId, webCourse = courseId, error = false) }
+    fun moduleRequested(courseId: String) {
+        CatalogPerf.start("module")
+        moduleAttemptAt[courseId] = System.currentTimeMillis()
+        _state.update { it.copy(loadingModule = courseId, webCourse = courseId, error = false) }
+    }
 
     fun recordingsLoaded(courseId: String, recordings: List<BlackboardRecording>) {
+        CatalogPerf.end("module", "module read (${recordings.size} recordings)")
         _state.update {
             it.copy(
                 snapshot = NewRecordings.applyScan(it.snapshot, courseId, recordings, System.currentTimeMillis()),
-                loadingModule = null, webCourse = courseId, error = false,
+                loadingModule = null, webCourse = courseId, error = false, offline = false,
+                manualRefresh = it.manualRefresh && it.scanQueue.isNotEmpty(),
             )
         }
         persist()
     }
 
-    fun error() = _state.update { it.copy(loadingCourses = false, loadingModule = null, scanQueue = emptyList(), error = true) }
-
-    /** Returns true when the module has never been read (or is stale) and should be loaded now. */
-    fun toggleExpanded(courseId: String): Boolean {
-        val s = _state.value
-        val open = courseId !in s.expanded
-        _state.update { it.copy(expanded = if (open) it.expanded + courseId else it.expanded - courseId) }
-        // The simulated module is local: it never loads a Blackboard page.
-        if (s.isSimulated(courseId)) return false
-        val scanned = s.snapshot.scannedAt[courseId]
-        return open && (scanned == null || System.currentTimeMillis() - scanned > STALE_MS)
+    fun error() {
+        CatalogPerf.end("courses", "read failed")
+        // The saved catalog is kept as it is; only the banner changes.
+        _state.update { it.copy(loadingCourses = false, loadingModule = null, scanQueue = emptyList(), error = true, manualRefresh = false) }
     }
 
-    /** Refresh: the course list, then every module that is open. */
-    fun refreshAll() = _state.update {
-        it.copy(loadingCourses = true, error = false, scanQueue = it.expanded.filter { id -> it.course(id) != null && !it.isSimulated(id) })
+    /**
+     * Opens or closes a module. Returns true when it was opened and its saved
+     * recordings are old enough to be read again in the background
+     * ([CatalogSync.module]); the saved recordings stay visible meanwhile.
+     */
+    fun toggleExpanded(courseId: String, online: Boolean = true): Boolean {
+        val s = _state.value
+        val open = courseId !in s.expanded
+        _state.update { it.copy(expanded = if (open) it.expanded + courseId else it.expanded - courseId, offline = !online) }
+        persistExpanded()
+        // The simulated module is local: it never loads a Blackboard page.
+        if (!open || s.isSimulated(courseId)) return false
+        val decision = CatalogSync.module(s.snapshot.scannedAt[courseId], moduleAttemptAt[courseId], System.currentTimeMillis(), online)
+        CatalogPerf.event("module opened: automatic read=${decision.read} (${decision.reason})")
+        return decision.read
+    }
+
+    /** Manual refresh (pull or Refresh button): the course list, then every module that is open. */
+    fun refreshAll() {
+        CatalogPerf.start("courses")
+        coursesAttemptAt = System.currentTimeMillis()
+        _state.update {
+            it.copy(
+                loadingCourses = true, manualRefresh = true, error = false,
+                scanQueue = it.expanded.filter { id -> it.course(id) != null && !it.isSimulated(id) },
+            )
+        }
     }
 
     /** Reads [courseId] after the page currently loading. */
@@ -173,6 +251,13 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         persist()
     }
 
+    private fun persistExpanded() {
+        val s = _state.value
+        val key = s.accountKey ?: return
+        val ids = s.expanded.filterNot(s::isSimulated).toSet()
+        viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveExpanded(key, ids) } }
+    }
+
     private fun persist() {
         val s = _state.value
         val key = s.accountKey ?: return
@@ -184,7 +269,25 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         }
     }
 
-    private companion object {
-        const val STALE_MS = 15 * 60 * 1000L
+}
+
+/** Debug builds only: durations of Courses reads, for the Phase 7.3 before/after measurements. No URL, no name. */
+internal object CatalogPerf {
+    private val started = mutableMapOf<String, Long>()
+
+    fun start(what: String) {
+        if (!com.lectra.app.BuildConfig.DEBUG) return
+        started[what] = android.os.SystemClock.elapsedRealtime()
+        android.util.Log.i("LectraPerf", "$what: read started")
+    }
+
+    fun end(what: String, label: String) {
+        if (!com.lectra.app.BuildConfig.DEBUG) return
+        val t0 = started.remove(what) ?: return
+        android.util.Log.i("LectraPerf", "$label in ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+    }
+
+    fun event(text: String) {
+        if (com.lectra.app.BuildConfig.DEBUG) android.util.Log.i("LectraPerf", text)
     }
 }

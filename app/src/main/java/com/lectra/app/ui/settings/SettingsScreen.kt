@@ -131,7 +131,7 @@ fun SettingsScreen(
                     Divider()
                     ListRow(
                         if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
-                        subtitle = account.email + if (active) " · active" else " · tap to use",
+                        subtitle = account.email + if (active) " · default for new lectures" else " · tap to make default",
                         icon = R.drawable.ic_cloud,
                         onClick = if (active) null else ({ driveActions.setActive(account.email) }),
                     ) { TextButton(onClick = { confirmDriveDisconnect = account.email }) { Text("Disconnect") } }
@@ -164,17 +164,26 @@ fun SettingsScreen(
                     Divider()
                     ListRow("Use ${OutputFolder.DEFAULT_LABEL}", icon = R.drawable.ic_replay, onClick = viewModel::resetFolder)
                 }
-                drive.accounts.activeAccount?.let { account ->
+                // Phase 7.3: every connected account has its own destination folder,
+                // changed for that account only (the default account does not change;
+                // jobs already created keep the folder they were created with).
+                drive.accounts.accounts.forEach { account ->
+                    val multiple = drive.accounts.accounts.size > 1
                     Divider()
                     ListRow(
-                        "Google Drive folder",
+                        if (multiple) "Drive folder · ${account.email}" else "Google Drive folder",
                         subtitle = account.folderName ?: "My Drive/Lectra",
                         icon = R.drawable.ic_cloud,
+                        enabled = !drive.busy,
                         onClick = { driveActions.chooseFolder(account.email) },
-                    ) { TextButton(onClick = { driveActions.chooseFolder(account.email) }) { Text("Change") } }
+                    ) { TextButton(onClick = { driveActions.chooseFolder(account.email) }, enabled = !drive.busy) { Text("Change") } }
                     if (account.folderId != null) {
                         Divider()
-                        ListRow("Use My Drive/Lectra", icon = R.drawable.ic_replay, onClick = { driveActions.useDefaultFolder(account.email) })
+                        ListRow(
+                            if (multiple) "Use My Drive/Lectra for ${account.email}" else "Use My Drive/Lectra",
+                            icon = R.drawable.ic_replay,
+                            onClick = { driveActions.useDefaultFolder(account.email) },
+                        )
                     }
                 }
                 Divider()

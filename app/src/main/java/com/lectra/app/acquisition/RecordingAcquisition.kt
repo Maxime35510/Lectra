@@ -30,6 +30,9 @@ interface SimulatedCollaborate {
     fun owns(courseId: String): Boolean
     fun provider(recordingId: String): RecordingProvider
     fun catalog(context: Context): Pair<BlackboardCourse, List<BlackboardRecording>>
+
+    /** Test evidence: compares the downloaded file with the synthetic source (size and SHA-256) and logs the result. */
+    fun verifyDownload(file: File)
 }
 
 object AcquisitionEnvironment {
@@ -105,6 +108,8 @@ object RecordingAcquisition {
             expectMedia = !captions,
             onProgress = onProgress,
         )
+        // Debug builds with the simulated provider only: byte-for-byte check against the synthetic source.
+        AcquisitionEnvironment.simulated(app)?.takeIf { it.owns(courseId) }?.verifyDownload(target)
         if (captions) return AcquiredSource(target, null)
         val probe = withContext(Dispatchers.IO) { runCatching { MediaProbe.probe(app, target.toUri()) }.getOrNull() }
         val durationUs = probe?.durationUs ?: 0L

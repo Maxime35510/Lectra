@@ -29,6 +29,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -50,6 +52,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalContext
+import com.lectra.app.util.NetworkState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,6 +122,25 @@ fun BlackboardCatalogScreen(
     // validated against the host allowlist before being loaded.
     val popupGate = remember { OneShotPopupGate() }
     var signInRequired by remember { mutableStateOf(Runnable {}) }
+    var webReady by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    // Phase 7.3: the saved catalog is shown at once; Blackboard is read only when
+    // the saved module list is old (CatalogSync), never on every tab switch.
+    // The key's own value is used (not the state read later), so this runs once per showing.
+    val ready = webReady
+    LaunchedEffect(ready) {
+        if (ready && viewModel.onCoursesShown(NetworkState.isOnline(context))) {
+            viewModel.loadingCourses()
+            webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+        }
+    }
+    val listState = rememberLazyListState(state.scrollIndex, state.scrollOffset)
+    DisposableEffect(Unit) {
+        onDispose {
+            viewModel.saveScroll(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            viewModel.onScreenDisposed()
+        }
+    }
     val closePopupWindow = remember {
         Runnable {
             popupGate.disarm()
@@ -202,6 +226,7 @@ fun BlackboardCatalogScreen(
                             enabled = !state.busy,
                             onClick = {
                                 // Course list first, then the modules that are open.
+                                viewModel.setOffline(!NetworkState.isOnline(context))
                                 viewModel.refreshAll()
                                 webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
                             },
@@ -302,10 +327,8 @@ fun BlackboardCatalogScreen(
                             }
                         }
                         doOnLayout {
-                            if (it.width > 0 && it.height > 0) {
-                                viewModel.loadingCourses()
-                                loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
-                            }
+                            // Ultra needs a laid-out page; whether to read at all is decided below.
+                            if (it.width > 0 && it.height > 0) webReady = true
                         }
                     }
                     FrameLayout(context).apply {
@@ -318,9 +341,11 @@ fun BlackboardCatalogScreen(
                 Surface(Modifier.fillMaxSize()) {
                     CatalogContent(
                         state = state,
+                        listState = listState,
                         onQuery = viewModel::query,
                         onConnect = onConnect,
                         onRefresh = {
+                            viewModel.setOffline(!NetworkState.isOnline(context))
                             viewModel.refreshAll()
                             webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
                         },
@@ -329,7 +354,7 @@ fun BlackboardCatalogScreen(
                             if (!viewModel.state.value.busy) viewModel.takeNextScan()?.let(loadModule)
                         },
                         onToggleModule = { course ->
-                            if (viewModel.toggleExpanded(course.id)) {
+                            if (viewModel.toggleExpanded(course.id, NetworkState.isOnline(context))) {
                                 if (viewModel.state.value.busy) viewModel.enqueueScan(course.id) else loadModule(course.id)
                             }
                         },
@@ -389,6 +414,7 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onP
 @Composable
 private fun CatalogContent(
     state: BlackboardCatalogState,
+    listState: LazyListState,
     onQuery: (String) -> Unit,
     onConnect: () -> Unit,
     onRefresh: () -> Unit,
@@ -415,8 +441,11 @@ private fun CatalogContent(
     } else {
         emptyList()
     }
-    PullToRefreshBox(isRefreshing = state.busy, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
+    // The pull indicator is for a refresh the student asked for; background reads
+    // only show the thin bar under the header, the list stays usable.
+    PullToRefreshBox(isRefreshing = state.manualRefresh && state.busy, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -436,6 +465,7 @@ private fun CatalogContent(
                 val newTotal = state.snapshot.newIds.size
                 Text(
                     buildString {
+                        if (state.offline) append("Offline · ")
                         append(state.snapshot.lastRefreshedAt?.let { "Updated ${RelativeTime.format(it, now).replaceFirstChar(Char::lowercase)}" } ?: "Not updated yet")
                         if (newTotal > 0) append(" · $newTotal new")
                     },
@@ -461,12 +491,13 @@ private fun CatalogContent(
             item {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Blackboard could not be read", style = MaterialTheme.typography.titleSmall)
+                        Text(if (state.offline) "You are offline" else "Blackboard could not be read", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "Your session may have expired. Sign in again; the courses shown below come from the last update.",
+                            if (state.offline) "The courses below come from the last update. Refresh when you are back online."
+                            else "Your session may have expired. Sign in again; the courses shown below come from the last update.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                        Button(onClick = onConnect) { Text("Connect Blackboard") }
+                        if (!state.offline) Button(onClick = onConnect) { Text("Connect Blackboard") }
                     }
                 }
             }

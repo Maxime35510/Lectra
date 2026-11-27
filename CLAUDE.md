@@ -55,8 +55,8 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
 - Roadmap (details in docs/ROADMAP.md): 1 to 6 done (app + CI, signing,
   Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
   downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.2
-  Acquisition Engine current; 7.3 Courses cache and per-account Drive folders
-  documented only) · 8 Live Classes & Schedule (with the intelligent
+  Acquisition Engine accepted technically, real download still blocked and a
+  priority; 7.3 Courses cache and per-account Drive folders done) · 8 Live Classes & Schedule (with the intelligent
   calendar) · 9 Attendance Assistant · 10 Multi-University Support · 11 Google
   Drive Production · 12 Reliability, Security and Public Release.
 - Work on a dedicated branch per phase; never merge a PR without the owner's
@@ -87,6 +87,13 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   provider (`files/debug_sim_collaborate/`) and an offer probe; release
   builds compile stubs. Inside a cancelled coroutine, keep all cleanup in one
   `withContext(NonCancellable)` block (a dispatcher switch skips the rest).
+- Phase 7.3 (docs/PHASE_7_3.md): Courses reads Blackboard only through
+  `catalog/CatalogSync` (module list > 6 h, module > 30 min, never offline,
+  no retry within 5 min; manual refresh always). Do not reintroduce a read on
+  every showing of the tab. Blackboard's session expires after about 3 hours
+  without activity (sliding expiry in `BbRouter`); it survives force-stop.
+  Debug-only diagnostics: `files/debug_cookie_report` (cookie metadata, never
+  values) and `LectraPerf` timings.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production

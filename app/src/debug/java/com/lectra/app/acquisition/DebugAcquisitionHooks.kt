@@ -85,6 +85,30 @@ private class Simulated(private val dir: File) : SimulatedCollaborate {
         )
     }
 
+    override fun verifyDownload(file: File) {
+        val source = File(dir, if (file.name.endsWith(".vtt")) "source.vtt" else "source.mp4")
+        val got = sha256(file)
+        val expected = sha256(source)
+        val same = file.length() == source.length() && got == expected
+        android.util.Log.i(
+            "LectraSim",
+            "download check: size ${file.length()} / source ${source.length()}, sha256 $got / source $expected → ${if (same) "IDENTICAL" else "DIFFERENT"}",
+        )
+    }
+
+    private fun sha256(file: File): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(1 shl 20)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     override fun provider(recordingId: String): RecordingProvider = object : RecordingProvider {
         override suspend fun offer(kind: OfferKind): OfferResult = synchronized(this@Simulated) {
             when {

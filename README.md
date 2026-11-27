@@ -103,6 +103,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
 - [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
 - [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.2 acquisition engine (resumable background downloads, authorization model), Share import, captions, duplicates and remaining limits.
+- [docs/PHASE_7_3.md](docs/PHASE_7_3.md): Courses cache and performance (before/after measurements), one Google Drive folder per account, Blackboard session persistence.
 - [docs/FEATURE_BACKLOG.md](docs/FEATURE_BACKLOG.md): approved future features (calendar, player, search, multi-institution…), not yet developed.
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.

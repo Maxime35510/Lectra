@@ -65,11 +65,15 @@ URL, token or external software for the user.
   provider; the real Collaborate download remains to be validated on a
   recording whose download the provider offers.
 
-### Phase 7.3: UX follow-ups (documented, not started)
+### Phase 7.3: UX follow-ups (implemented, 28 November 2026)
 
-Courses cache and performance; one Google Drive folder per account in
-Settings. Details in [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md) §B. Starts only
-after the owner validates Phase 7.2.
+Courses cache and performance (no read on every tab switch, background
+reads only when needed, open modules and scroll kept, offline), one Google
+Drive folder per account in Settings, Blackboard session persistence
+checked (normal 3-hour inactivity expiry, no regression), integrity after
+resume. Details in [PHASE_7_3.md](PHASE_7_3.md). Phase 7.2 is accepted
+technically; the real Blackboard download stays a priority, blocked by
+`canDownload = false`.
 
 ## Phase 8: Live Classes & Schedule
 

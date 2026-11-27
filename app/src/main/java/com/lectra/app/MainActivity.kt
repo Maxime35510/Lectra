@@ -76,6 +76,7 @@ import com.lectra.app.ui.web.BlackboardBrowserScreen
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.SessionProbe
+import com.lectra.app.web.DebugSessionHooks
 import com.lectra.app.work.JobStatus
 import com.lectra.app.work.DuplicateCheck
 import com.lectra.app.catalog.AccountKey
@@ -399,6 +400,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Debug builds only: cookie metadata (never values) for session diagnostics.
+        DebugSessionHooks.reportIfRequested(this)
         // Debug builds only (a stub returns null in release): one diagnostic
         // run of the real off-screen Collaborate offer, logging only its category.
         DebugAcquisitionHooks.takeProbe(this)?.let { (course, recording) ->

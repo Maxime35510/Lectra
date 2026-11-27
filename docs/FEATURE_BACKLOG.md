@@ -12,11 +12,12 @@ investigation.
 See [PHASE_7.md](PHASE_7.md) for the investigation and the engine. Summary in
 [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-## B. UX improvements after acquisition (Phase 7.3, documented only)
+## B. UX improvements after acquisition (Phase 7.3)
 
-Not to be implemented before the owner validates Phase 7.2.
+Approved and done on 28 November 2026. The analysis below is kept as the
+record of what was wrong.
 
-### B1. Courses: cache and performance — Partially implemented
+### B1. Courses: cache and performance — Implemented and tested in Phase 7.3 ([PHASE_7_3.md](PHASE_7_3.md)); per-institution separation waits for Phase 10
 
 What exists (checked 27 November 2026): `CatalogStore` keeps one catalog file
 per Blackboard account (hashed key) and `BlackboardCatalogViewModel` shows
@@ -41,7 +42,7 @@ Target (fix the existing cache rather than recreate it):
 - Keep the cache on a network error (already); usable offline.
 - Separate caches per institution **and** account (today: per account only).
 
-### B2. Google Drive: one folder per account — Partially implemented
+### B2. Google Drive: one folder per account — Implemented and tested in Phase 7.3 ([PHASE_7_3.md](PHASE_7_3.md))
 
 What exists: `DriveAccountsStore` already stores a folder ID and name **per
 Google account** (Phase 6), each job keeps the account and folder it was
