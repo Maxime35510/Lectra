@@ -111,8 +111,10 @@ object RecordingStatuses {
         jobs: List<JobRecord>,
         accountKey: String?,
         acquisitionSupported: Boolean = RecordingAccess.ACQUISITION_SUPPORTED,
-    ): Boolean = AccountKey.isKnown(accountKey) &&
-        of(recording, jobs, accountKey, acquisitionSupported) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED)
+    ): Boolean = AccountKey.isKnown(accountKey) && acquisitionSupported &&
+        recording.authorizedDownload == Availability.AVAILABLE &&
+        // A completed recording can be processed again after a confirmation in New lecture.
+        of(recording, jobs, accountKey, acquisitionSupported) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED, RecordingStatus.COMPLETED)
 }
 
 /**

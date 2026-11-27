@@ -1,8 +1,11 @@
 # Lectra roadmap
 
-Approved by the owner on 26 November 2026. Work strictly phase by phase: a
-phase starts only after the owner approves it, and ends with its acceptance
-criteria reported as pass/fail with evidence (executed vs assumed).
+Approved by the owner on 26 November 2026, updated on 27 November 2026 with
+the definitive vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)). Work strictly
+phase by phase: a phase starts only after the owner approves it, and ends with
+its acceptance criteria reported as pass/fail with evidence (executed vs
+assumed). Approved features without a phase yet are kept in
+[FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 
 ## Done
 
@@ -36,13 +39,44 @@ a transcript, saved on the phone or in Google Drive.
   respecting Android limits, network preferences, free space, the Blackboard
   session and download permissions, never running the same job twice.
 
-Status: partially implemented in Phase 7.1; direct acquisition is coded for
-allowed recordings but remains unverified and blocked on the three observed
-recordings' `canDownload = false` setting. See [PHASE_7.md](PHASE_7.md)
-and [PROJECT_STATUS.md](PROJECT_STATUS.md). Phase 8 requires explicit owner
-approval.
+Status: Phase 7 and 7.1 partially implemented; **Phase 7.2 (current)**: engine implemented and tested with synthetic media; real Collaborate download blocked by `canDownload = false`.
+See [PHASE_7.md](PHASE_7.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+### Phase 7.2: Recording Acquisition Engine (current, top priority)
+
+The built-in download of recordings is the main reason Lectra exists. Target
+flow: Courses → select recordings → Video/Audio/Transcript → Phone/Drive/Both
+→ Start processing → background work → notification. No DevTools, technical
+URL, token or external software for the user.
+
+- Acquisition is a stage of the job itself, in the existing foreground
+  service and queue (not tied to a screen).
+- Real progress, ETA, cancel, resume after interruption (HTTP range requests
+  on a freshly offered download), expired links (a fresh offer from the
+  provider's own action, never a replayed token), file verification,
+  duplicate prevention, cleanup of temporary files.
+- Officially offered captions acquired and converted without Whisper.
+- Authorization model: technical availability, student authentication,
+  institutional authorization, provider download options and real access
+  controls are distinguished (PHASE_7.md). Lectra never forces `canDownload`,
+  never uses a playback URL as a download source, never bypasses DRM or
+  access controls.
+- Validated with authorized synthetic media through a debug-only simulated
+  provider; the real Collaborate download remains to be validated on a
+  recording whose download the provider offers.
+
+### Phase 7.3: UX follow-ups (documented, not started)
+
+Courses cache and performance; one Google Drive folder per account in
+Settings. Details in [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md) §B. Starts only
+after the owner validates Phase 7.2.
 
 ## Phase 8: Live Classes & Schedule
+
+Includes the **Intelligent Student Calendar** (local analysis of Blackboard
+calendars and of PDF/Excel/Word/image timetables, deterministic extraction
+and local OCR first, preview and confirmation, never invented times) — see
+FEATURE_BACKLOG.md §D4 — and the Notification Center basics (§D6).
 
 Scheduled Collaborate sessions, available times, the Join session button,
 upcoming and currently accessible sessions, direct access, notifications
@@ -69,6 +103,12 @@ or automate attendance. Without an official integration, keep reminders and
 opening Qwickly only; this must not block a release.
 
 ## Phase 10: Multi-University Support
+
+First-launch choice "PSB Academy — Tested institution" / "Other institution",
+Institution Manager, institution profiles, isolated sessions, cookies,
+accounts and caches, Ultra/Original detection, provider adapters
+(Collaborate, Panopto, Kaltura, Microsoft Stream designed for, not claimed),
+strict SSO redirect validation. Details in FEATURE_BACKLOG.md §C.
 
 PSB Academy as reference institution; choice of institution; adding other
 Blackboard domains; institutional authentication; Collaborate regions
@@ -98,3 +138,9 @@ guide; privacy policy; GitHub Releases with signed APK and checksum; update
 detection and installation with user confirmation; alpha with a few PSB
 students, student beta, first stable public release. The development
 repository is not made public without the owner's authorization.
+
+## Later phases (order to be approved)
+
+Intelligent Lecture Player, Global Search, Blackboard Course Resources and
+Study Package, Automatic Recording Processing, Offline Mode and the other
+improvements of FEATURE_BACKLOG.md §D. Each gets its own phase.

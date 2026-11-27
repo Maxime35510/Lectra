@@ -77,7 +77,8 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
                 JobStatus.RUNNING -> ProcessingService.cancel(getApplication(), job.id)
                 JobStatus.QUEUED -> {
                     repository().update(job.id) { it.copy(status = JobStatus.CANCELLED, finishedAt = System.currentTimeMillis()) }
-                    releaseSource(job)
+                    // A recording not downloaded yet may have a partial file: cancelling cleans it up.
+                    releaseSource(job, deletePrivateCopy = job.awaitingAcquisition)
                 }
                 else -> Unit
             }
@@ -102,7 +103,7 @@ class DownloadsViewModel(application: Application) : AndroidViewModel(applicatio
     /** Runs a failed (or cancelled) job again from the start. */
     fun retry(job: JobRecord) {
         viewModelScope.launch {
-            val readable = withContext(Dispatchers.IO) {
+            val readable = job.awaitingAcquisition || withContext(Dispatchers.IO) {
                 if (job.sourceKind == SourceKind.SUBTITLES) {
                     runCatching { getApplication<Application>().contentResolver.openInputStream(job.sourceUri.toUri())?.close() != null }.getOrDefault(false)
                 } else {

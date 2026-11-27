@@ -14,6 +14,8 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
+import com.lectra.app.acquisition.AcquisitionException
+import com.lectra.app.acquisition.RecordingAcquisition
 import com.lectra.app.media.MediaException
 import com.lectra.app.media.MediaJobSpec
 import com.lectra.app.media.MediaOutput
@@ -175,7 +177,7 @@ class ProcessingService : Service() {
     private suspend fun runOne(repository: JobRepository, queued: JobRecord) {
         val pipeline = MediaPipeline(applicationContext)
         val preferences = DataStorePreferencesStore(applicationContext)
-        val record = repository.update(queued.id) {
+        var record = repository.update(queued.id) {
             it.copy(status = JobStatus.RUNNING, startedAt = it.startedAt ?: System.currentTimeMillis(), message = null)
         } ?: return
         val resume = withContext(Dispatchers.IO) { pipeline.checkpoint(record.id) }
@@ -191,6 +193,10 @@ class ProcessingService : Service() {
             // Processing already succeeded: only the Google Drive upload is left (no new Whisper run).
             uploadStage(repository, record)
             return
+        }
+        if (record.awaitingAcquisition) {
+            // Phase 7.2: download the recording Blackboard offers before processing it.
+            record = acquire(repository, record) ?: return
         }
         setForegroundType(processingType())
         try {
@@ -282,6 +288,89 @@ class ProcessingService : Service() {
         } catch (e: Exception) {
             finish(repository, record, JobOutcome.FAILED, "Processing failed (${e.javaClass.simpleName}).", listOfNotNull(pipeline.lastPartialTranscript))
         }
+    }
+
+    /**
+     * Acquisition stage (Phase 7.2): obtains the recording (or its captions)
+     * through the provider's own download offer, with resume after a cut.
+     * Returns the updated job, or null when the job stopped here (its status
+     * and message are then saved).
+     */
+    private suspend fun acquire(repository: JobRepository, record: JobRecord): JobRecord? {
+        setForegroundType(ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        val preferences = DataStorePreferencesStore(applicationContext).preferences.first()
+        val totalMs = record.durationUs / 1000
+        val transcribe = MediaOutput.TRANSCRIPT_TXT in record.outputs && record.sourceKind == SourceKind.MEDIA
+        val later = MediaOutput.entries.filter { it in record.outputs || (transcribe && it == MediaOutput.WHISPER_WAV) }.map(::kindOf)
+        currentStep = null
+        publish {
+            it.copy(
+                stage = JobStage.DOWNLOADING_RECORDING, stageProgress = 0f, overallProgress = 0f,
+                stageRemainingMs = null, totalRemainingMs = null, bytesDone = 0, bytesTotal = 0,
+            )
+        }
+        try {
+            val acquired = RecordingAcquisition.run(
+                context = applicationContext,
+                job = record,
+                transferAllowed = { !preferences.wifiOnly || !isMeteredNetwork() },
+                onOffer = { publish { it.copy(stage = JobStage.DOWNLOADING_RECORDING, stageRemainingMs = null) } },
+                onProgress = { done, total ->
+                    val fraction = if (total != null && total > 0) (done.toFloat() / total).coerceIn(0f, 1f) else 0f
+                    val remaining = if (total != null && total > 0) estimate(StageKind.RECORDING_DOWNLOAD, fraction) else null
+                    publish {
+                        it.copy(
+                            stage = JobStage.DOWNLOADING_RECORDING, stageProgress = fraction, overallProgress = fraction,
+                            bytesDone = done, bytesTotal = total ?: 0, stageRemainingMs = remaining,
+                            totalRemainingMs = EtaPlanner.globalRemainingMs(remaining, later, totalMs, preferences.speeds),
+                        )
+                    }
+                },
+            )
+            return withContext(NonCancellable) {
+                repository.update(record.id) {
+                    it.copy(acquisition = AcquisitionState.DONE, durationUs = acquired.durationUs ?: it.durationUs)
+                }
+            }
+        } catch (e: Throwable) {
+            // One NonCancellable block for all cleanup: after a cancellation, any
+            // dispatcher switch would otherwise throw again on its way back and
+            // skip saving the job's outcome.
+            withContext(NonCancellable) {
+                when {
+                    e is SystemInterruption ->
+                        finish(repository, record, JobOutcome.INTERRUPTED, "${e.message} The download continues where it stopped.", emptyList())
+                    e is CancellationException -> {
+                        // Cancel means stop and clean up: the partial download is deleted; Retry downloads again.
+                        withContext(Dispatchers.IO) { SharedImports.delete(applicationContext, record.sourceUri) }
+                        finish(repository, record, JobOutcome.CANCELLED, null, emptyList())
+                    }
+                    e is AcquisitionException && e.reason == AcquisitionException.Reason.WAITING_FOR_WIFI ->
+                        waitForWifi(repository, record, e.message)
+                    e is AcquisitionException && e.reason == AcquisitionException.Reason.NETWORK ->
+                        finish(repository, record, JobOutcome.INTERRUPTED, e.message, emptyList())
+                    e is AcquisitionException -> {
+                        if (e.reason == AcquisitionException.Reason.INVALID_FILE || e.reason == AcquisitionException.Reason.NOT_ALLOWED) {
+                            withContext(Dispatchers.IO) { SharedImports.delete(applicationContext, record.sourceUri) }
+                        }
+                        finish(repository, record, JobOutcome.FAILED, e.message, emptyList())
+                    }
+                    e is Exception ->
+                        finish(repository, record, JobOutcome.FAILED, "The recording could not be downloaded (${e.javaClass.simpleName}).", emptyList())
+                    else -> throw e
+                }
+            }
+        }
+        return null
+    }
+
+    /** "Wi-Fi only" and a metered network: the job waits; it starts again on Wi-Fi (Downloads) with its partial file. */
+    private suspend fun waitForWifi(repository: JobRepository, record: JobRecord, message: String?) = withContext(NonCancellable) {
+        repository.update(record.id) { it.copy(status = JobStatus.WAITING_FOR_WIFI, message = message, finishedAt = null) }
+        latest = latest.copy(running = false, outcome = JobOutcome.INTERRUPTED, message = message, stageRemainingMs = null, totalRemainingMs = null)
+        val final = latest
+        ProcessingJobs.update { final }
+        notifyFinished()
     }
 
     /** Processing succeeded: the source is no longer needed; upload to Drive or finish. */

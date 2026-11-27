@@ -365,8 +365,11 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onP
                 }
             }
             val notAllowed = selected.count { it.authorizedDownload == Availability.UNAVAILABLE }
+            val allowed = selected.count { it.authorizedDownload == Availability.AVAILABLE }
             Text(
                 when {
+                    queueable < selected.size && allowed == selected.size ->
+                        "Some of these recordings are already in Downloads. Remove them from the selection to continue."
                     notAllowed == selected.size ->
                         "Your instructor has not allowed downloads for ${if (selected.size == 1) "this recording" else "these recordings"}, " +
                             "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue. You can still open them in the player."
@@ -397,7 +400,7 @@ private fun CatalogContent(
 ) {
     val query = state.query.trim()
     val modules = state.courses.mapNotNull { course ->
-        val recordings = state.snapshot.recordings[course.id].orEmpty()
+        val recordings = state.recordingsOf(course.id)
         val matching = recordings.filter { query.isEmpty() || it.title.contains(query, true) || it.date.contains(query, true) }
         when {
             query.isEmpty() || course.name.contains(query, true) -> course to recordings
@@ -535,7 +538,7 @@ private fun ModuleCard(
     onOpen: (BlackboardRecording) -> Unit,
     onUse: (BlackboardRecording) -> Unit,
 ) {
-    val count = state.snapshot.recordingCount(course.id)
+    val count = state.recordingCount(course.id)
     val newCount = state.snapshot.newCount(course.id)
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)) {
         Row(

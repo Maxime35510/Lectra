@@ -42,7 +42,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
+import com.lectra.app.acquisition.AcquisitionRules
+import com.lectra.app.acquisition.OfferKind
+import com.lectra.app.work.AcquisitionState
 import java.io.InputStreamReader
 import java.util.UUID
 
@@ -335,71 +337,93 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Queues a private MP4 obtained through Collaborate's own allowed download action. */
-    fun enqueueAcquiredRecording(
-        recording: BlackboardRecording,
+    /**
+     * Phase 7.2: adds one job per allowed recording to the queue at once. Each
+     * job downloads its recording through Collaborate's own download offer in
+     * the background service, then is processed like any other job. Recordings
+     * whose download the provider does not allow are never queued; recordings
+     * already in Downloads are skipped. [allowAgain] lists recordings the
+     * student confirmed to process again. Returns through [onDone] the number of
+     * jobs queued and the problems met.
+     */
+    fun enqueueRecordings(
+        recordings: List<BlackboardRecording>,
         accountKey: String?,
-        file: Uri,
         outputs: OutputSelection,
         destination: StorageDestination,
-        onQueued: () -> Unit,
-        onError: (String) -> Unit,
+        allowAgain: Set<String>,
+        onDone: (queued: Int, problem: String?) -> Unit,
     ) {
         viewModelScope.launch {
             val app = getApplication<Application>()
-            var committed = false
             try {
-                if (recording.authorizedDownload != com.lectra.app.model.Availability.AVAILABLE || !AccountKey.isKnown(accountKey) ||
-                    !SharedImports.isPrivateCopy(app, file)
-                ) throw MediaException("This recording cannot be queued from Blackboard.")
+                if (!AccountKey.isKnown(accountKey)) throw MediaException("Reconnect Blackboard to confirm your account.")
                 val wanted = listOfNotNull(
                     MediaOutput.VIDEO_MP4.takeIf { outputs.video },
                     MediaOutput.AUDIO_M4A.takeIf { outputs.audio },
                     MediaOutput.TRANSCRIPT_TXT.takeIf { outputs.transcript },
                 ).toSet()
                 if (wanted.isEmpty()) throw MediaException("Choose at least one output.")
-                val probe = withContext(Dispatchers.IO) { MediaProbe.probe(app, file) }
-                val unsupported = wanted.firstOrNull { MediaCapabilities.availability(probe, it) !is OutputAvailability.Available }
-                if (unsupported != null) throw MediaException("This recording does not support ${unsupported.label} on this phone.")
-                val key = DuplicateCheck.recording(accountKey!!, recording.id)
-                val repo = JobRepository.get(app)
-                if (DuplicateCheck.find(repo.jobs.value, key, wanted) is DuplicateCheck.Result.InProgress) {
-                    throw MediaException("This recording is already in Downloads.")
-                }
                 val s = _state.value
                 val driveAccount = s.drive.activeAccount.takeIf { destination.usesGoogleDrive }
                 if (destination.usesGoogleDrive && driveAccount == null) throw MediaException("Connect Google Drive first.")
-                val record = JobRecord(
-                    id = UUID.randomUUID().toString(),
-                    title = recording.title,
-                    sourceUri = file.toString(),
-                    displayName = FileNames.sanitizeBase(recording.title).take(100) + ".mp4",
-                    outputs = wanted,
-                    destination = destination,
-                    folderUri = s.preferences.folderUri,
-                    durationUs = probe.durationUs,
-                    accountKey = accountKey,
-                    recordingId = recording.id,
-                    allowModelDownload = true,
-                    createdAt = System.currentTimeMillis(),
-                    googleAccount = driveAccount?.email,
-                    driveRootId = driveAccount?.folderId,
-                    driveRootName = driveAccount?.let { it.folderName ?: "My Drive/${DriveNames.ROOT}" },
-                    deleteLocalAfterUpload = destination == StorageDestination.GOOGLE_DRIVE && s.preferences.deleteAfterUpload,
-                    courseId = recording.courseId,
-                    courseName = recording.courseName,
-                    fingerprint = key,
-                    recordedAt = recording.date,
-                    privateSource = true,
+                val repo = JobRepository.get(app)
+                var queued = 0
+                var skipped = 0
+                for (recording in recordings.distinctBy { it.id }) {
+                    if (recording.authorizedDownload != com.lectra.app.model.Availability.AVAILABLE) { skipped++; continue }
+                    val key = DuplicateCheck.recording(accountKey!!, recording.id)
+                    when (DuplicateCheck.find(repo.jobs.value, key, wanted)) {
+                        is DuplicateCheck.Result.InProgress -> { skipped++; continue }
+                        is DuplicateCheck.Result.AlreadyDone -> if (recording.id !in allowAgain) { skipped++; continue }
+                        DuplicateCheck.Result.None -> Unit
+                    }
+                    val id = UUID.randomUUID().toString()
+                    val kind = AcquisitionRules.kind(wanted, recording.captions)
+                    val captions = kind == OfferKind.CAPTIONS
+                    val file = java.io.File(java.io.File(SharedImports.dir(app), id), if (captions) AcquisitionRules.CAPTIONS_FILE else AcquisitionRules.RECORDING_FILE)
+                    val base = FileNames.sanitizeBase(recording.title).take(100)
+                    repo.add(
+                        JobRecord(
+                            id = id,
+                            title = recording.title,
+                            sourceUri = android.net.Uri.fromFile(file).toString(),
+                            displayName = base + if (captions) ".vtt" else ".mp4",
+                            outputs = wanted,
+                            destination = destination,
+                            folderUri = s.preferences.folderUri,
+                            durationUs = (AcquisitionRules.parseDurationMs(recording.duration) ?: 0L) * 1000,
+                            accountKey = accountKey,
+                            recordingId = recording.id,
+                            allowModelDownload = true,
+                            createdAt = System.currentTimeMillis(),
+                            googleAccount = driveAccount?.email,
+                            driveRootId = driveAccount?.folderId,
+                            driveRootName = driveAccount?.let { it.folderName ?: "My Drive/${DriveNames.ROOT}" },
+                            deleteLocalAfterUpload = destination == StorageDestination.GOOGLE_DRIVE && s.preferences.deleteAfterUpload,
+                            courseId = recording.courseId,
+                            courseName = recording.courseName,
+                            fingerprint = key,
+                            recordedAt = recording.date,
+                            privateSource = true,
+                            sourceKind = if (captions) SourceKind.SUBTITLES else SourceKind.MEDIA,
+                            acquisition = AcquisitionState.PENDING,
+                        ),
+                    )
+                    queued++
+                }
+                if (queued > 0) runCatching { ProcessingService.startQueue(app) }
+                onDone(
+                    queued,
+                    when {
+                        queued == 0 -> "These recordings are already in Downloads or cannot be downloaded."
+                        skipped > 0 -> "$skipped recording${if (skipped == 1) " was" else "s were"} skipped (already in Downloads or not allowed)."
+                        else -> null
+                    },
                 )
-                repo.add(record)
-                committed = true
-                runCatching { ProcessingService.startQueue(app) }
-                onQueued()
             } catch (e: Exception) {
-                if (!committed) withContext(NonCancellable + Dispatchers.IO) { SharedImports.delete(app, file.toString()) }
                 if (e is CancellationException) throw e
-                onError(if (e is MediaException) e.message ?: "The recording could not be processed." else "The recording could not be queued (${e.javaClass.simpleName}).")
+                onDone(0, if (e is MediaException) e.message else "The recordings could not be queued (${e.javaClass.simpleName}).")
             }
         }
     }

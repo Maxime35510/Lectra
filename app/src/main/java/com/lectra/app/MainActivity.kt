@@ -13,6 +13,13 @@ import com.lectra.app.ui.settings.DriveActions
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.widget.Toast
+import android.util.Log
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.lectra.app.acquisition.CollaborateOffer
+import com.lectra.app.acquisition.DebugAcquisitionHooks
+import com.lectra.app.acquisition.OfferKind
 import com.lectra.app.storage.SharedImports
 import com.lectra.app.transcription.SubtitleConverter
 import android.webkit.CookieManager
@@ -161,8 +168,6 @@ class MainActivity : ComponentActivity() {
                 var playerVisible by remember { mutableStateOf(false) }
                 var setupOpen by rememberSaveable { mutableStateOf(false) }
                 var pendingRecordings by remember { mutableStateOf<List<com.lectra.app.model.BlackboardRecording>>(emptyList()) }
-                var batchAutoStart by remember { mutableStateOf(false) }
-                var recordingSpec by remember { mutableStateOf<Pair<com.lectra.app.model.OutputSelection, com.lectra.app.model.StorageDestination>?>(null) }
                 var transcriptJobId by rememberSaveable { mutableStateOf<String?>(null) }
                 var autoShareJobId by remember { mutableStateOf<String?>(null) }
                 val shareRequest by shareTranscriptRequests.collectAsStateWithLifecycle()
@@ -245,7 +250,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             }
                         } ?: DuplicateCheck.Result.None,
-                        autoStartRecording = batchAutoStart,
+                        extraRecordings = pendingRecordings.size,
                         outputs = main.outputs,
                         queueBusy = live.running || downloads.queuedIds.isNotEmpty(),
                         onToggle = viewModel::onOutputToggled,
@@ -261,37 +266,28 @@ class MainActivity : ComponentActivity() {
                                 tab = AppTab.DOWNLOADS
                             }
                         },
-                        onAcquiredRecording = { file, onError ->
-                            main.selectedRecording?.let { recording ->
-                                mediaViewModel.enqueueAcquiredRecording(
-                                    recording = recording,
+                        onStartRecordings = { again, onProblem ->
+                            main.selectedRecording?.let { first ->
+                                val all = listOf(first) + pendingRecordings
+                                mediaViewModel.enqueueRecordings(
+                                    recordings = all,
                                     accountKey = catalog.accountKey,
-                                    file = file,
-                                    outputs = recordingSpec?.first ?: main.outputs,
-                                    destination = recordingSpec?.second ?: main.destination,
-                                    onQueued = {
-                                        val next = pendingRecordings.firstOrNull()
-                                        if (next != null) {
-                                            pendingRecordings = pendingRecordings.drop(1)
-                                            batchAutoStart = true
-                                            viewModel.onRecordingSelected(next)
-                                        } else {
-                                            batchAutoStart = false
-                                            recordingSpec = null
-                                            viewModel.clearRecording()
-                                            setupOpen = false
-                                            tab = AppTab.DOWNLOADS
-                                        }
-                                    },
-                                    onError = onError,
-                                )
+                                    outputs = main.outputs,
+                                    destination = main.destination,
+                                    allowAgain = if (again) all.map { it.id }.toSet() else emptySet(),
+                                ) { queued, problem ->
+                                    if (queued > 0) {
+                                        pendingRecordings = emptyList()
+                                        viewModel.clearRecording()
+                                        setupOpen = false
+                                        tab = AppTab.DOWNLOADS
+                                    }
+                                    problem?.let { if (queued == 0) onProblem(it) else Toast.makeText(this@MainActivity, it, Toast.LENGTH_LONG).show() }
+                                }
                             }
                         },
-                        onAcquisitionStarted = { if (recordingSpec == null) recordingSpec = main.outputs to main.destination },
                         onClose = {
                             pendingRecordings = emptyList()
-                            batchAutoStart = false
-                            recordingSpec = null
                             mediaViewModel.clear()
                             viewModel.clearRecording()
                             setupOpen = false
@@ -358,8 +354,6 @@ class MainActivity : ComponentActivity() {
                                     onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
                                     onUseRecording = { recording ->
                                         pendingRecordings = emptyList()
-                                        batchAutoStart = false
-                                        recordingSpec = null
                                         mediaViewModel.clear()
                                         viewModel.onRecordingSelected(recording)
                                         setupOpen = true
@@ -369,8 +363,6 @@ class MainActivity : ComponentActivity() {
                                         if (first != null) {
                                             mediaViewModel.clear()
                                             pendingRecordings = recordings.drop(1)
-                                            batchAutoStart = false
-                                            recordingSpec = null
                                             viewModel.onRecordingSelected(first)
                                             setupOpen = true
                                         }
@@ -401,6 +393,18 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Debug builds only (a stub returns null in release): one diagnostic
+        // run of the real off-screen Collaborate offer, logging only its category.
+        DebugAcquisitionHooks.takeProbe(this)?.let { (course, recording) ->
+            lifecycleScope.launch {
+                val result = runCatching { CollaborateOffer.request(this@MainActivity, course, recording, OfferKind.RECORDING) }
+                Log.i("LectraProbe", "Collaborate offer: ${result.getOrNull() ?: result.exceptionOrNull()?.javaClass?.simpleName}")
             }
         }
     }

@@ -1,15 +1,21 @@
 # CLAUDE.md — Lectra
 
-Lectra is a free Android app, specialised in Blackboard, that turns a
-student's Blackboard lecture recordings into study material (timestamped
-transcripts, optionally audio and video), stored on the phone and/or Google
-Drive. First compatible institution: PSB Academy (Coventry University).
-Tagline: "From lectures to knowledge."
+Lectra is a free Android app exclusively for Blackboard, for students
+worldwide ("The student companion for Blackboard"). It first turns long
+Blackboard lecture recordings into video, audio and timestamped transcripts,
+stored on the phone and/or Google Drive, for revision with the student's own
+AI assistant; later it helps follow courses (resources, calendar, live
+classes, notifications). Free, no ads, no subscription, no permanent server,
+local AI. Reference institution: PSB Academy (Coventry University); the
+architecture is multi-institution. Tagline: "From lectures to knowledge."
 
 **Read first, every session:** [docs/PRODUCT_VISION.md](docs/PRODUCT_VISION.md)
 (mission, principles, excluded features), [docs/ROADMAP.md](docs/ROADMAP.md)
 (approved phases) and [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md)
-(what really works, bugs, blockers, next action). The versioned documents are
+(what really works, bugs, blockers, next action); approved future features
+are in [docs/FEATURE_BACKLOG.md](docs/FEATURE_BACKLOG.md) (never build them
+before their phase). Status words: Implemented, Tested, Partially
+implemented, Planned, Blocked, Requires investigation. The versioned documents are
 the source of truth, not the memory of earlier sessions. Update
 PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
 
@@ -48,9 +54,11 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   assumed.
 - Roadmap (details in docs/ROADMAP.md): 1 to 6 done (app + CI, signing,
   Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
-  downloads manager, Google Drive) · 7 Blackboard Recording Engine · 8 Live
-  Classes & Schedule · 9 Attendance Assistant · 10 Multi-University Support ·
-  11 Google Drive Production · 12 Reliability, Security and Public Release.
+  downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.2
+  Acquisition Engine current; 7.3 Courses cache and per-account Drive folders
+  documented only) · 8 Live Classes & Schedule (with the intelligent
+  calendar) · 9 Attendance Assistant · 10 Multi-University Support · 11 Google
+  Drive Production · 12 Reliability, Security and Public Release.
 - Work on a dedicated branch per phase; never merge a PR without the owner's
   approval.
 - Never claim that Blackboard or provider media detection/download works
@@ -69,6 +77,16 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   the owner's recordings, and no captions exist. Lectra shows that flag and
   never downloads when it is false or unknown. The download item is hidden on
   devices Collaborate classifies as mobile.
+- Phase 7.2 (docs/PHASE_7.md §7.2): acquisition is a background stage of the
+  job (`acquisition/`: `CollaborateOffer` off-screen WebView clicking
+  Collaborate's own Download action, `ResumableDownloader` with Range /
+  If-Range, fresh offers for expired links, verification). Technical
+  availability (a signed CDN URL, JDownloader) is not permission: never use a
+  playback URL as a download source, never alter `canDownload`, never replay
+  tokens. Offered URLs stay in memory only. Debug builds have a simulated
+  provider (`files/debug_sim_collaborate/`) and an offer probe; release
+  builds compile stubs. Inside a cancelled coroutine, keep all cleanup in one
+  `withContext(NonCancellable)` block (a dispatcher switch skips the rest).
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production

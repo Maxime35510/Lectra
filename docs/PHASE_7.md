@@ -338,3 +338,189 @@ showed three recordings in the relevant module, all labelled **Download not
 allowed**. Selecting one displayed **Process selected** disabled; tapping it
 did not open New lecture. Settings still displayed Google Drive as connected.
 No real recording was downloaded or processed, and no audio was played.
+
+## Phase 7.2: Recording Acquisition Engine (27 November 2026)
+
+The built-in download of recordings is the main reason Lectra exists. This
+continuation studies how a generic download manager obtains such files,
+separates what is technically possible from what is authorized, and turns
+acquisition into a real background stage of the existing job queue.
+
+### 1. How a generic HTTP download manager (JDownloader 2) works
+
+Studied from its public architecture and behaviour (JDownloader is GPLv3 and
+is **not** integrated, copied or required):
+
+| Mechanism | JDownloader 2 | Lectra 7.2 |
+|---|---|---|
+| Link source | A *crawler* turns pasted text, clipboard or browser links into downloadable links; the generic `DirectHTTP` plugin accepts any direct URL; host plugins resolve pages into media URLs | Only Collaborate's own *Download recording* action produces the URL, inside the student's session; Lectra never turns a page or a player request into a media URL |
+| Probe | HEAD/GET to read `Content-Length`, `Accept-Ranges`, type and name | The first GET reads length, `Content-Range`, `ETag`/`Last-Modified` and type |
+| Large files | Streams to a `.part` file; optional *chunks* (several parallel Range connections) | Streams to `.part` over one connection (a phone gains little from parallel connections to one CDN object, and the provider is not hammered); fsync every 16 MiB; bounded by free space minus 256 MiB and a 12 GiB cap |
+| Resume | `Range: bytes=n-` when the server allows it; restart otherwise | `Range` + `If-Range` (validator); a 200 answer, a different validator or total, or a wrong `Content-Range` start restarts the part from zero instead of mixing two versions |
+| Expired links | Signed URLs (for example CloudFront `Expires`) stop working; a host plugin can refresh the direct URL from its page, the generic plugin cannot | 401/403/410 or an HTML page → Lectra asks Collaborate for a **fresh offer** (its own action again, in the session); never replays or extends a token; at most 4 offers per run |
+| Integrity | Size check, optional hash when the host publishes one | Exact size; MP4 signature (`ftyp` box) on the first bytes; HTML rejected; MediaExtractor probe; duration within 2 % (at least 60 s) of the duration Collaborate lists |
+
+**Why JDownloader "works" on the owner's recordings:** it is given a direct
+CloudFront URL that was signed for the player. It downloads whatever the URL
+reaches; it does not know, and does not check, whether the provider or the
+institution allows a download. That is technical availability, not
+permission.
+
+### 2. Five separate questions
+
+| Question | Owner's three recordings | Evidence |
+|---|---|---|
+| **Technical availability** of the media | Yes: progressive MP4 on CloudFront (about 517 MiB for 2 h 36) | Owner's desktop test, JDownloader recognition |
+| **Student authentication** | Yes: Blackboard session with Microsoft MFA; Collaborate access "Course members only" | Phases 2 and 3 |
+| **Institutional authorization** | Yes for personal revision, subject to partner rules (PSB slide); teachers confirm personal use | Owner's report; no written document in the repository |
+| **Provider download option** | **No**: Collaborate's `canDownload = false` (session setting *Allow recording downloads* off); no Download item, even with a desktop user agent; no captions | Phase 7 inspection above; re-confirmed on the phone on 27 November 2026 (Courses: *Download not allowed* on all three) |
+| **Real access control** | The playback URL is a short-lived signed CDN URL issued to the player; the download control is Collaborate's per-session setting | Collaborate page code (Phase 7 §1) |
+
+The conflict is between the institution's policy (download allowed for
+revision) and the provider setting chosen for these sessions (download off).
+Lectra does not resolve that conflict by itself: taking the player's signed
+URL would turn a playback grant into a download the provider was configured
+not to offer. This is the line the owner set: no falsified `canDownload`, no
+playback token reused outside its context, no bypass of an enforced
+restriction. Lectra therefore still **never** downloads a recording whose
+`canDownload` is false or unknown.
+
+### 3. Authorized routes (what can unblock the owner's account)
+
+1. **The instructor enables *Allow recording downloads*** in the Collaborate
+   session settings (Session settings › Recording; off by default). Some
+   institutions' guides say a later change does not affect earlier sessions,
+   others that it can be enabled before or after: to verify on a real
+   recording. Once on, Courses shows *Not processed* and the whole Lectra
+   flow applies.
+2. **The instructor or PSB enables captions** (automatic captions or an
+   uploaded file). With downloads allowed, Lectra downloads the official
+   caption file and converts it without Whisper.
+3. **The instructor uploads the MP4 to the course content** (moderators can
+   always download their recordings): a Blackboard course file is an
+   official student download. Lectra will support it with *Course Resources*
+   (FEATURE_BACKLOG D3); until then, download it from Blackboard and use
+   Import or Share.
+4. **PSB IT** may change the institution-wide default for new sessions.
+5. Ask PSB/staff to confirm in writing the scope (Coventry partner
+   recordings, offline copy, private Drive, on-device transcription).
+
+Sources: [Collaborate Ultra recordings (QC CUNY)](https://support.qc.cuny.edu/support/solutions/articles/15000020067-blackboard-collaborate-ultra-recordings),
+[Downloading recordings with Collaborate Ultra (UAMS)](https://educationaldevelopment.uams.edu/elearning/blackboard-how-to/downloading-recordings-with-collaborate-ultra),
+[Recording and storage management (Edinburgh)](https://www.ed.ac.uk/node/116525),
+[Generate captions for Collaborate recordings (Teesside)](https://eatsupport.tees.ac.uk/staff/knowledgebase/generate-captions-for-collaborate-ultra-recordings),
+[Collaborate release notes on moderator-enabled downloads](https://help.blackboard.com/Collaborate/Ultra/Administrator/Release_Notes/Release_Notes_Past/Release_Notes_2015_09).
+
+**Blocker, precisely:** on the owner's account every recording has
+`canDownload = false` and no captions. Only a provider-side setting (route 1
+or 2) or an official file (route 3) unblocks the built-in flow. Nothing in
+Lectra can or will change that.
+
+### 4. What was built
+
+Codex's screen-bound flow (an on-screen WebView and a download while *New
+lecture* stayed open) was replaced by a background stage of the job. Its URL
+policy, its `downloadActionScript` and its guarded checks are kept.
+
+- **Queue at once.** *Start processing* queues one job per selected recording
+  (`MediaViewModel.enqueueRecordings`) with `acquisition = PENDING`, the
+  module, title, date and listed duration, the outputs, the destination and
+  the Google account. Duplicates: in progress → skipped; completed →
+  confirmation (*Process again*). Recordings not allowed are never queued.
+- **Acquisition stage in `ProcessingService`** (`dataSync` foreground type),
+  before media processing: `RecordingAcquisition` → `CollaborateOffer`
+  (off-screen WebView with a desktop layout, Collaborate's own menu, current
+  `canDownload` re-checked, nothing clicked when it is not `true`) →
+  `ResumableDownloader` + `HttpDownloadTransport` (every redirect checked
+  against the host policy, no cookie or header added, URL never logged or
+  stored).
+- **Progress and ETA:** stage *Downloading from Blackboard*, bytes done of
+  total, percentage, stage ETA (smoothed rate), total ETA from the phone's
+  measured speeds for the later stages; in Downloads, Home and the
+  notification.
+- **Cancel:** stops the transfer (closing the response unblocks the read)
+  and deletes the partial file.
+- **Resume:** network cut → automatic retries with backoff, then *Interrupted
+  · download resumes where it stopped*; Android killing Lectra → the job is
+  recovered as *Interrupted* when a `.part` exists; *Wi-Fi only* on a metered
+  network → *Waiting for Wi-Fi*, restarted automatically on Wi-Fi.
+- **Expired links and session:** fresh offer on 401/403/410/HTML; *Sign in to
+  Blackboard again* when navigation settles on a sign-in page; *Collaborate no
+  longer allows this recording* when the flag became false (partial deleted).
+- **Verification:** size, MP4 signature, probe, duration match; otherwise the
+  file is deleted and the job fails with a clear message.
+- **Captions:** a transcript-only job on a recording with captions asks for
+  Collaborate's caption download (`OfferKind.CAPTIONS`) and converts it
+  without Whisper. Captions together with video/audio in one job: planned.
+- **Cleanup:** staging is `files/imports/<job>/` (private, excluded from
+  backups); deleted after processing, on cancel, on removal from history and
+  at start-up when no job refers to it.
+- **Courses:** a completed recording can be selected again (New lecture asks
+  for confirmation); the selection bar no longer says "not allowed" for a
+  recording that is only in progress.
+- **Debug builds only:** a simulated Collaborate provider (fictitious module
+  *Simulated course (test)*, synthetic file, throttled in-process server with
+  Range, cut, expiry, refusal and sign-out scenarios) and an *offer probe*
+  that runs the real off-screen Collaborate request once and logs only its
+  category. Release builds compile stubs that return null.
+
+No new dependency, no new permission. The one-job-at-a-time rule is kept: a
+second recording downloads after the first job finishes (parallel download
+of the next recording is a possible later improvement).
+
+### 5. Validation (27 November 2026)
+
+Executed:
+
+| Check | Result |
+|---|---|
+| Unit tests | 173 tests, 21 suites, 0 failures. New: resumable downloader with an in-memory server and with a real local HTTP server (Range/If-Range, cut and resume, resume from an earlier part, expired offer, changed file, ignored Range, HTML page, non-media body, storage, Wi-Fi only, repeated failures, refusing provider, redirect to another host), Content-Range parsing, duration rules, caption choice, codec, recovery, script guard, re-selection rules |
+| Lint (all variants, warnings as errors), `assembleDebug`, `assembleRelease` | Pass locally |
+| Courses on the phone, real account | The three real recordings still show *Download not allowed*; they cannot be queued |
+| Simulated provider, 2 min 32 synthetic MP4 (30 MB, Windows TTS speech and a test pattern), Video + Audio + Transcript → My phone | **Pass.** Courses → select → New lecture → Start processing → Downloads showed *Downloading from Blackboard · 30 %* and *8.6 MB of 28.9 MB downloaded*; then remux and Whisper; MP4, M4A and TXT published; notification *Transcript ready*; staging folder empty afterwards; transcript header with module and duration; text correct |
+| Duplicate | Selecting the completed recording again → *Already processed … Process it again?* |
+| 12 min 35 synthetic MP4 (245 MB) at 3 MB/s, Video only | **Pass.** The download continued with the screen off; a connection cut at 60 MB and an expired offer about 50 MB later were both recovered automatically (fresh offer, Range resume); `download.properties` held only the size and the validator |
+| Process killed at 179 MB (`kill -9`) | **Pass.** At the next start the job was *Interrupted* ("The work done so far is saved") with the 179 MB part kept |
+| Resume after the kill | **Pass.** *Resume* continued from 179 MB (not from zero), showed *91 % · Less than 1 min left* and *213.5 MB of 233.3 MB*; size and duration (12:35) verified; MP4 published; staging empty |
+| ETA | Shown after the first seconds of transfer (*About 2 min left* at 15 %), stage and total |
+| Cancel during the download | **Fail, then fixed.** First run: the partial file was deleted but the job stayed *Running* and no notification appeared (the cleanup switched dispatcher inside a cancelled coroutine, whose prompt-cancellation check skipped saving the outcome). After the fix (one `NonCancellable` block): job *Cancelled*, staging deleted, notification *Processing cancelled* |
+| Retry of a failed/cancelled download | **Pass.** Restarts the acquisition (no readability check on a source that does not exist yet) |
+| Provider refuses (simulated `canDownload` turned false) | **Pass.** *Failed · Collaborate no longer allows this recording to be downloaded.* Nothing kept |
+| Session expired (simulated) | **Pass.** *Failed · Your Blackboard session expired. Sign in again from Courses, then retry.* |
+
+Not executed or not validated:
+
+- **Real Collaborate download:** impossible on this account
+  (`canDownload = false`). The off-screen offer against the real page, the
+  real *Download recording* menu and the real CDN response remain
+  unverified; the code may need adjusting once a recording allows downloads.
+- Real caption download (no captions exist).
+- Google Drive destination with an acquired recording: the Drive stage is
+  unchanged from Phase 6 and was not re-run, to avoid writing test files to
+  the owner's real Drive.
+- *Wi-Fi only* on a metered network (unit tests only).
+
+### 6. Observations during the phone session
+
+- **Blackboard session lost.** Courses was read with the owner's session at
+  13:42. After a `force-stop` of Lectra Debug at 13:45 (used to reload the
+  simulated catalog), Courses showed *Blackboard could not be read* and Home
+  *Not connected*. Phase 2 had validated that the session survives
+  `force-stop`, so the most likely cause is a server-side expiry, but this is
+  not proven. The owner must sign in again (Lectra never enters passwords).
+  The real Collaborate *offer probe* could not be run without a session.
+- **Courses forgets open modules** when the tab changes or the app restarts
+  (Phase 7.3 item B1, confirmed during these tests).
+- Some `screencap` captures came back blank while the UI tree was normal
+  (capture artefact on this phone; the UI was checked through the
+  accessibility tree).
+
+### 7. How to check the real Collaborate path later (owner)
+
+1. With an allowed recording (Courses shows *Not processed*): select it,
+   choose outputs and destination, *Start processing*. Downloads must show
+   *Downloading from Blackboard* with real bytes.
+2. Diagnostic without downloading (debug build, signed in):
+   `adb shell "run-as com.lectra.app.debug sh -c 'echo <courseId> <recordingId> > files/debug_probe_collaborate'"`,
+   bring Lectra Debug to the foreground, then
+   `adb logcat -s LectraProbe`. Expected today: `Collaborate offer: Denied`.

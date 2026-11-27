@@ -77,6 +77,10 @@ class CatalogStateTest {
         assertEquals(RecordingStatus.COMPLETED, RecordingStatuses.of(r, listOf(job(JobStatus.FAILED, 1), job(JobStatus.COMPLETED, 2)), key))
         assertEquals(RecordingStatus.FAILED, RecordingStatuses.of(offered, listOf(job(JobStatus.FAILED, 3)), key))
         assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.FAILED, 3)), key, acquisitionSupported = true))
+        // Completed: may be processed again (New lecture asks first); in progress: never twice; not allowed: never.
+        assertTrue(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.COMPLETED, 5)), key))
+        assertFalse(RecordingStatuses.canQueue(offered, listOf(job(JobStatus.RUNNING, 5)), key))
+        assertFalse(RecordingStatuses.canQueue(rec(1, download = Availability.UNAVAILABLE), listOf(job(JobStatus.COMPLETED, 5)), key))
         // Another account's jobs never count, and an unidentified account cannot queue.
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), "fedcba9876543210"))
         assertEquals(RecordingStatus.DOWNLOAD_UNAVAILABLE, RecordingStatuses.of(r, listOf(job(JobStatus.COMPLETED, 4)), AccountKey.UNKNOWN))

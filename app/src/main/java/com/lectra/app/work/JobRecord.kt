@@ -28,6 +28,13 @@ enum class SourceKind {
     SUBTITLES,
 }
 
+/**
+ * Whether the job must first download its source from the provider
+ * (Phase 7.2). [PENDING]: the source file does not exist yet (or only partly,
+ * as a resumable `.part`); the service downloads it before processing.
+ */
+enum class AcquisitionState { NONE, PENDING, DONE }
+
 /** A file a job published. [contentUri] is a MediaStore or Storage Access Framework URI. */
 data class JobOutputRef(
     val output: MediaOutput,
@@ -98,7 +105,11 @@ data class JobRecord(
     val recordedAt: String? = null,
     /** The source is Lectra's private copy of a shared file, deleted when it is no longer needed. */
     val privateSource: Boolean = false,
+    /** Blackboard recording to download before processing; the source URI is then its future private file. */
+    val acquisition: AcquisitionState = AcquisitionState.NONE,
 ) {
+    /** The source still has to be downloaded from Blackboard. */
+    val awaitingAcquisition: Boolean get() = acquisition == AcquisitionState.PENDING
     val transcript: JobOutputRef? get() = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
     val usesDrive: Boolean get() = destination.usesGoogleDrive
     val allUploaded: Boolean get() = results.isNotEmpty() && results.all { it.driveVerified }
@@ -153,6 +164,7 @@ object JobRecordCodec {
         record.fingerprint?.let { this["fingerprint"] = it }
         record.recordedAt?.let { this["recordedAt"] = it }
         this["privateSource"] = record.privateSource.toString()
+        this["acquisition"] = record.acquisition.name
     }
 
     /** Returns null for unreadable or unknown-version content. */
@@ -204,6 +216,7 @@ object JobRecordCodec {
             fingerprint = p.getProperty("fingerprint"),
             recordedAt = p.getProperty("recordedAt"),
             privateSource = p.getProperty("privateSource").toBoolean(),
+            acquisition = p.getProperty("acquisition")?.let { runCatching { AcquisitionState.valueOf(it) }.getOrNull() } ?: AcquisitionState.NONE,
         ).takeIf { it.outputs.isNotEmpty() }
     }.getOrNull()
 }

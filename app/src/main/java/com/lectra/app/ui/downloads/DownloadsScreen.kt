@@ -250,7 +250,8 @@ private fun JobRow(job: JobRecord, live: JobState?, now: Long, queueIndex: Int, 
                     JobStatus.CANCELLED -> if (job.processed && job.usesDrive) item("Retry upload") { actions.retryUpload(job) } else item("Retry") { actions.retry(job) }
                     JobStatus.UPLOADING -> item("Cancel upload") { actions.cancel(job) }
                     JobStatus.AUTH_REQUIRED -> item("Reconnect Google Drive") { actions.reconnect(job) }
-                    JobStatus.WAITING_FOR_WIFI, JobStatus.UPLOAD_INTERRUPTED, JobStatus.UPLOAD_FAILED -> item("Retry upload") { actions.retryUpload(job) }
+                    JobStatus.WAITING_FOR_WIFI, JobStatus.UPLOAD_INTERRUPTED, JobStatus.UPLOAD_FAILED ->
+                        item(if (job.awaitingAcquisition) "Resume download" else "Retry upload") { actions.retryUpload(job) }
                     JobStatus.COMPLETED -> Unit
                 }
                 if (job.driveFolderLink != null && job.results.any { it.driveVerified }) {
@@ -310,8 +311,8 @@ private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Lo
     val finished = job.finishedAt?.let { RelativeTime.format(it, now) }
     return when (job.status) {
         JobStatus.RUNNING -> live?.let(ProcessingNotifications::progressText) ?: "Starting"
-        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs"
-        JobStatus.INTERRUPTED -> "Interrupted · work saved"
+        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs" + if (job.awaitingAcquisition) " · from Blackboard" else ""
+        JobStatus.INTERRUPTED -> if (job.awaitingAcquisition) "Interrupted · download resumes where it stopped" else "Interrupted · work saved"
         JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") +
             when {
                 job.results.isEmpty() -> " · files deleted"
@@ -319,7 +320,7 @@ private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Lo
                 else -> ""
             }
         JobStatus.UPLOADING -> live?.let(ProcessingNotifications::progressText) ?: "Uploading to Google Drive"
-        JobStatus.WAITING_FOR_WIFI -> "Waiting for Wi-Fi · ${uploadedShare(job)}"
+        JobStatus.WAITING_FOR_WIFI -> if (job.awaitingAcquisition) "Waiting for Wi-Fi · download from Blackboard" else "Waiting for Wi-Fi · ${uploadedShare(job)}"
         JobStatus.UPLOAD_INTERRUPTED -> "Upload interrupted · ${uploadedShare(job)}"
         JobStatus.AUTH_REQUIRED -> "Authentication required · reconnect Google Drive"
         JobStatus.UPLOAD_FAILED -> "Upload failed · ${job.message ?: "unknown error"}"

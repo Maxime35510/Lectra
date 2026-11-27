@@ -1,0 +1,192 @@
+# Lectra feature backlog
+
+Approved by the owner on 27 November 2026. Every item below is part of the
+product vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) but is **not** developed
+until its phase is approved ([ROADMAP.md](ROADMAP.md)). Items are never built
+simultaneously. Statuses use the vocabulary of PRODUCT_VISION.md:
+Implemented, Tested, Partially implemented, Planned, Blocked, Requires
+investigation.
+
+## A. Immediate priority: recording acquisition (Phase 7.2)
+
+See [PHASE_7.md](PHASE_7.md) for the investigation and the engine. Summary in
+[PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+## B. UX improvements after acquisition (Phase 7.3, documented only)
+
+Not to be implemented before the owner validates Phase 7.2.
+
+### B1. Courses: cache and performance — Partially implemented
+
+What exists (checked 27 November 2026): `CatalogStore` keeps one catalog file
+per Blackboard account (hashed key) and `BlackboardCatalogViewModel` shows
+the last account's cached catalog at once. Defects observed in the code:
+
+- The hidden catalog WebView is recreated whenever Courses is composed again,
+  and its factory always loads *My Courses*: switching tabs triggers a full
+  refresh (`BlackboardCatalogScreen`, `factory` → `loadingCourses()` +
+  `loadUrl(BLACKBOARD_COURSES)`).
+- Open modules (`expanded`) and the scroll position live in a ViewModel and
+  `LazyColumn` state that are lost when the tab changes.
+- A module is re-read when it is older than 15 minutes, even if nothing
+  changed.
+
+Target (fix the existing cache rather than recreate it):
+
+- Show the last known catalog immediately; do not reload on every tab change.
+- Background sync only when needed (older than a threshold, or manual).
+- Keep open modules and the scroll position.
+- Manual refresh (already: pull to refresh and the Refresh button).
+- Show the last successful sync (already: "Updated …"); keep it accurate.
+- Keep the cache on a network error (already); usable offline.
+- Separate caches per institution **and** account (today: per account only).
+
+### B2. Google Drive: one folder per account — Partially implemented
+
+What exists: `DriveAccountsStore` already stores a folder ID and name **per
+Google account** (Phase 6), each job keeps the account and folder it was
+created with, and New lecture can change the account and its folder.
+Missing: Settings shows only the *active* account's folder.
+
+Target:
+
+- In Settings, each connected account shows its own destination folder
+  (e.g. account 1 → My Drive/Lectra 1, account 2 → My Drive/Lectra 2), each
+  editable independently, without making that account active first.
+- Keep: a default account, the account choice before each job, the original
+  destination of existing jobs, account and folder verification, `drive.file`
+  only.
+
+## C. Multi-institution architecture (Phase 10) — Planned
+
+Lectra must not be tied to PSB Academy permanently.
+
+**First launch**: "PSB Academy — Tested institution" or "Other institution".
+For *Other institution*, the user gives the institution's name and its main
+Blackboard URL or the stable URL of its sign-in page. Help text: *Enter your
+institution's Blackboard homepage or login page URL.* Only PSB Academy is used
+as an example address. A URL holding temporary authentication tokens is never
+accepted as a permanent configuration. The user signs in on the real
+institutional page.
+
+**Settings**: Add institution, Change institution, Edit institution,
+Disconnect Blackboard, Reconnect, Remove institution. A student who moves
+from PSB to another university keeps using Lectra, with their downloaded
+files, history and Google Drive accounts preserved.
+
+**Internal architecture**:
+
+- Institution Manager; configurable institution profiles.
+- Isolated sessions and cookies per institution (separate WebView data
+  directories / profiles); isolated accounts and caches.
+- Detection of Blackboard Ultra vs Original.
+- Specialised video provider adapters: Collaborate (implemented for PSB),
+  Panopto, Kaltura, Microsoft Stream — designed for, **not** claimed
+  compatible.
+- Strict validation of domains and SSO redirects; no widening of allowed
+  hosts without a profile.
+- PSB is the real reference environment; NTU is a possible second test
+  institution (owner's brother, with consent); fictitious institutions test
+  configuration, isolation and switching.
+- No permanent external server.
+
+## D. Future features (each in its own phase)
+
+### D1. Intelligent Lecture Player — Planned
+
+Built-in video and audio player; transcript synchronised with the video;
+clickable timestamps; Whisper-generated subtitles; search in the transcript;
+custom playback speed; resume at the last position; bookmarks and notes on
+timestamps; export of selected passages; audio playback with the screen
+locked; Picture-in-Picture; offline playback.
+
+### D2. Global Search — Planned
+
+Local search across all transcripts; filters by institution, module and date;
+matching passages shown; direct access to the video timestamp; works offline.
+
+### D3. Blackboard Course Resources — Planned
+
+Download of authorized PDF, PPTX, DOCX, XLSX, ZIP and code files; detection
+of new and modified documents; automatic organisation by module; batch
+download; **Study Package** (transcript, slides and related resources to give
+to an AI assistant). Also an authorized acquisition route for recordings an
+instructor uploads as course files.
+
+### D4. Intelligent Student Calendar — Planned (important)
+
+The calendar must not depend only on Blackboard's built-in calendar: some
+institutions publish timetables as PDF, Excel, Word or images. A local
+document analysis engine will:
+
+- read Blackboard calendars;
+- extract text and tables from PDFs; read Excel tables and Word documents;
+- use local OCR when a document is scanned;
+- identify dates, times, modules and rooms; online vs on-site classes;
+- handle recurring classes and time zones;
+- detect timetable changes; avoid duplicate events; identify deadlines;
+- show a preview before import; ask for confirmation when data is ambiguous;
+- **never invent times**; allow manual corrections;
+- work offline after sync; optionally export or sync to Google Calendar.
+
+Deterministic algorithms, structured extraction and local OCR come before any
+additional AI model. No Google Calendar permission is requested before that
+phase.
+
+### D5. Live Classes — Planned (Phase 8)
+
+Detection of scheduled sessions and of an available *Join session*; direct
+access; notifications before the start and when a session becomes
+accessible; upcoming classes on Home. *Join available* does not mean the
+class or the recording has started.
+
+### D6. Blackboard Notification Center — Planned
+
+Independently configurable notifications: New recording, New announcement,
+New course material, New assignment, Assignment deadline, New grade,
+Schedule change, Class starting, Attendance reminder, Processing completed.
+Respect Android background limits; never promise instant detection when it
+cannot be guaranteed.
+
+### D7. Qwickly Attendance — Planned (Phase 9)
+
+Customisable reminders; different times per module; opening Qwickly
+directly; detection of an open attendance session if an authorized interface
+exists; study of a same-phone check-in integration. Qwickly's controls are
+preserved entirely: no simulated camera, no automatic fraudulent validation,
+no reuse of expired QR codes, no bypass of attendance controls.
+
+### D8. Automatic Recording Processing — Partially implemented (rules only)
+
+Per-module option *Automatically process new recordings*: opt-in;
+configurable outputs and destination; Wi-Fi only; charging only; duplicate
+detection; respect of authorizations; notifications. `AutoTranscribePolicy`
+(rules, unit-tested) exists; it is not connected to the UI or a scheduler.
+
+### D9. Offline Mode — Partially implemented
+
+When data was downloaded and kept locally: catalog, video and audio playback,
+transcripts, documents, global search and calendar work offline; new
+information syncs when the connection returns. Files only on Google Drive
+need a local copy to work offline. Today: the cached catalog and local
+transcripts are readable offline. No complex personal library, no fifth menu.
+
+### D10. Google Drive Production — Planned (Phase 11)
+
+Simple connection for every student; production OAuth; no manual test-user
+list; automatic Lectra folder; multiple accounts; independent folders;
+branding and privacy policy; compatible with GitHub distribution.
+
+### D11. Other future improvements — Planned
+
+Favourite modules; storage manager; backup and restore of non-sensitive
+settings; tablet layout; Android widget for the next class; long-term
+multilingual transcription; optional biometric lock; local personal
+statistics; bug reporting; updates from GitHub.
+
+### D12. Public Release — Planned (Phase 12)
+
+Security audit; privacy audit; Git history audit; check of the Lectra name;
+tests on different devices; student alpha and beta; terms of use; privacy
+policy; signed APK on GitHub; user guide; About page; creator credits and
+portfolio (credits only at the very end).

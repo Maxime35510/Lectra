@@ -24,7 +24,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
-| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings can enter the Phase 7.1 acquisition flow, while the three observed PSB recordings remain blocked by Collaborate |
+| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings are queued at once and downloaded in the background (Phase 7.2), while the three observed PSB recordings remain blocked by Collaborate |
 | Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
@@ -102,7 +102,8 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
 - [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
 - [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
-- [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.1 guarded acquisition, Share import, captions, duplicates and remaining limits.
+- [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.2 acquisition engine (resumable background downloads, authorization model), Share import, captions, duplicates and remaining limits.
+- [docs/FEATURE_BACKLOG.md](docs/FEATURE_BACKLOG.md): approved future features (calendar, player, search, multi-institution…), not yet developed.
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 

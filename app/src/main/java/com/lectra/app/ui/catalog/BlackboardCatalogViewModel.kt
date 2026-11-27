@@ -3,6 +3,7 @@ package com.lectra.app.ui.catalog
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lectra.app.acquisition.AcquisitionEnvironment
 import com.lectra.app.catalog.AccountKey
 import com.lectra.app.catalog.CatalogSnapshot
 import com.lectra.app.catalog.CatalogStore
@@ -39,10 +40,17 @@ data class BlackboardCatalogState(
     /** Recording to open in the player once its module is loaded. */
     val pendingOpen: String? = null,
     val selection: Set<String> = emptySet(),
+    /** Debug builds with the simulated provider switched on only: a fictitious module, never saved. */
+    val simulated: Pair<BlackboardCourse, List<BlackboardRecording>>? = null,
 ) {
-    val courses: List<BlackboardCourse> get() = snapshot.courses
+    val courses: List<BlackboardCourse> get() = snapshot.courses + listOfNotNull(simulated?.first)
     fun course(id: String?): BlackboardCourse? = courses.firstOrNull { it.id == id }
-    fun recording(id: String): BlackboardRecording? = snapshot.recordings.values.flatten().firstOrNull { it.id == id }
+    fun isSimulated(courseId: String?): Boolean = courseId != null && simulated?.first?.id == courseId
+    fun recordingsOf(courseId: String): List<BlackboardRecording> =
+        if (isSimulated(courseId)) simulated!!.second else snapshot.recordings[courseId].orEmpty()
+    fun recordingCount(courseId: String): Int? = if (isSimulated(courseId)) simulated!!.second.size else snapshot.recordingCount(courseId)
+    fun recording(id: String): BlackboardRecording? =
+        (snapshot.recordings.values.flatten() + simulated?.second.orEmpty()).firstOrNull { it.id == id }
     val busy: Boolean get() = loadingCourses || loadingModule != null
 }
 
@@ -65,6 +73,10 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             if (cached != null && _state.value.accountKey == null) {
                 _state.update { it.copy(accountKey = cached.first, snapshot = cached.second) }
             }
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val simulated = AcquisitionEnvironment.simulated(application)?.catalog(application)
+            if (simulated != null) _state.update { it.copy(simulated = simulated) }
         }
         viewModelScope.launch {
             JobRepository.get(application).jobs.collect { jobs -> _state.update { it.copy(jobs = jobs) } }
@@ -111,13 +123,15 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         val s = _state.value
         val open = courseId !in s.expanded
         _state.update { it.copy(expanded = if (open) it.expanded + courseId else it.expanded - courseId) }
+        // The simulated module is local: it never loads a Blackboard page.
+        if (s.isSimulated(courseId)) return false
         val scanned = s.snapshot.scannedAt[courseId]
         return open && (scanned == null || System.currentTimeMillis() - scanned > STALE_MS)
     }
 
     /** Refresh: the course list, then every module that is open. */
     fun refreshAll() = _state.update {
-        it.copy(loadingCourses = true, error = false, scanQueue = it.expanded.filter { id -> it.course(id) != null })
+        it.copy(loadingCourses = true, error = false, scanQueue = it.expanded.filter { id -> it.course(id) != null && !it.isSimulated(id) })
     }
 
     /** Reads [courseId] after the page currently loading. */
@@ -126,7 +140,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     }
 
     /** "Check all modules": reads every module one after the other. */
-    fun scanAll() = _state.update { it.copy(scanQueue = it.courses.map(BlackboardCourse::id)) }
+    fun scanAll() = _state.update { it.copy(scanQueue = it.snapshot.courses.map(BlackboardCourse::id)) }
 
     /** Next module to read for "Check all modules", removed from the queue. */
     fun takeNextScan(): String? {

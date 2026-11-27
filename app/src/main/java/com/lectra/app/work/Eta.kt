@@ -4,7 +4,7 @@ import kotlin.math.exp
 import kotlin.math.roundToLong
 
 /** The steps of a job whose duration Lectra estimates. */
-enum class StageKind { MODEL_DOWNLOAD, VIDEO_COPY, AUDIO_COPY, AUDIO_PREPARATION, TRANSCRIPTION, UPLOAD }
+enum class StageKind { RECORDING_DOWNLOAD, MODEL_DOWNLOAD, VIDEO_COPY, AUDIO_COPY, AUDIO_PREPARATION, TRANSCRIPTION, UPLOAD }
 
 /**
  * Remaining time of the current stage, from the speed actually observed on
@@ -78,7 +78,7 @@ data class SpeedProfile(
     val transcription: Double? = null,
 ) {
     fun of(kind: StageKind): Double? = when (kind) {
-        StageKind.MODEL_DOWNLOAD, StageKind.UPLOAD -> null
+        StageKind.RECORDING_DOWNLOAD, StageKind.MODEL_DOWNLOAD, StageKind.UPLOAD -> null
         StageKind.VIDEO_COPY -> videoCopy
         StageKind.AUDIO_COPY -> audioCopy
         StageKind.AUDIO_PREPARATION -> audioPreparation
@@ -90,7 +90,7 @@ data class SpeedProfile(
         if (measured <= 0.0 || measured.isNaN() || measured.isInfinite()) return this
         fun blend(old: Double?) = if (old == null) measured else (old + measured) / 2
         return when (kind) {
-            StageKind.MODEL_DOWNLOAD, StageKind.UPLOAD -> this
+            StageKind.RECORDING_DOWNLOAD, StageKind.MODEL_DOWNLOAD, StageKind.UPLOAD -> this
             StageKind.VIDEO_COPY -> copy(videoCopy = blend(videoCopy))
             StageKind.AUDIO_COPY -> copy(audioCopy = blend(audioCopy))
             StageKind.AUDIO_PREPARATION -> copy(audioPreparation = blend(audioPreparation))
