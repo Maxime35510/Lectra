@@ -273,6 +273,8 @@ fun SettingsScreen(
                 )
                 Divider()
                 ListRow("Privacy", subtitle = stringResource(R.string.settings_privacy_value), icon = R.drawable.ic_info)
+                Divider()
+                ResponsibleUseRow()
             }
             Spacer(Modifier.size(8.dp))
         }
@@ -332,4 +334,20 @@ private fun PersonalUseSection() {
             }
         }
     }
+}
+
+/** About › Responsible Use Agreement: the accepted text, version and date. */
+@Composable
+private fun ResponsibleUseRow() {
+    val context = LocalContext.current
+    val store = remember { com.lectra.app.settings.ResponsibleUseStore(context) }
+    val acceptance by store.acceptance.collectAsStateWithLifecycle(initialValue = null)
+    var open by remember { mutableStateOf(false) }
+    ListRow(
+        com.lectra.app.settings.ResponsibleUseAgreement.TITLE,
+        subtitle = acceptance?.let { "Accepted on " + java.text.DateFormat.getDateInstance().format(java.util.Date(it.acceptedAt)) } ?: "Not accepted",
+        icon = R.drawable.ic_info,
+        onClick = { open = true },
+    )
+    if (open) ResponsibleUseDialog(acceptance) { open = false }
 }

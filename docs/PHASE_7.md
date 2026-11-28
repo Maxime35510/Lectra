@@ -929,3 +929,84 @@ Observations:
 Not verified: a recording whose title announces a restriction, a recording
 Collaborate marks `restricted`, and an encrypted (DRM) or segmented player —
 none exists in the owner's courses (unit tests only for the rules).
+
+## Phase 7.7: consolidation before merging PR #6 (28 November 2026)
+
+Requested by the owner after accepting the real download and processing of
+authorized PSB recordings.
+
+### 1. Responsible Use Agreement (first launch)
+
+Finding: the agreement the owner had asked for earlier **did not exist** in
+the code or the Git history (the request had not reached this repository).
+Implemented now from the owner's specification:
+
+| Requirement | Implementation | Checked on the phone |
+|---|---|---|
+| Checkbox unchecked by default | `ResponsibleUseScreen` (`rememberSaveable` false) | Yes |
+| *Agree & Continue* disabled until accepted | `Button(enabled = checked)` | Yes: a tap without the checkbox does nothing |
+| No access to Lectra without acceptance | `MainActivity` shows only the agreement (or an empty surface while it is read) until accepted; Back leaves the app | Yes: Back → launcher; relaunch → agreement again |
+| Version and date stored locally | `settings/ResponsibleUseStore`, its own DataStore (`responsible_use`), version `rua-v1` + epoch ms; separate from other preferences so saving them can never remove it | Yes: "Accepted on 28 Nov 2026 20:01:07 (version rua-v1)" |
+| Accessible from Settings | Settings › About › *Responsible Use Agreement* (text, version, date) | Yes |
+| Lectra and Lectra Debug, any institution | No build-type or institution condition | Debug tested; Release shares the code |
+| Accounts, sessions and files preserved | Only a new key is written | Yes: Blackboard *Connected*, Google account, job history intact after acceptance |
+
+The agreement states it is **not a permission**: downloads still need the
+provider's option or an institution's recorded authorization (route rules of
+§7.6 unchanged). The text (`ResponsibleUseAgreement`) is a first version for
+the owner to review; a new `VERSION` asks every user again.
+
+### 2. ETA after a resume
+
+Cause: each stage's estimate started at the first progress report, often 0,
+and a resumed stage then jumps to its restored point (partial download,
+transcript checkpoint, confirmed upload bytes); that jump was counted as
+speed, giving "Less than 1 min left" at 55 %. Fix in `RateEstimator`: before
+a first estimate exists, a jump above 2 % within 3 s, or above 10 % at once,
+becomes the new starting point; until real speed is measured the stage shows
+*Calculating remaining time*. Unit tests cover download, transcript (slow
+model load before the checkpoint) and upload resumes. Phone: download resumed
+after `kill -9` at about 55 % → first estimate at 66 % "Less than 1 min
+left", and the download indeed finished about 30 s later (correct).
+Transcript and upload resumes: unit tests only (no new long run, as asked).
+
+### 3. Queue of several recordings
+
+Phone: recording_1 (Audio) and recording_3 (Video) queued together; the
+first was killed during its download and resumed; the queue then started
+the second job by itself; both completed, staging folders deleted.
+Multi-selection skipped a recording already processed with the same outputs
+(duplicate rule) instead of queueing it twice.
+
+### 4. Google Drive folders with the real Google Picker
+
+The owner reconnected the second Google account for this test (adding it made
+it the default account; to restore). Finding by the owner: in Google's
+picker a single tap **opens** a folder; selecting it needs a **long press**,
+then Select — students would not guess it. Fix: `DrivePickerHint` is shown
+before the picker (Settings › Change, New lecture › Change). The rest of
+this check (folder saved for one account only, then restore) is reported in
+PROJECT_STATUS.md.
+
+### 5. Access controls, signed URLs, restrictions
+
+- Every log call reviewed: only route names, timings, categories, cookie
+  metadata (debug); job messages never include an exception message from the
+  network stack (class name only).
+- Signed media addresses: in memory only (`AuthorizedSource` and
+  `DiscoveryResult` never print them); `download.properties` holds a
+  validator (ETag/Last-Modified), never a URL.
+- Restrictions: title words, Collaborate's `restricted` row flag, DRM,
+  segmented media, unknown `canDownload`, missing institution rule: unit
+  tests; none exists in the owner's courses.
+- Git history scanned for tokens, cookies, signed URLs, keys, media and
+  models: none.
+
+### 6. General review
+
+- Temporary files: `files/imports` keeps only the staging folder of a
+  failed, retryable job (by design); work folders are emptied after each job.
+- Sessions: Blackboard stayed connected through reinstalls, force-stops and
+  the agreement.
+- 223 unit tests (28 suites, 0 failures), lint (warnings as errors) on all
+  variants, `assembleDebug`, `assembleRelease`.

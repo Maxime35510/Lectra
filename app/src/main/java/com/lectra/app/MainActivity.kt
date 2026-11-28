@@ -17,6 +17,7 @@ import android.widget.Toast
 import android.util.Log
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 import com.lectra.app.acquisition.CollaborateOffer
 import com.lectra.app.acquisition.DebugAcquisitionHooks
 import com.lectra.app.acquisition.OfferKind
@@ -99,6 +100,7 @@ enum class AppTab(val label: String, val icon: Int) {
 class MainActivity : ComponentActivity() {
 
     private val preferences by lazy { DataStorePreferencesStore(applicationContext) }
+    private val responsibleUse by lazy { com.lectra.app.settings.ResponsibleUseStore(applicationContext) }
     private val viewModel: MainViewModel by viewModels {
         viewModelFactory { initializer { MainViewModel(DataStorePreferencesStore(applicationContext)) } }
     }
@@ -151,6 +153,20 @@ class MainActivity : ComponentActivity() {
                 ThemeMode.DARK -> true
             }
             LectraTheme(darkTheme = dark) {
+                // Responsible Use Agreement: nothing of Lectra is shown before it is accepted
+                // (every build and institution). Accounts, sessions and files are untouched.
+                val agreement by remember { responsibleUse.acceptance.map<_, AgreementGate>(AgreementGate::Loaded) }
+                    .collectAsStateWithLifecycle(initialValue = AgreementGate.Loading)
+                when (val gate = agreement) {
+                    AgreementGate.Loading -> {
+                        androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize()) {}
+                        return@LectraTheme
+                    }
+                    is AgreementGate.Loaded -> if (!com.lectra.app.settings.ResponsibleUseAgreement.isAccepted(gate.acceptance?.version)) {
+                        com.lectra.app.ui.settings.ResponsibleUseScreen(onAccept = { lifecycleScope.launch { responsibleUse.accept() } })
+                        return@LectraTheme
+                    }
+                }
                 val main by viewModel.state.collectAsStateWithLifecycle()
                 val media by mediaViewModel.state.collectAsStateWithLifecycle()
                 val session by sessionViewModel.state.collectAsStateWithLifecycle()
@@ -163,6 +179,18 @@ class MainActivity : ComponentActivity() {
                     if (result.resultCode == RESULT_OK) driveViewModel.onResult(result.data) else driveViewModel.onCancelled()
                 }
                 val launchGoogle: (PendingIntent) -> Unit = { googleLauncher.launch(IntentSenderRequest.Builder(it).build()) }
+                // Google's folder picker needs a long press to select a folder: say so first.
+                var pickerHintFor by remember { mutableStateOf<String?>(null) }
+                pickerHintFor?.let { email ->
+                    com.lectra.app.ui.drive.DrivePickerHint(
+                        email = email,
+                        onOpen = {
+                            pickerHintFor = null
+                            driveViewModel.pickFolder(email, launchGoogle)
+                        },
+                        onDismiss = { pickerHintFor = null },
+                    )
+                }
                 var tab by rememberSaveable { mutableStateOf(AppTab.HOME) }
                 // Never save a browser URL: it can carry a short-lived Collaborate token.
                 var browserUrl by remember { mutableStateOf<String?>(null) }
@@ -264,7 +292,7 @@ class MainActivity : ComponentActivity() {
                         onFolderPicked = settingsViewModel::onFolderPicked,
                         onDestination = viewModel::onDestinationSelected,
                         onConnectDrive = { driveViewModel.connect(launchGoogle) },
-                        onChooseDriveFolder = { email -> driveViewModel.pickFolder(email, launchGoogle) },
+                        onChooseDriveFolder = { email -> pickerHintFor = email },
                         onUseAccount = driveViewModel::setActive,
                         driveSimulated = drive.simulated,
                         onStart = { allow ->
@@ -394,7 +422,7 @@ class MainActivity : ComponentActivity() {
                                     driveActions = DriveActions(
                                         connect = { driveViewModel.connect(launchGoogle) },
                                         setActive = driveViewModel::setActive,
-                                        chooseFolder = { email -> driveViewModel.pickFolder(email, launchGoogle) },
+                                        chooseFolder = { email -> pickerHintFor = email },
                                         useDefaultFolder = driveViewModel::useDefaultFolder,
                                         disconnect = driveViewModel::disconnect,
                                         dismissMessage = driveViewModel::dismissMessage,
@@ -512,4 +540,10 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
         const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
     }
+}
+
+/** Whether the Responsible Use Agreement was read from storage yet. */
+private sealed interface AgreementGate {
+    data object Loading : AgreementGate
+    data class Loaded(val acceptance: com.lectra.app.settings.AgreementAcceptance?) : AgreementGate
 }

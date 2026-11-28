@@ -12,11 +12,23 @@ enum class StageKind { RECORDING_DOWNLOAD, MODEL_DOWNLOAD, VIDEO_COPY, AUDIO_COP
  * moving average (time constant [tauMs]) so the estimate does not jump at
  * every update. No estimate is given until the stage has run for
  * [minElapsedMs] and progressed by [minProgress].
+ *
+ * Resumes: a stage that resumes (a download from its partial file, a
+ * transcript from its checkpoint, an upload from its confirmed bytes) often
+ * reports 0 first, then jumps to where it stopped. That jump is not work done
+ * now; counting it made the first estimate far too short ("Less than 1 min
+ * left" at 55 %). Until a first estimate exists, a jump larger than
+ * [maxWarmUpJump] that arrives within [quickJumpMs] of the previous update,
+ * or any jump larger than [restoredJump], becomes the new starting point, and
+ * the stage shows "Calculating remaining time" until real speed is measured.
  */
 class RateEstimator(
     private val tauMs: Double = 30_000.0,
     private val minElapsedMs: Long = 8_000,
     private val minProgress: Float = 0.005f,
+    private val maxWarmUpJump: Float = 0.02f,
+    private val quickJumpMs: Long = 3_000,
+    private val restoredJump: Float = 0.10f,
 ) {
     private var startMs = 0L
     private var startFraction = 0f
@@ -42,9 +54,18 @@ class RateEstimator(
             start(nowMs, fraction)
             return
         }
+        val jump = fraction - lastFraction
+        if (rate == null && (jump > restoredJump || (jump > maxWarmUpJump && nowMs - lastMs < quickJumpMs))) {
+            // Restored progress (resume), not speed: measure from here.
+            start(nowMs, fraction)
+            return
+        }
         val dt = nowMs - lastMs
         if (dt < 1_000) return
         if (nowMs - startMs < minElapsedMs || fraction - startFraction < minProgress) {
+            // Warm-up: follow the latest point so a later jump is measured against it.
+            lastMs = nowMs
+            lastFraction = fraction
             return
         }
         val current = rate

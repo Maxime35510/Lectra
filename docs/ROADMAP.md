@@ -94,6 +94,13 @@ conditions; never for DRM or segmented media; never enabled for other
 institutions automatically. Tested end to end on real recordings
 ([PHASE_7.md](PHASE_7.md) §7.6).
 
+### Phase 7.7: consolidation before merging (implemented, 28 November 2026)
+
+Responsible Use Agreement at first launch, ETA after resumes, queue of
+several recordings, Drive Picker hint, review of access controls, logs, Git
+history and temporary files ([PHASE_7.md](PHASE_7.md) §7.7). PR #6 is then
+ready for the owner's approval.
+
 ## Phase 8: Live Classes & Schedule
 
 Includes the **Intelligent Student Calendar** (local analysis of Blackboard

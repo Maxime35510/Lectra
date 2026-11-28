@@ -2,13 +2,12 @@
 
 ## Current phase
 
-**Phase 7.6 (Blackboard download under PSB's personal-revision
-authorization)** is implemented on branch `phase-7-recording-engine` (draft
-PR #6), after 7.5 (authorized source discovery, CDN host, Open in player),
-the 7.4 investigation and 7.3 (Courses cache, Drive folders). **Real
-Blackboard recordings are now downloaded and processed** through PSB's
-written authorization, with the owner's confirmations; awaiting the owner's
-review.
+**Phase 7.7 (consolidation before merging PR #6)** is implemented on branch
+`phase-7-recording-engine`: Responsible Use Agreement at first launch, ETA
+after resumes, queue check, Drive Picker hint, security review. Phase 7.6
+(download of real PSB recordings under PSB's personal-revision
+authorization) was accepted by the owner. PR #6 is ready for the owner's
+final approval.
 Do not merge PR #6, start Phase 8 or any backlog feature without the owner's
 approval. Vision: [PRODUCT_VISION.md](PRODUCT_VISION.md); approved future
 features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
@@ -23,6 +22,9 @@ features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Courses → outputs → destination → Start processing; background download, progress, ETA, cancel, resume, verification | Implemented, tested with the debug simulated provider (Phase 7.2) | Resume after cut, expired offer and kill: SHA-256 identical to the source |
 | Collaborate's own download action (`canDownload = true`) | Implemented, not verifiable | `canDownload = false` on every recording of the account |
 | Discovery of an authorized source separated from the download (routes: provider download action, institution-published file) | Implemented, unit-tested (Phase 7.5) | Collaborate CDN host allowed for official downloads only; institution route has no PSB host yet (no such source observed) |
+| Responsible Use Agreement at first launch (all builds and institutions) | Implemented, tested on the phone (Phase 7.7) | Unchecked box, disabled button, no access before acceptance, version and date stored, Settings › About |
+| ETA after a resume (download, transcript, upload) | Implemented (Phase 7.7) | Unit tests for the three resumes; download resume checked on the phone |
+| Queue of several recordings | Tested (Phase 7.7) | Two real recordings in a row, one killed and resumed |
 | Open in player (Courses) | Implemented, tested (Phase 7.5) | Before: 0 of 4 openings (module stuck "Reading…"); after: 4 of 4, player 0.3 s after Watch now was ready |
 | **Blackboard download under PSB's personal-revision authorization** | **Implemented, tested on real recordings (Phase 7.6)** | Real 2 h 20 recording: download, MP4 + M4A + TXT, Google Drive verified; progress, ETA, resume after kill, cancel, silence checked (PHASE_7.md §7.6) |
 | Caption download from Collaborate | Implemented, not verified | No captions exist |
@@ -40,6 +42,13 @@ PSB's personal-revision authorization instead (PHASE_7.md §7.6). Other
 institutions have no such rule and are not enabled.
 
 ## Validation (28 November 2026)
+
+Phase 7.7: 223 unit tests (28 suites, 0 failures), lint on all variants,
+`assembleDebug`, `assembleRelease`; on the phone: Responsible Use Agreement
+(first launch, Back, relaunch, acceptance, Settings, session and files
+kept), queue of two real recordings with a kill and resume, ETA after the
+download resume; Git history scanned for secrets (none). Details:
+[PHASE_7.md](PHASE_7.md) §7.7.
 
 Phase 7.6: 218 unit tests (27 suites, 0 failures), lint on all variants,
 `assembleDebug`, `assembleRelease`; on the phone with real recordings: full
@@ -73,9 +82,9 @@ a real account (tested on fictitious accounts instead).
 
 ## Next action
 
-0. Owner: review Phase 7.6 on the phone (Courses → recording → outputs → destination → Start processing) and decide on PR #6.
-1. Owner: ask the instructor or PSB to enable *Allow recording downloads*
-   (and captions if possible) on at least one recording, then test Courses →
-   Start processing on it. This is the main open priority.
-2. Owner: review Phase 7.3 on the phone and decide on PR #6 and the next
-   phase.
+1. Owner: review the Responsible Use Agreement text (Settings › About) and
+   approve the merge of PR #6.
+2. Finish on the phone, when it is connected: the folder chosen in Google's
+   picker for the second account (and that the first account's folder did
+   not change), then restore the owner's preferences (default Google
+   account owner-account, Google Drive destination, Audio output).

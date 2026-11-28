@@ -117,6 +117,11 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   institution rule. Never for DRM or segmented media; CDN host only; player
   kept silent; signed addresses in memory only. Collaborate's own download is
   always preferred when `canDownload` is true.
+- Phase 7.7: every build shows the Responsible Use Agreement
+  (`settings/ResponsibleUse.kt`, version `rua-v1`, own DataStore) before
+  anything else; it is never a permission. ETA: `RateEstimator` ignores the
+  jump to a restored point (resume) before its first estimate. Google's
+  Drive Picker selects a folder with a long press: `DrivePickerHint` says so.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production
