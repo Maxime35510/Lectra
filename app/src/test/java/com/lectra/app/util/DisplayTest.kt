@@ -64,4 +64,21 @@ class DisplayTest {
         assertEquals(listOf(2..5, 42..45), TranscriptReader.matchRanges(lines[1].text, "hash"))
         assertEquals(listOf(TranscriptLine(null, "plain text")), TranscriptReader.parse("plain text\n"))
     }
+
+    @Test
+    fun `lists show the recording's own part of a Collaborate title`() {
+        val title = "CU T999 PSB901XY Distributed Systems FT / recording_4"
+        assertEquals("recording_4", RecordingTitles.short(title))
+        assertEquals("recording_4 · Distributed Systems", RecordingTitles.withModule(title, "CU T999 PSB901XY Distributed Systems FT"))
+        // A local file keeps its own name, without a module.
+        assertEquals("lectra_share_jfk", RecordingTitles.withModule("lectra_share_jfk", null))
+        assertEquals("Lecture 3", RecordingTitles.withModule("Lecture 3", "Python"))
+        // Nothing after the separator: keep the whole title.
+        assertEquals("Week 1 /", RecordingTitles.short("Week 1 / "))
+    }
+
+    @Test
+    fun `e-mail addresses wrap after the at sign`() {
+        assertEquals("student@\u200Bexample.test", EmailDisplay.wrappable("student@example.test"))
+    }
 }

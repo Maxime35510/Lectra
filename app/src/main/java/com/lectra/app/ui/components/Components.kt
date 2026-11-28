@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -120,6 +121,8 @@ fun ListRow(
     icon: Int? = null,
     enabled: Boolean = true,
     subtitleColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    /** Brand logos keep their own colours: pass [Color.Unspecified]. */
+    iconTint: Color = MaterialTheme.colorScheme.primary,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
@@ -132,7 +135,14 @@ fun ListRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        if (icon != null) Icon(painterResource(icon), null, tint = MaterialTheme.colorScheme.primary.copy(alpha = alpha), modifier = Modifier.size(24.dp))
+        if (icon != null) {
+            Icon(
+                painterResource(icon),
+                null,
+                tint = if (iconTint == Color.Unspecified) iconTint else iconTint.copy(alpha = alpha),
+                modifier = Modifier.size(24.dp).alpha(if (iconTint == Color.Unspecified) alpha else 1f),
+            )
+        }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = subtitleColor.copy(alpha = alpha))

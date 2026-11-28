@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.widget.Toast
 import android.util.Log
 import androidx.lifecycle.lifecycleScope
+import androidx.core.view.doOnPreDraw
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
 import com.lectra.app.acquisition.CollaborateOffer
@@ -31,6 +32,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -139,10 +141,17 @@ class MainActivity : ComponentActivity() {
             handleShareIntent(intent)
             handleOpenDownloads(intent)
             handleShareTranscript(intent)
-            // Show Home as connected or not according to the real session.
-            val stored = sessionProbe.hasStoredSession()
-            sessionViewModel.onStoredSession(stored)
-            if (stored) sessionProbe.start(this)
+            // Show Home as connected or not according to the real session. Started just
+            // after the first frame: CookieManager and the probe WebView load Chromium on
+            // the main thread, which delayed Lectra's first screen (Phase 7.8 measurement).
+            window.decorView.doOnPreDraw { view ->
+                view.post {
+                    if (isDestroyed) return@post
+                    val stored = sessionProbe.hasStoredSession()
+                    sessionViewModel.onStoredSession(stored)
+                    if (stored) sessionProbe.start(this) else sessionViewModel.onProbeSkipped()
+                }
+            }
         }
 
         setContent {
@@ -358,7 +367,8 @@ class MainActivity : ComponentActivity() {
                     // top app bar still handles the status bar.
                     val bottom = PaddingValues(bottom = padding.calculateBottomPadding())
                     Box(Modifier.fillMaxSize().padding(bottom).consumeWindowInsets(bottom)) {
-                        AnimatedContent(targetState = tab, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "tab") { current ->
+                        // Short cross-fade between tabs: quick, without motion (Phase 7.8).
+                        AnimatedContent(targetState = tab, transitionSpec = { fadeIn(tween(150)) togetherWith fadeOut(tween(90)) }, label = "tab") { current ->
                             when (current) {
                                 AppTab.HOME -> HomeScreen(
                                     main = main,

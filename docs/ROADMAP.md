@@ -101,6 +101,12 @@ several recordings, Drive Picker hint, review of access controls, logs, Git
 history and temporary files ([PHASE_7.md](PHASE_7.md) §7.7). PR #6 is then
 ready for the owner's approval.
 
+### Phase 7.8: UX/UI and performance finish (implemented, 28 November 2026)
+
+Short first-launch agreement, real Google Drive logo, creator credits,
+readable lists and settings, status bar in both themes, faster cold start
+(489 → 369 ms). No redesign ([PHASE_7.md](PHASE_7.md) §7.8).
+
 ## Phase 8: Live Classes & Schedule
 
 Includes the **Intelligent Student Calendar** (local analysis of Blackboard

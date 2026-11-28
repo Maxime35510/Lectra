@@ -885,8 +885,9 @@ revision* instead of *Download option off*. New lecture adds a **Permission**
 section the first time only: PSB's statement, the module checkbox and the
 personal-use checkbox; *Start processing* stays disabled until both are
 ticked. Afterwards: select a recording, choose Video/Audio/Transcript and the
-destination, press Start processing — no DevTools, no URL. Downloads shows
-"· personal revision" on such jobs.
+destination, press Start processing — no DevTools, no URL. (Downloads first
+showed "· personal revision" on such jobs; removed in 7.8 to shorten the
+lines, the route stays in the job.)
 
 Release builds include this route (it is a product feature, not a debug
 tool); it is limited to PSB by the institution rule.
@@ -1014,3 +1015,60 @@ default account owner-account, Google Drive destination, Audio output
   the agreement.
 - 223 unit tests (28 suites, 0 failures), lint (warnings as errors) on all
   variants, `assembleDebug`, `assembleRelease`.
+
+## Phase 7.8: UX/UI and performance finish (28 November 2026)
+
+Requested by the owner before merging PR #6. No redesign; the acquisition
+engine and Whisper are unchanged.
+
+### 1. First launch: "Study responsibly."
+
+The first-launch screen is now short: the Lectra mark, *Study responsibly.*,
+*Only download materials you have permission to use. Keep them for personal
+study, not for sale or unauthorized sharing.*, an unchecked *I understand and
+agree.* checkbox, *Get started* (disabled until ticked), a *Read the full
+terms* link and, discreetly at the bottom, *Made by Lou-Ming*. The full terms
+stay in Settings › About. The accepted wording changed, so the version is now
+`rua-v2`: on the phone the screen came back once although `rua-v1` had been
+accepted (version handling checked). Institutional checks (§7.6) unchanged.
+
+### 2. Google Drive logo
+
+The Material "cloud" icon (which looked like OneDrive) is replaced everywhere
+by the Google Drive product logo, a full-colour vector
+(`res/drawable/ic_google_drive.xml`), never tinted (`ListRow(iconTint =
+Color.Unspecified)`): Home, New lecture (account), Settings (accounts and
+Drive folders), Downloads (uploaded jobs). It only identifies Google Drive
+features, as Google's brand rules allow for apps that integrate Drive; it is
+not Lectra's mark. `ic_cloud.xml` was removed (no other use).
+
+### 3. Creator credits
+
+Settings › About ends with *Made by Lou-Ming* / *Built for students, by a
+student.* and two icon links (GitHub mark, LinkedIn logo in LinkedIn blue)
+to https://github.com/Maxime35510 and
+https://www.linkedin.com/in/lou-ming-dastot/, opened in the browser. Version
+information and existing licence notes (icon sources, docs/DEPENDENCIES.md)
+are unchanged; Lectra has no in-app licences screen yet (Phase 12).
+
+### 4. Polish and performance
+
+| Change | Why | Measured |
+|---|---|---|
+| Session check (CookieManager + probe WebView) started just after the first frame; Home shows *Checking your session…* meanwhile | Loading Chromium on the main thread delayed the first screen | Cold start (`am start -W`, Lectra Debug, median of 5): **489 ms → 369 ms** (−25 %); session still reported *Connected* |
+| Lists show the recording's own name: *recording_4 · Distributed Systems* (Downloads, Home), *recording_4* (Courses, New lecture) | Every Collaborate title starts with the module name: all rows were cut to the same prefix | — |
+| E-mail addresses wrap after "@"; shorter subtitles (*Default account*, *Accepted 28 Nov 2026 · 1 module*), Drive folder rows titled by account, shorter Privacy text, no "personal revision" on every Downloads line | Text was cut in the middle of words and wrapped on 3–4 lines | — |
+| Status and navigation bar icons follow Lectra's own theme | With Lectra in Light and the phone in Dark, the status bar icons were white on white | Checked on the phone, both themes |
+| Downloads: row actions remembered; queue and history rows get a time that changes once a minute | While a job runs the screen ticks every second and every row was recomposed | Scrolling 26 jobs: p50 5 ms, p99 13–18 ms, ≤ 0.5 % janky frames, before and after (no scroll problem to fix) |
+| Tab cross-fade 150 ms in / 90 ms out (was the default) | Quicker navigation, no motion added | — |
+
+Not changed after measurement: memory (about 207 MB PSS on Home, mostly the
+WebView/Chromium needed for Blackboard), Courses cache rules (Phase 7.3).
+
+### 5. Validation
+
+225 unit tests (28 suites, 0 failures), lint, `assembleDebug`, `assembleRelease`; on the phone:
+first-launch screen (unchecked box, disabled button, version re-ask,
+acceptance), both themes, all five screens, Drive logo, credits, startup and
+scrolling measurements. Owner's preferences restored (theme System, Audio,
+Google Drive, default account owner-account).

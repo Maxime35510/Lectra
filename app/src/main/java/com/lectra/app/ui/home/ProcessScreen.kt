@@ -247,7 +247,7 @@ fun ProcessScreen(
             RowGroup {
                 if (recording != null) {
                     ListRow(
-                        recording.title,
+                        com.lectra.app.util.RecordingTitles.short(recording.title),
                         subtitle = listOfNotNull(
                             ModuleNames.short(recording.courseName),
                             recording.duration.takeIf { it.isNotBlank() },
@@ -384,7 +384,7 @@ fun ProcessScreen(
                     val account = media.drive.activeAccount
                     if (account == null) {
                         if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
-                        ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_cloud) {
+                        ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_google_drive, iconTint = androidx.compose.ui.graphics.Color.Unspecified) {
                             TextButton(onClick = onConnectDrive) { Text("Connect") }
                         }
                     } else {
@@ -392,8 +392,9 @@ fun ProcessScreen(
                         if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
                         ListRow(
                             "Google account",
-                            subtitle = if (driveSimulated) "${account.email} · simulated (test)" else account.email,
-                            icon = R.drawable.ic_cloud,
+                            subtitle = com.lectra.app.util.EmailDisplay.wrappable(account.email) + if (driveSimulated) " · simulated (test)" else "",
+                            icon = R.drawable.ic_google_drive,
+                            iconTint = androidx.compose.ui.graphics.Color.Unspecified,
                         ) {
                             Box {
                                 TextButton(onClick = { accountMenu = true }) { Text("Change") }

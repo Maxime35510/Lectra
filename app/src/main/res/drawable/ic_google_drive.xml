@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Drive product logo (2020), full colour, unmodified proportions and colours.
+     Used only to identify Google Drive features, as Google's brand rules allow for
+     apps integrating with Drive. Never tinted, never used as Lectra's own mark.
+     Google Drive is a trademark of Google LLC. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="21.44dp"
+    android:viewportWidth="87.3"
+    android:viewportHeight="78">
+    <path
+        android:fillColor="#0066DA"
+        android:pathData="m6.6,66.85 l3.85,6.65 c0.8,1.4 1.95,2.5 3.3,3.3 l13.75,-23.8 h-27.5 c0,1.55 0.4,3.1 1.2,4.5 z" />
+    <path
+        android:fillColor="#00AC47"
+        android:pathData="m43.65,25 l-13.75,-23.8 c-1.35,0.8 -2.5,1.9 -3.3,3.3 l-25.4,44 a9.06,9.06 0,0 0,-1.2 4.5 h27.5 z" />
+    <path
+        android:fillColor="#EA4335"
+        android:pathData="m73.55,76.8 c1.35,-0.8 2.5,-1.9 3.3,-3.3 l1.6,-2.75 7.65,-13.25 c0.8,-1.4 1.2,-2.95 1.2,-4.5 h-27.502 l5.852,11.5 z" />
+    <path
+        android:fillColor="#00832D"
+        android:pathData="m43.65,25 l13.75,-23.8 c-1.35,-0.8 -2.9,-1.2 -4.5,-1.2 h-18.5 c-1.6,0 -3.15,0.45 -4.5,1.2 z" />
+    <path
+        android:fillColor="#2684FC"
+        android:pathData="m59.8,53 h-32.3 l-13.75,23.8 c1.35,0.8 2.9,1.2 4.5,1.2 h50.8 c1.6,0 3.15,-0.45 4.5,-1.2 z" />
+    <path
+        android:fillColor="#FFBA00"
+        android:pathData="m73.4,26.5 l-12.7,-22 c-0.8,-1.4 -1.95,-2.5 -3.3,-3.3 l-13.75,23.8 16.15,28 h27.45 c0,-1.55 -0.4,-3.1 -1.2,-4.5 z" />
+</vector>

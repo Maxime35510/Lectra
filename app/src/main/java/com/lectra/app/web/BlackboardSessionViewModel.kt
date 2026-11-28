@@ -48,6 +48,11 @@ class BlackboardSessionViewModel : ViewModel() {
         if (_state.value == BlackboardSessionState.NOT_CHECKED && present) _state.value = BlackboardSessionState.SAVED
     }
 
+    /** No stored Blackboard session: nothing to check, the student is signed out. */
+    fun onProbeSkipped() {
+        if (_state.value == BlackboardSessionState.NOT_CHECKED) _state.value = BlackboardSessionState.SIGNED_OUT
+    }
+
     /** Session check finished without an answer (offline, timeout): keep what is known. */
     fun onProbeInconclusive() {
         if (_state.value == BlackboardSessionState.CHECKING) _state.value = BlackboardSessionState.SAVED

@@ -181,7 +181,7 @@ fun HomeScreen(
                     recentTranscripts.take(3).forEachIndexed { i, job ->
                         if (i > 0) HorizontalDivider(Modifier.padding(start = 56.dp))
                         ListRow(
-                            job.title,
+                            com.lectra.app.util.RecordingTitles.withModule(job.title, job.courseName),
                             subtitle = listOfNotNull(
                                 job.finishedAt?.let { RelativeTime.format(it, System.currentTimeMillis()) },
                                 "on Google Drive".takeIf { job.usesDrive && job.allUploaded },
@@ -205,7 +205,8 @@ private fun ConnectionStatus(session: BlackboardSessionState, drive: DriveUiStat
             subtitle = when (session) {
                 BlackboardSessionState.CONNECTED -> "Connected"
                 BlackboardSessionState.SAVED -> "Session saved"
-                BlackboardSessionState.CHECKING -> "Checking your session…"
+                // NOT_CHECKED only lasts until the session check starts, just after the first frame.
+                BlackboardSessionState.CHECKING, BlackboardSessionState.NOT_CHECKED -> "Checking your session…"
                 BlackboardSessionState.AUTHENTICATING -> "Signing in…"
                 BlackboardSessionState.EXPIRED -> "Session expired"
                 BlackboardSessionState.ERROR -> "Could not be reached"
@@ -215,7 +216,7 @@ private fun ConnectionStatus(session: BlackboardSessionState, drive: DriveUiStat
         ) {
             when (session) {
                 BlackboardSessionState.CONNECTED, BlackboardSessionState.SAVED -> Unit
-                BlackboardSessionState.CHECKING, BlackboardSessionState.AUTHENTICATING ->
+                BlackboardSessionState.CHECKING, BlackboardSessionState.AUTHENTICATING, BlackboardSessionState.NOT_CHECKED ->
                     CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else -> OutlinedButton(onClick = onConnect) { Text("Connect") }
             }
@@ -225,7 +226,8 @@ private fun ConnectionStatus(session: BlackboardSessionState, drive: DriveUiStat
         ListRow(
             if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
             subtitle = account?.email ?: "Not connected · optional",
-            icon = R.drawable.ic_cloud,
+            icon = R.drawable.ic_google_drive,
+            iconTint = androidx.compose.ui.graphics.Color.Unspecified,
         ) {
             if (account == null) OutlinedButton(onClick = onConnectDrive, enabled = !drive.busy) { Text("Connect") }
         }

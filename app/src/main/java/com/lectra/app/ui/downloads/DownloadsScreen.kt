@@ -96,21 +96,27 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onOpenTranscript: (JobRecord)
     }
     confirmDelete?.let { job -> DeleteDialog(job, viewModel, onDismiss = { confirmDelete = null }) }
 
-    val actions = JobActions(
-        cancel = viewModel::cancel,
-        move = viewModel::move,
-        resume = viewModel::resume,
-        savePartial = viewModel::savePartial,
-        retry = viewModel::retry,
-        openTranscript = onOpenTranscript,
-        openFile = { open(context, it) },
-        share = { share(context, it) },
-        delete = { confirmDelete = it },
-        retryUpload = viewModel::retryUpload,
-        reconnect = onReconnect,
-        openDriveFolder = { job -> job.driveFolderLink?.let { openLink(context, it) } },
-        copyDriveLink = { job -> job.driveFolderLink?.let { copyLink(context, it) } },
-    )
+    // Remembered (Phase 7.8): a new instance at every recomposition (every second while a
+    // job runs) made every row recompose; with a stable one, unchanged rows are skipped.
+    val actions = remember(viewModel, context, onOpenTranscript, onReconnect) {
+        JobActions(
+            cancel = viewModel::cancel,
+            move = viewModel::move,
+            resume = viewModel::resume,
+            savePartial = viewModel::savePartial,
+            retry = viewModel::retry,
+            openTranscript = onOpenTranscript,
+            openFile = { open(context, it) },
+            share = { share(context, it) },
+            delete = { confirmDelete = it },
+            retryUpload = viewModel::retryUpload,
+            reconnect = onReconnect,
+            openDriveFolder = { job -> job.driveFolderLink?.let { openLink(context, it) } },
+            copyDriveLink = { job -> job.driveFolderLink?.let { copyLink(context, it) } },
+        )
+    }
+    // Queue and history rows only show minutes ("2 h ago"): give them a time that changes once a minute.
+    val minute = now - now % 60_000
 
     Scaffold(topBar = { TopAppBar(title = { Text("Downloads") }) }) { padding ->
         LazyColumn(
@@ -157,8 +163,8 @@ fun DownloadsScreen(viewModel: DownloadsViewModel, onOpenTranscript: (JobRecord)
                 }
             }
             section("In progress", state.inProgress) { job, _ -> JobRow(job, live.takeIf { it.jobId == job.id }, now, -1, 0, actions) }
-            section("Queue", state.queue) { job, i -> JobRow(job, null, now, i, state.queue.size, actions) }
-            section("History", state.history) { job, _ -> JobRow(job, null, now, -1, 0, actions) }
+            section("Queue", state.queue) { job, i -> JobRow(job, null, minute, i, state.queue.size, actions) }
+            section("History", state.history) { job, _ -> JobRow(job, null, minute, -1, 0, actions) }
             item { Spacer(Modifier.size(8.dp)) }
         }
     }
@@ -209,7 +215,7 @@ private fun JobRow(job: JobRecord, live: JobState?, now: Long, queueIndex: Int, 
     ) {
         StatusIcon(job, live)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(job.title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(com.lectra.app.util.RecordingTitles.withModule(job.title, job.courseName), style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 statusLine(job, live, queueIndex, now),
                 style = MaterialTheme.typography.bodyMedium,
@@ -283,7 +289,7 @@ private fun StatusIcon(job: JobRecord, live: JobState?) {
                     when (job.status) {
                         JobStatus.QUEUED, JobStatus.WAITING_FOR_WIFI -> R.drawable.ic_schedule
                         JobStatus.INTERRUPTED, JobStatus.UPLOAD_INTERRUPTED -> R.drawable.ic_replay
-                        JobStatus.COMPLETED -> if (job.usesDrive) R.drawable.ic_cloud else R.drawable.ic_check_circle
+                        JobStatus.COMPLETED -> if (job.usesDrive) R.drawable.ic_google_drive else R.drawable.ic_check_circle
                         JobStatus.FAILED, JobStatus.UPLOAD_FAILED, JobStatus.AUTH_REQUIRED -> R.drawable.ic_error
                         else -> R.drawable.ic_close
                     },
@@ -291,18 +297,15 @@ private fun StatusIcon(job: JobRecord, live: JobState?) {
                 contentDescription = null,
                 tint = if (job.status == JobStatus.FAILED || job.status == JobStatus.UPLOAD_FAILED || job.status == JobStatus.AUTH_REQUIRED) {
                     MaterialTheme.colorScheme.error
+                } else if (job.status == JobStatus.COMPLETED && job.usesDrive) {
+                    // The Google Drive logo keeps its own colours.
+                    androidx.compose.ui.graphics.Color.Unspecified
                 } else {
                     MaterialTheme.colorScheme.primary
                 },
             )
         }
     }
-}
-
-/** Phase 7.6: which permission a Blackboard download relied on. */
-private fun routeLabel(job: JobRecord): String = when (job.acquisitionRoute) {
-    com.lectra.app.acquisition.DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> " · personal revision"
-    else -> ""
 }
 
 private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Long): String {
@@ -317,9 +320,9 @@ private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Lo
     val finished = job.finishedAt?.let { RelativeTime.format(it, now) }
     return when (job.status) {
         JobStatus.RUNNING -> live?.let(ProcessingNotifications::progressText) ?: "Starting"
-        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs" + if (job.awaitingAcquisition) " · from Blackboard" + routeLabel(job) else ""
+        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs" + if (job.awaitingAcquisition) " · from Blackboard" else ""
         JobStatus.INTERRUPTED -> if (job.awaitingAcquisition) "Interrupted · download resumes where it stopped" else "Interrupted · work saved"
-        JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") + routeLabel(job) +
+        JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") +
             when {
                 job.results.isEmpty() -> " · files deleted"
                 job.results.all { it.localDeleted } -> " · on Drive only"

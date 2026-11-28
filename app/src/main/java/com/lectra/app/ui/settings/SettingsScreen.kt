@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.core.net.toUri
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -133,8 +134,10 @@ fun SettingsScreen(
                     Divider()
                     ListRow(
                         if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
-                        subtitle = account.email + if (active) " · default for new lectures" else " · tap to make default",
-                        icon = R.drawable.ic_cloud,
+                        subtitle = com.lectra.app.util.EmailDisplay.wrappable(account.email) +
+                            if (active) "\nDefault account" else "\nTap to make default",
+                        icon = R.drawable.ic_google_drive,
+                        iconTint = androidx.compose.ui.graphics.Color.Unspecified,
                         onClick = if (active) null else ({ driveActions.setActive(account.email) }),
                     ) { TextButton(onClick = { confirmDriveDisconnect = account.email }) { Text("Disconnect") } }
                 }
@@ -175,16 +178,18 @@ fun SettingsScreen(
                     val multiple = drive.accounts.accounts.size > 1
                     Divider()
                     ListRow(
-                        if (multiple) "Drive folder · ${account.email}" else "Google Drive folder",
+                        if (multiple) com.lectra.app.util.EmailDisplay.wrappable(account.email) else "Google Drive folder",
                         subtitle = account.folderName ?: "My Drive/Lectra",
-                        icon = R.drawable.ic_cloud,
+                        icon = R.drawable.ic_google_drive,
+                        iconTint = androidx.compose.ui.graphics.Color.Unspecified,
                         enabled = !drive.busy,
                         onClick = { driveActions.chooseFolder(account.email) },
                     ) { TextButton(onClick = { driveActions.chooseFolder(account.email) }, enabled = !drive.busy) { Text("Change") } }
                     if (account.folderId != null) {
                         Divider()
                         ListRow(
-                            if (multiple) "Use My Drive/Lectra for ${account.email}" else "Use My Drive/Lectra",
+                            "Use My Drive/Lectra",
+                            subtitle = if (multiple) com.lectra.app.util.EmailDisplay.wrappable(account.email) else null,
                             icon = R.drawable.ic_replay,
                             onClick = { driveActions.useDefaultFolder(account.email) },
                         )
@@ -276,6 +281,7 @@ fun SettingsScreen(
                 Divider()
                 ResponsibleUseRow()
             }
+            CreatorCredits()
             Spacer(Modifier.size(8.dp))
         }
     }
@@ -321,8 +327,8 @@ private fun PersonalUseSection() {
                 "Downloads allowed by ${policy.institutionName} for personal revision. You confirm in New lecture, once."
             } else {
                 listOfNotNull(
-                    acceptedAt?.let { "Personal-use conditions accepted on " + java.text.DateFormat.getDateInstance().format(java.util.Date(it)) },
-                    "$modules module${if (modules == 1) "" else "s"} confirmed",
+                    acceptedAt?.let { "Accepted " + java.text.DateFormat.getDateInstance().format(java.util.Date(it)) },
+                    "$modules module${if (modules == 1) "" else "s"}",
                 ).joinToString(" · ")
             },
             icon = R.drawable.ic_school,
@@ -351,3 +357,33 @@ private fun ResponsibleUseRow() {
     )
     if (open) ResponsibleUseDialog(acceptance) { open = false }
 }
+
+/** About › creator (Phase 7.8): minimal credits and two profile links, opened in the browser. */
+@Composable
+private fun CreatorCredits() {
+    val context = LocalContext.current
+    val open: (String) -> Unit = { url ->
+        runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, url.toUri())) }
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(top = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(CREATOR_NAME, style = MaterialTheme.typography.titleSmall)
+        Text(CREATOR_TAGLINE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick = { open(GITHUB_URL) }) {
+                Icon(painterResource(R.drawable.ic_github), "GitHub", tint = MaterialTheme.colorScheme.onSurface)
+            }
+            IconButton(onClick = { open(LINKEDIN_URL) }) {
+                Icon(painterResource(R.drawable.ic_linkedin), "LinkedIn", tint = androidx.compose.ui.graphics.Color.Unspecified)
+            }
+        }
+    }
+}
+
+private const val CREATOR_NAME = "Made by Lou-Ming"
+private const val CREATOR_TAGLINE = "Built for students, by a student."
+private const val GITHUB_URL = "https://github.com/Maxime35510"
+private const val LINKEDIN_URL = "https://www.linkedin.com/in/lou-ming-dastot/"

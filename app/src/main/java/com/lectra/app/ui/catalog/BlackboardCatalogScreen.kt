@@ -705,7 +705,7 @@ private fun RecordingRow(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = selected, onCheckedChange = { onToggleSelection() })
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(recording.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(com.lectra.app.util.RecordingTitles.short(recording.title), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val date = RecordingDates.parse(recording.date)?.let { RelativeTime.format(it, now) } ?: recording.date
                 Text(
                     listOfNotNull(module, date, recording.duration).filter { it.isNotBlank() }.joinToString(" · "),

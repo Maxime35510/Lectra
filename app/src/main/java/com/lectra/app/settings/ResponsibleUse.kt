@@ -16,10 +16,18 @@ import kotlinx.coroutines.flow.map
  * for a module or a recording. A new [VERSION] asks again.
  */
 object ResponsibleUseAgreement {
-    const val VERSION = "rua-v1"
+    /** v2 (Phase 7.8): the short first-launch wording below; v1 showed the full terms at launch. */
+    const val VERSION = "rua-v2"
+
+    /** First launch: short and plain. The full terms ([POINTS]) stay in Settings › About. */
+    const val WELCOME_TITLE = "Study responsibly."
+    const val WELCOME_TEXT = "Only download materials you have permission to use. " +
+        "Keep them for personal study, not for sale or unauthorized sharing."
+    const val CREDIT = "Made by Lou-Ming"
+
     const val TITLE = "Responsible Use Agreement"
     const val INTRO = "Lectra helps you revise lecture recordings and materials you are allowed to access. " +
-        "Please read and accept these terms before using Lectra."
+        "These are the full terms behind \"Study responsibly\"."
 
     val POINTS = listOf(
         "Personal study only" to
@@ -38,8 +46,8 @@ object ResponsibleUseAgreement {
             "Lectra is free and provided as is, without warranty. You are responsible for how you use it.",
     )
 
-    const val CHECKBOX = "I have read this agreement and I will use Lectra responsibly."
-    const val BUTTON = "Agree & Continue"
+    const val CHECKBOX = "I understand and agree."
+    const val BUTTON = "Get started"
 
     /** True when [acceptedVersion] is the current agreement. */
     fun isAccepted(acceptedVersion: String?): Boolean = acceptedVersion == VERSION

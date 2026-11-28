@@ -197,5 +197,5 @@ statistics; bug reporting; updates from GitHub.
 Security audit; privacy audit; Git history audit; check of the Lectra name;
 tests on different devices; student alpha and beta; terms of use (the
 Responsible Use Agreement of Phase 7.7 is a first version); privacy
-policy; signed APK on GitHub; user guide; About page; creator credits and
-portfolio (credits only at the very end).
+policy; signed APK on GitHub; user guide; About page; portfolio. Minimal
+creator credits were added early at the owner's request (Phase 7.8).

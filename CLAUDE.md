@@ -122,6 +122,12 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   anything else; it is never a permission. ETA: `RateEstimator` ignores the
   jump to a restored point (resume) before its first estimate. Google's
   Drive Picker selects a folder with a long press: `DrivePickerHint` says so.
+- Phase 7.8: first launch is the short "Study responsibly." screen (agreement
+  `rua-v2`; full terms in Settings › About; "Made by Lou-Ming"). Google Drive
+  is shown with its real logo (`ic_google_drive`, never tinted); creator
+  credits in Settings › About. The Blackboard session check starts after the
+  first frame (cold start 489 → 369 ms). Lists show `RecordingTitles` short
+  names; bar icons follow Lectra's theme.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production
