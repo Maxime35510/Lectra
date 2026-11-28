@@ -524,3 +524,96 @@ Not executed or not validated:
    `adb shell "run-as com.lectra.app.debug sh -c 'echo <courseId> <recordingId> > files/debug_probe_collaborate'"`,
    bring Lectra Debug to the foreground, then
    `adb logcat -s LectraProbe`. Expected today: `Collaborate offer: Denied`.
+
+## Phase 7.4 investigation: the player's media source (28 November 2026)
+
+Requested by the owner, who found the MP4 source of the Collaborate player in
+Chrome DevTools on the PC and saw JDownloader 2 download it. Studied on Lectra
+Debug (HONOR 600 Pro) through the WebView's DevTools over ADB, in the owner's
+own session, on the newest recording (2 h 20, Module C). Read-only: a
+DevTools script printed hosts, path shapes, query-parameter **names**, media
+element properties and computed lifetimes only; no URL value, signature,
+cookie or token was printed, logged, stored or committed. Lectra made no
+request of its own to the media URL. The video was muted and paused (a few
+seconds of muted playback only, to observe buffering).
+
+### What the page contains
+
+| Layer | Observed |
+|---|---|
+| Recordings list (Collaborate LTI, `au-lti.bbcollab.com/collab/ui/scheduler/recording`) | Recording menu: **Watch now** only. Collaborate's own data: `canDownload=false`, no uploaded, embedded or ASR captions |
+| Player page | `au.bbcollab.com/collab/ui/session/playback/load/<recording id>?authToken=…`, then `…/session/playback`. Player menu: *Open Recording menu*, *Closed Captions (Off)*; no download item |
+| Media element | A plain `<video>` with `src` set directly to an MP4 file: **progressive MP4**, not MediaSource (no `blob:`), no HLS/DASH manifest, **no EME (no DRM)**; 1728×1080, duration 8,453 s; `crossorigin="anonymous"` (no cookies sent to the CDN); `preload="auto"` |
+| Media URL | Host `ultra-au-prod-sms.cloudfront.cdn.bbcollab.com` (Blackboard's own CDN name on CloudFront); path `/content/<36-char id>/YY/MM/DD/HH/<60-char name>.mp4`; query `Expires`, `Signature`, `Key-Pair-Id` = a **CloudFront signed URL (canned policy)**, valid about **4 hours** (14,381 s left right after opening), not bound to an IP address; a new URL is issued each time the player opens |
+| Loading | The media stack buffers in ranges (0–110 s buffered after 8 s of playback, seeking possible); in Android WebView these media fetches are made by the media pipeline and do not appear in DevTools' Network panel, so response headers were not observed |
+
+### Three different addresses
+
+1. **Player address** — `au.bbcollab.com/…/playback/load/<id>?authToken=<JWT>`:
+   opens the player for a signed-in course member; the `authToken` is a
+   short-lived credential (observed 300 s in Phase 3). Not a file.
+2. **Playback media source** — the signed CloudFront MP4 above: what the
+   player streams. It is a bearer URL: whoever holds it can read the file
+   until it expires (~4 h), without any cookie. JDownloader works on this.
+3. **Official download link** — produced only by Collaborate's *Download
+   recording* action (`download-recording` → `getDownloadUrl(id)` in
+   Collaborate's code, Phase 7 §1), which exists only when `canDownload=true`.
+   **Absent on every recording of the account** (four as of 28 November).
+
+### Comparison with JDownloader's DirectHTTP
+
+DirectHTTP receives address 2, sends a GET (with `Range` for resume or
+several connections), and writes the MP4 until the signature expires; after
+~4 h it cannot refresh the link by itself (no Collaborate plugin), the user
+must copy a new one from the player. Lectra's `ResumableDownloader` does the
+same work (Range/If-Range resume, verification) and can additionally ask for
+a fresh offer automatically. **Technically**, address 2 could be fed to the
+existing engine: a progressive MP4 with ranges, no DRM, a 4-hour window,
+renewable by opening the player again. Only the host allowlist would block
+it today (`*.cdn.bbcollab.com` is not allowed).
+
+### Authorization: why Lectra does not use the playback source
+
+The five questions of §7.2 apply unchanged:
+
+| Question | Answer for these recordings |
+|---|---|
+| Technical availability | Yes (address 2, no DRM) |
+| Student authentication | Yes (course member, session) |
+| Institutional authorization | Owner reports a PSB slide and teachers allowing personal revision downloads, subject to partner rules; not in writing in the repository |
+| Provider download option | **No**: `canDownload=false` (session setting *Allow recording downloads*, owned by the session's moderator/instructor) |
+| Access control | The download control is enforced by Collaborate's interface and API (no download item, no download URL issued); the CDN itself only checks the signature |
+
+Using address 2 as a download source turns a **playback** grant into a
+**download** that Collaborate was configured not to issue. A control that is
+only enforced in the interface is still the provider's control, and the
+person who owns it for each session is the instructor. As a feature
+distributed to students of any institution, it would apply to every
+recording whose instructor disabled downloads, whatever the local rules.
+This is the "disabled downloads" case that CLAUDE.md and the owner's own
+rules exclude (no bypass of an effectively applied restriction, no playback
+token reused outside its context). The institutional permission the owner
+reports is real and relevant, but it does not change the provider setting
+for these sessions, and Lectra cannot verify it per recording.
+
+**Conclusion:** address 2 is **not** integrated into acquisition, in debug
+or release. The authorized path stays the official one (address 3), already
+implemented. Since the teachers say they allow downloads, the decisive and
+quick step is for them to tick *Allow recording downloads* (Session settings
+› Recording) — after which Lectra downloads automatically, with no technical
+step for the student.
+
+### Findings that do lead to changes (proposed, not yet made)
+
+1. **Host allowlist for the official path.** The recording CDN is
+   `ultra-au-prod-sms.cloudfront.cdn.bbcollab.com`, which
+   `RecordingDownloadPolicy` would reject (it allows `au.bbcollab.com`,
+   `au-lti.bbcollab.com` and `*.cloudfront.net`). If Collaborate's official
+   download URL is on the same CDN when downloads are allowed, Lectra would
+   refuse it. Proposed: allow this exact host for **offered** downloads only.
+2. **"Open in player" intermittent.** On the first opening in a fresh
+   WebView, the Collaborate list stayed inside Learn's iframe and Lectra did
+   not trigger *Watch now*; the second attempt worked. To investigate.
+3. **Helping the student ask.** For *Download not allowed*, a button that
+   prepares an email to the instructor (sent by the student) asking to enable
+   *Allow recording downloads* for personal revision.
