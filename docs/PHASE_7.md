@@ -984,9 +984,13 @@ The owner reconnected the second Google account for this test (adding it made
 it the default account; to restore). Finding by the owner: in Google's
 picker a single tap **opens** a folder; selecting it needs a **long press**,
 then Select — students would not guess it. Fix: `DrivePickerHint` is shown
-before the picker (Settings › Change, New lecture › Change). The rest of
-this check (folder saved for one account only, then restore) is reported in
-PROJECT_STATUS.md.
+before the picker (Settings › Change, New lecture › Change); checked on the
+phone (Cancel does not open Google's screens). Result with the real picker:
+the owner chose the folder *Lectra test* for the second account; Lectra saved
+it for that account only, the first account's folder was unchanged (same
+folder ID). Restored afterwards: second account back to *My Drive/Lectra*,
+default account owner-account, Google Drive destination, Audio output
+(checked in the stored preferences).
 
 ### 5. Access controls, signed URLs, restrictions
 

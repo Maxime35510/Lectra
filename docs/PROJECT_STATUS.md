@@ -77,14 +77,12 @@ data on, simulation switches removed. Synthetic test outputs remain in
 Downloads/Lectra (*Simulated lecture (synthetic test file)*); they can be
 deleted from Lectra's Downloads.
 
-Not executed: a real Collaborate download (blocked); a Drive Picker change on
-a real account (tested on fictitious accounts instead).
+Phase 7.7 also ran the real Google Drive Picker on the second account: the
+folder was saved for that account only; preferences restored afterwards.
 
 ## Next action
 
 1. Owner: review the Responsible Use Agreement text (Settings › About) and
    approve the merge of PR #6.
-2. Finish on the phone, when it is connected: the folder chosen in Google's
-   picker for the second account (and that the first account's folder did
-   not change), then restore the owner's preferences (default Google
-   account owner-account, Google Drive destination, Audio output).
+2. Owner: the second Google account (second-account) stays connected after the
+   picker test; disconnect it in Settings if it is not wanted.
