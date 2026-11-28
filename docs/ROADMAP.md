@@ -75,6 +75,15 @@ resume. Details in [PHASE_7_3.md](PHASE_7_3.md). Phase 7.2 is accepted
 technically; the real Blackboard download stays a priority, blocked by
 `canDownload = false`.
 
+### Phase 7.4 and 7.5: player source investigation and authorized discovery (28 November 2026)
+
+7.4 (investigation only): the player streams a progressive MP4 without DRM
+from a signed CDN URL; Lectra does not use playback URLs. 7.5 (implemented):
+discovery of an authorized source separated from the download engine
+(`DownloadRoute`: provider download action, institution-published file),
+the Collaborate recording CDN allowed for official downloads only, and a
+reliable *Open in player*. Details in [PHASE_7.md](PHASE_7.md) §7.4–7.5.
+
 ## Phase 8: Live Classes & Schedule
 
 Includes the **Intelligent Student Calendar** (local analysis of Blackboard

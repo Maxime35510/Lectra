@@ -15,7 +15,7 @@ Material 3, organised by feature under `com.lectra.app`:
 | `web` | Blackboard URL policy; later WebView session and host allowlist | 1–2 |
 | `ui` | Compose screens, theme, shared components | 1 |
 | `detection` | Provider detection behind a `MediaDetector` interface | 3 |
-| `acquisition` | Provider download offers, resumable verified downloads, captions (debug-only simulated provider in src/debug) | 7.2 |
+| `acquisition` | Authorized source discovery (`SourceDiscovery`, `DownloadRoute`, per-route host policy) separate from resumable verified downloads; captions (debug-only simulated provider in src/debug) | 7.2, 7.5 |
 | `media` | Audio remux, PCM decode, resampling (platform APIs) | 4–5 |
 | `transcription` | whisper.cpp (JNI), model manager, chunking, TXT writer | 5 |
 | `drive` | Google authorization, Drive REST v3, resumable upload | 6 |

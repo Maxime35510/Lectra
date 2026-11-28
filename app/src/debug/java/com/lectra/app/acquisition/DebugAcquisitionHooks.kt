@@ -110,16 +110,22 @@ private class Simulated(private val dir: File) : SimulatedCollaborate {
     }
 
     override fun provider(recordingId: String): RecordingProvider = object : RecordingProvider {
-        override suspend fun offer(kind: OfferKind): OfferResult = synchronized(this@Simulated) {
-            when {
-                File(dir, "deny").exists() || recordingId != RECORDING_ID -> OfferResult.Denied
-                File(dir, "signed_out").exists() -> OfferResult.SignedOut
-                kind == OfferKind.CAPTIONS && !File(dir, "source.vtt").isFile -> OfferResult.Denied
-                else -> OfferResult.Offered("https://$HOST/${kind.name.lowercase()}/$RECORDING_ID/${++offers}")
+        override val discovery = SourceDiscovery { kind ->
+            synchronized(this@Simulated) {
+                when {
+                    File(dir, "deny").exists() || recordingId != RECORDING_ID -> DiscoveryResult.Denied
+                    File(dir, "signed_out").exists() -> DiscoveryResult.SignedOut
+                    kind == OfferKind.CAPTIONS && !File(dir, "source.vtt").isFile -> DiscoveryResult.Denied
+                    else -> DiscoveryResult.Found(
+                        AuthorizedSource("https://$HOST/${kind.name.lowercase()}/$RECORDING_ID/${++offers}", DownloadRoute.PROVIDER_DOWNLOAD_ACTION),
+                    )
+                }
             }
         }
 
-        override val transport: DownloadTransport = DownloadTransport { url, offset, validator -> serve(url, offset, validator) }
+        // In-process server: it only answers its own fictitious host (checked in serve()).
+        override fun transport(isAllowed: (String) -> Boolean): DownloadTransport =
+            DownloadTransport { url, offset, validator -> serve(url, offset, validator) }
     }
 
     private fun serve(url: String, offset: Long, validator: String?): DownloadResponse {

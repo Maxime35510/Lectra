@@ -179,8 +179,9 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
 
     fun error() {
         CatalogPerf.end("courses", "read failed")
-        // The saved catalog is kept as it is; only the banner changes.
-        _state.update { it.copy(loadingCourses = false, loadingModule = null, scanQueue = emptyList(), error = true, manualRefresh = false) }
+        // The saved catalog is kept as it is; only the banner changes. A recording
+        // waiting for its module is not opened later, by surprise.
+        _state.update { it.copy(loadingCourses = false, loadingModule = null, scanQueue = emptyList(), error = true, manualRefresh = false, pendingOpen = null) }
     }
 
     /**

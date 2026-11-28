@@ -94,6 +94,13 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   without activity (sliding expiry in `BbRouter`); it survives force-stop.
   Debug-only diagnostics: `files/debug_cookie_report` (cookie metadata, never
   values) and `LectraPerf` timings.
+- Phase 7.5 (docs/PHASE_7.md §7.5): discovery and download are separate.
+  Only a `SourceDiscovery` creates an `AuthorizedSource`, which names its
+  `DownloadRoute` (provider download action, or institution-published file);
+  the transport checks every hop against `DownloadHosts.forRoute`. An
+  institution profile can never list `*.bbcollab.com` hosts (Collaborate's
+  `canDownload` decides). Courses follows module pages by polling
+  (`ModulePageRead`, `PlayerOpenAttempt`), not by `onPageFinished` alone.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production

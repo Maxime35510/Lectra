@@ -5,6 +5,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
@@ -14,6 +15,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
@@ -72,6 +74,8 @@ import androidx.core.view.doOnLayout
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lectra.app.BuildConfig
 import com.lectra.app.R
+import com.lectra.app.catalog.ModulePageRead
+import com.lectra.app.catalog.PlayerOpenAttempt
 import com.lectra.app.catalog.RecordingAccess
 import com.lectra.app.catalog.RecordingStatus
 import com.lectra.app.catalog.RecordingStatuses
@@ -88,12 +92,24 @@ import com.lectra.app.ui.components.StatusChip
 import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.web.CollaborateLaunch
 import com.lectra.app.web.LectureLinks
 import com.lectra.app.web.OneShotPopupGate
 import org.json.JSONArray
 import org.json.JSONTokener
 
-private const val RECORDINGS_SUFFIX = "/outline/collab/launchRecordings"
+/**
+ * Work in progress on the hidden page: the module being read and the recording
+ * being opened. A newer navigation replaces them, so an older read never files
+ * its result under another module and never continues after it was replaced.
+ */
+private class HiddenPageWork {
+    var module: ModulePageRead? = null
+    var player: PlayerOpenAttempt? = null
+
+    /** What to do after a module was read (continue "Check all modules" or a pending open). */
+    var afterModule: () -> Unit = {}
+}
 
 /**
  * Courses tab. A hidden WebView (the same hardened setup as Phase 3) reads
@@ -101,8 +117,10 @@ private const val RECORDINGS_SUFFIX = "/outline/collab/launchRecordings"
  * Recordings are only opened in Collaborate's player: Lectra never downloads a
  * recording whose download the provider does not offer.
  */
+// ClickableViewAccessibility: the WebView's touch listener only observes touches and
+// returns false, so the WebView keeps its own click and accessibility handling.
 @OptIn(ExperimentalMaterial3Api::class)
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun BlackboardCatalogScreen(
     viewModel: BlackboardCatalogViewModel,
@@ -121,6 +139,7 @@ fun BlackboardCatalogScreen(
     // during which exactly one popup may be created; its target is still
     // validated against the host allowlist before being loaded.
     val popupGate = remember { OneShotPopupGate() }
+    val work = remember { HiddenPageWork() }
     var signInRequired by remember { mutableStateOf(Runnable {}) }
     var webReady by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -131,6 +150,7 @@ fun BlackboardCatalogScreen(
     LaunchedEffect(ready) {
         if (ready && viewModel.onCoursesShown(NetworkState.isOnline(context))) {
             viewModel.loadingCourses()
+            work.module = null
             webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
         }
     }
@@ -148,17 +168,40 @@ fun BlackboardCatalogScreen(
         }
     }
 
-    val loadModule: (String) -> Unit = { courseId ->
-        viewModel.moduleRequested(courseId)
-        webView?.loadUrl(recordingsPath(courseId))
-    }
-    val openNow: (BlackboardRecording) -> Unit = { recording ->
-        viewModel.showRecording(recording)
+    // One popup may follow, for a short time: after Lectra clicks Watch now, or after
+    // the student touches the visible page. Its target is still checked against the allowlist.
+    val armPopup: () -> Unit = {
         popupGate.arm(SystemClock.elapsedRealtime())
         webView?.settings?.javaScriptCanOpenWindowsAutomatically = true
         handler.removeCallbacks(closePopupWindow)
         handler.postDelayed(closePopupWindow, OneShotPopupGate.DEFAULT_VALIDITY_MILLIS)
-        webView?.evaluateJavascript(openRecordingScript(recording.id), null)
+    }
+    val loadCourses: () -> Unit = {
+        work.module = null
+        work.player = null
+        webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+    }
+    val loadModule: (String) -> Unit = { courseId ->
+        viewModel.moduleRequested(courseId)
+        val read = ModulePageRead(courseId, SystemClock.elapsedRealtime())
+        work.module = read
+        work.player = null
+        webView?.loadUrl(CollaborateLaunch.learnLaunchUrl(courseId))
+        handler.postDelayed({ webView?.let { pollModuleRead(it, read, work, viewModel, handler) } }, ModulePageRead.POLL_MS)
+    }
+    val openNow: (BlackboardRecording) -> Unit = { recording ->
+        viewModel.showRecording(recording)
+        CatalogPerf.start("player")
+        val attempt = PlayerOpenAttempt(recording.id, SystemClock.elapsedRealtime())
+        work.player = attempt
+        handler.post {
+            webView?.let { view ->
+                pollPlayerOpen(view, attempt, work, handler, armPopup, closePopupWindow) {
+                    CatalogPerf.event("player: gave up after ${attempt.clicks} click(s)")
+                    Toast.makeText(context, "Collaborate did not open the player. Tap Watch now in the list.", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
     }
     // Continues "Check all modules" or a pending "Open recording" once a page was read.
     val continueWork: () -> Unit = {
@@ -170,15 +213,17 @@ fun BlackboardCatalogScreen(
             else -> viewModel.takeNextScan()?.let(loadModule)
         }
     }
+    work.afterModule = continueWork
 
     val closeBrowser: () -> Unit = {
         handler.removeCallbacks(closePopupWindow)
         closePopupWindow.run()
+        work.player = null
         viewModel.hideBrowser()
         // If the player replaced the recordings list, reload the list: this
         // stops playback and keeps "Open recording" usable.
         val course = viewModel.state.value.webCourse
-        if (course != null && webView?.url?.let(::isCollaborateRecordingList) != true) loadModule(course)
+        if (course != null && !CollaborateLaunch.isRecordingList(webView?.url)) loadModule(course)
     }
     BackHandler(enabled = state.browserVisible || state.selection.isNotEmpty()) {
         if (state.browserVisible) closeBrowser() else viewModel.clearSelection()
@@ -228,7 +273,7 @@ fun BlackboardCatalogScreen(
                                 // Course list first, then the modules that are open.
                                 viewModel.setOffline(!NetworkState.isOnline(context))
                                 viewModel.refreshAll()
-                                webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+                                loadCourses()
                             },
                         ) { Icon(painterResource(R.drawable.ic_refresh), "Refresh") }
                     }
@@ -263,8 +308,21 @@ fun BlackboardCatalogScreen(
                             setAcceptCookie(true)
                             setAcceptThirdPartyCookies(currentWebView, true)
                         }
+                        // Observes touches only (never consumes them): a touch on the visible
+                        // page is the student's own action, so Collaborate's asynchronous
+                        // Watch now may open one window, as in a desktop browser.
+                        setOnTouchListener { _, event ->
+                            if (event.action == MotionEvent.ACTION_UP && viewModel.state.value.browserVisible) armPopup()
+                            false
+                        }
                         webChromeClient = securePopupClient(
-                            onAllowed = { loadUrl(it) },
+                            onAllowed = { target ->
+                                work.player?.let { attempt ->
+                                    attempt.onOpened()
+                                    CatalogPerf.end("player", "player opened after ${attempt.clicks} click(s)")
+                                }
+                                loadUrl(target)
+                            },
                             onBlocked = viewModel::error,
                             allowProgrammatic = {
                                 val allowed = popupGate.consume(SystemClock.elapsedRealtime())
@@ -277,6 +335,10 @@ fun BlackboardCatalogScreen(
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
                                 return !BlackboardWebPolicy.isAllowedTopLevelNavigation(request.url.toString())
+                            }
+
+                            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                                work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url))
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
@@ -305,17 +367,11 @@ fun BlackboardCatalogScreen(
                                         view.evaluateJavascript(CLICK_ALL_COURSES, null)
                                         handler.postDelayed({ parseCourses(view, viewModel, continueWork) }, 800)
                                     }, 1_000)
-                                    uri.host == LectureLinks.BLACKBOARD_HOST && uri.path?.endsWith(RECORDINGS_SUFFIX) == true ->
-                                        handler.postDelayed({
-                                            // Keep the signed LTI URL inside the WebView process.
-                                            view.evaluateJavascript(OPEN_COLLABORATE_FRAME, null)
-                                            // Some WebView versions do not report a second
-                                            // onPageFinished when location.assign promotes
-                                            // the LTI iframe. The parser also self-retries.
-                                            handler.postDelayed({ parseRecordings(view, viewModel, continueWork) }, 3_000)
-                                        }, 1_200)
-                                    uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST && uri.path == "/collab/ui/scheduler/recording" ->
-                                        handler.postDelayed({ parseRecordings(view, viewModel, continueWork) }, 1_200)
+                                    // Module pages (Learn launch, then the Collaborate list) are
+                                    // followed by pollModuleRead, not by these callbacks: onward
+                                    // hops do not always report onPageFinished.
+                                    CollaborateLaunch.kind(url) == CollaborateLaunch.PageKind.LEARN_LAUNCH ->
+                                        work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url))
                                 }
                                 CookieManager.getInstance().flush()
                             }
@@ -347,7 +403,7 @@ fun BlackboardCatalogScreen(
                         onRefresh = {
                             viewModel.setOffline(!NetworkState.isOnline(context))
                             viewModel.refreshAll()
-                            webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+                            loadCourses()
                         },
                         onScanAll = {
                             viewModel.scanAll()
@@ -361,7 +417,7 @@ fun BlackboardCatalogScreen(
                         onToggleSelection = viewModel::toggleSelection,
                         onOpen = { recording ->
                             val s = viewModel.state.value
-                            if (s.webCourse == recording.courseId && !s.busy && webView?.url?.let(::isCollaborateRecordingList) == true) {
+                            if (s.webCourse == recording.courseId && !s.busy && CollaborateLaunch.isRecordingList(webView?.url)) {
                                 openNow(recording)
                             } else {
                                 viewModel.requestOpen(recording)
@@ -679,16 +735,6 @@ private fun RecordingRow(
 }
 
 
-private fun recordingsPath(courseId: String) =
-    "https://${LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$RECORDINGS_SUFFIX"
-
-private fun isCollaborateRecordingList(url: String): Boolean {
-    val uri = url.toUri()
-    return uri.scheme == "https" &&
-        uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST &&
-        uri.path == "/collab/ui/scheduler/recording"
-}
-
 private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
     // The page may have redirected to the sign-in page since this read was scheduled.
     if (view.url?.toUri()?.let { it.host == LectureLinks.BLACKBOARD_HOST && it.path == "/ultra/course" } != true) return
@@ -719,16 +765,35 @@ private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then:
     }
 }
 
-private fun parseRecordings(view: WebView, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
-    val state = model.state.value
-    val courseId = state.loadingModule ?: state.webCourse ?: return model.error()
-    val courseName = state.course(courseId)?.name.orEmpty()
-    // Only read a recordings list: a redirect to sign-in must not be read as "no recordings".
-    val onList = view.url?.let { url ->
-        isCollaborateRecordingList(url) || url.toUri().let { it.host == LectureLinks.BLACKBOARD_HOST && it.path?.endsWith(RECORDINGS_SUFFIX) == true }
-    } == true
-    if (!onList) return
+/**
+ * Follows one module read about once a second (see [ModulePageRead]): promotes
+ * Learn's Collaborate iframe, then reads the list once it belongs to this read.
+ */
+private fun pollModuleRead(view: WebView, read: ModulePageRead, work: HiddenPageWork, model: BlackboardCatalogViewModel, handler: Handler) {
+    if (work.module !== read || read.finished) return
+    val url = view.url
+    when (read.onPage(CollaborateLaunch.kind(url), CollaborateLaunch.launchCourse(url), SystemClock.elapsedRealtime())) {
+        ModulePageRead.Next.WAIT -> Unit
+        ModulePageRead.Next.PROMOTE_FRAME -> view.evaluateJavascript(CollaborateLaunch.PROMOTE_FRAME_SCRIPT, null)
+        ModulePageRead.Next.READ_LIST -> {
+            readRecordings(view, read, work, model, handler)
+            return
+        }
+        ModulePageRead.Next.GIVE_UP -> {
+            work.module = null
+            CatalogPerf.event("module read gave up: the recordings list did not appear")
+            model.error()
+            return
+        }
+    }
+    handler.postDelayed({ pollModuleRead(view, read, work, model, handler) }, ModulePageRead.POLL_MS)
+}
+
+private fun readRecordings(view: WebView, read: ModulePageRead, work: HiddenPageWork, model: BlackboardCatalogViewModel, handler: Handler) {
+    val courseId = read.courseId
+    val courseName = model.state.value.course(courseId)?.name.orEmpty()
     view.evaluateJavascript(RECORDINGS_SCRIPT) { raw ->
+        if (work.module !== read) return@evaluateJavascript
         runCatching {
             val array = resultArray(raw)
             List(array.length()) { index ->
@@ -742,21 +807,61 @@ private fun parseRecordings(view: WebView, model: BlackboardCatalogViewModel, th
                     duration = item.optString("duration"),
                     captions = RecordingAccess.captions(item.optFlag("subtitles"), item.optBoolean("noCaptionsText")),
                     authorizedDownload = RecordingAccess.download(item.optFlag("canDownload")),
-                    sourcePath = "/ultra/courses/$courseId$RECORDINGS_SUFFIX",
+                    sourcePath = "/ultra/courses/$courseId${CollaborateLaunch.LEARN_SUFFIX}",
                 )
             }
         }.onSuccess { recordings ->
-            // Collaborate renders the Angular table after onPageFinished.
-            // Poll the reviewed DOM briefly; an empty result is accepted only
-            // after the page has had time to finish its own authorized fetch.
-            if (recordings.isEmpty() && attempt < 8) {
-                view.postDelayed({ parseRecordings(view, model, then, attempt + 1) }, 1_000)
-            } else if (model.state.value.loadingModule == courseId || model.state.value.webCourse == courseId) {
+            // Collaborate renders its table after its own fetch: an empty list is
+            // accepted only after several reads (ModulePageRead.MAX_EMPTY_READS).
+            if (read.onListRead(recordings.size)) {
+                work.module = null
                 model.recordingsLoaded(courseId, recordings)
-                then()
+                work.afterModule()
+            } else {
+                handler.postDelayed({ pollModuleRead(view, read, work, model, handler) }, ModulePageRead.POLL_MS)
             }
-        }.onFailure { model.error() }
+        }.onFailure {
+            work.module = null
+            model.error()
+        }
     }
+}
+
+/**
+ * Follows one "Open in player" (see [PlayerOpenAttempt]): asks the list whether
+ * Watch now has its playback link; when it has, arms the one-shot popup gate
+ * and clicks it. Only the presence of the link is checked, never its value.
+ */
+private fun pollPlayerOpen(
+    view: WebView,
+    attempt: PlayerOpenAttempt,
+    work: HiddenPageWork,
+    handler: Handler,
+    armPopup: () -> Unit,
+    closePopup: Runnable,
+    onGiveUp: () -> Unit,
+) {
+    if (work.player !== attempt) return
+    when (attempt.tick(SystemClock.elapsedRealtime())) {
+        PlayerOpenAttempt.Next.STOP -> return
+        PlayerOpenAttempt.Next.GIVE_UP -> {
+            work.player = null
+            closePopup.run()
+            onGiveUp()
+            return
+        }
+        PlayerOpenAttempt.Next.WAIT -> Unit
+        PlayerOpenAttempt.Next.CHECK -> if (CollaborateLaunch.isRecordingList(view.url)) {
+            view.evaluateJavascript(watchNowScript(attempt.recordingId, click = false)) { state ->
+                if (work.player !== attempt || state?.trim('"') != "ready") return@evaluateJavascript
+                armPopup()
+                view.evaluateJavascript(watchNowScript(attempt.recordingId, click = true)) { clicked ->
+                    if (clicked?.trim('"') == "clicked") attempt.onClicked(SystemClock.elapsedRealtime()) else closePopup.run()
+                }
+            }
+        }
+    }
+    handler.postDelayed({ pollPlayerOpen(view, attempt, work, handler, armPopup, closePopup, onGiveUp) }, PlayerOpenAttempt.POLL_MS)
 }
 
 /** A JSON boolean, or null when the page could not provide it. */
@@ -821,11 +926,6 @@ private val ACCOUNT_SCRIPT = """
       return (typeof id === 'string' && /^_[0-9]+_[0-9]+${'$'}/.test(id)) ? id : ''; })()
 """.trimIndent()
 
-private val OPEN_COLLABORATE_FRAME = """
-    (() => { const frame = document.querySelector('iframe[name="collab-iframe"]');
-      if (frame && frame.src) location.assign(frame.src); })()
-""".trimIndent()
-
 /**
  * Reads the recordings table Collaborate rendered. Besides the visible text,
  * it reads three booleans from the row's own data, which Collaborate already
@@ -855,36 +955,37 @@ private val RECORDINGS_SCRIPT = """
 """.trimIndent()
 
 /**
- * Opens the recording's menu, then clicks Collaborate's own "Watch now" once
- * its playback link is ready. Collaborate fetches that link when the menu
- * opens (measured: 100 to 400 ms, class `loading-button--not-allowed` while
- * loading). Clicking earlier opens an empty window that never loads, which is
- * what a fixed 400 ms delay did on the owner's phone. Only the presence of the
- * link is checked, never its value. Gives up after about 10 seconds.
+ * Collaborate's own "Watch now" for one recording. Opens the recording's menu
+ * (again after 3 s if it closed), then reports whether Watch now is ready:
+ * Collaborate fetches the playback link when the menu opens (measured 100 to
+ * 400 ms, class `loading-button--not-allowed` meanwhile); clicking earlier
+ * opens an empty window. With [click], clicks it once ready. Only the presence
+ * of the link is checked, never its value. Returns 'missing', 'opening',
+ * 'loading', 'ready' or 'clicked'.
  */
-private fun openRecordingScript(id: String): String {
+private fun watchNowScript(id: String, click: Boolean): String {
     require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
     return """
         (() => { const toggle = document.querySelector('#recording-$id-launch-dropdown-toggle');
-          if (!toggle) return; toggle.click();
+          if (!toggle) return 'missing';
           const row = toggle.closest('tr') || document;
-          let tries = 0;
-          const ready = (holder, button) => {
-            if (!button || button.getClientRects().length === 0) return false;
-            if (getComputedStyle(holder).display === 'none') return false;
-            if ((button.className || '').includes('not-allowed') || button.disabled) return false;
-            try {
-              const ctrl = window.angular && angular.element(holder).scope()?.launchRecordingButton;
-              if (ctrl && typeof ctrl.launchLink === 'string') return ctrl.launchLink.length > 0 && !ctrl.loading;
-            } catch (e) { }
-            return true;
-          };
-          const poll = () => {
-            const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
-            const button = holder && holder.querySelector('button');
-            if (holder && ready(holder, button)) { button.click(); return; }
-            if (++tries < 50) setTimeout(poll, 200);
-          };
-          setTimeout(poll, 200); })()
+          const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
+          const button = holder && holder.querySelector('button');
+          const shown = !!(button && button.getClientRects().length > 0 && getComputedStyle(holder).display !== 'none');
+          if (!shown || window.__lectraMenu !== '$id') {
+            const now = Date.now();
+            if (window.__lectraMenu !== '$id' || now - (window.__lectraMenuAt || 0) > 3000) {
+              toggle.click(); window.__lectraMenu = '$id'; window.__lectraMenuAt = now;
+            }
+            return 'opening';
+          }
+          if ((button.className || '').includes('not-allowed') || button.disabled) return 'loading';
+          try {
+            const ctrl = window.angular && angular.element(holder).scope()?.launchRecordingButton;
+            if (ctrl && typeof ctrl.launchLink === 'string' && (ctrl.launchLink.length === 0 || ctrl.loading)) return 'loading';
+          } catch (e) { }
+          if (!$click) return 'ready';
+          button.click();
+          return 'clicked'; })()
     """.trimIndent()
 }

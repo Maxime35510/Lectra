@@ -603,7 +603,7 @@ quick step is for them to tick *Allow recording downloads* (Session settings
 › Recording) — after which Lectra downloads automatically, with no technical
 step for the student.
 
-### Findings that do lead to changes (proposed, not yet made)
+### Findings that do lead to changes
 
 1. **Host allowlist for the official path.** The recording CDN is
    `ultra-au-prod-sms.cloudfront.cdn.bbcollab.com`, which
@@ -617,3 +617,116 @@ step for the student.
 3. **Helping the student ask.** For *Download not allowed*, a button that
    prepares an email to the instructor (sent by the student) asking to enable
    *Allow recording downloads* for personal revision.
+
+Owner decision (28 November 2026): apply fixes 1 and 2 (done in Phase 7.5
+below); fix 3 is **not** built for now.
+
+## Phase 7.5: authorized source discovery, CDN host, Open in player (28 November 2026)
+
+Approved by the owner after the 7.4 investigation: fix the host policy for
+official downloads from the Collaborate CDN, fix "Open in player" for good,
+keep the existing HTTP engine with a clear separation between **discovering
+an authorized source** and **downloading** it, and prepare for direct MP4
+sources that an institution officially authorizes. Not built: the "Ask your
+instructor" button.
+
+### 1. Discovery and download are separate (`acquisition/AuthorizedSource.kt`)
+
+| Step | Code | Responsibility |
+|---|---|---|
+| Discovery | `SourceDiscovery.discover(kind)` → `DiscoveryResult` (`Found(AuthorizedSource)`, `Denied`, `SignedOut`, `NoAnswer`) | Finds a source an authority explicitly offers for download, in the student's session. Only a discovery creates an `AuthorizedSource`, and every source names its `DownloadRoute`. |
+| Download | `ResumableDownloader` over `HttpDownloadTransport` (unchanged engine) | Fetches the bytes (Range / If-Range, fresh source on expiry, verification). Every hop, redirects included, is checked against the host policy of the source's route, `DownloadHosts.forRoute(route)`. The transport has no default policy. |
+
+Routes (`DownloadRoute`):
+
+- `PROVIDER_DOWNLOAD_ACTION`: Collaborate's own *Download recording*
+  (`CollaborateOffer`, unchanged rules: clicked only when Collaborate's
+  current `canDownload` is `true`). Hosts: `au.bbcollab.com`,
+  `au-lti.bbcollab.com`, **`ultra-au-prod-sms.cloudfront.cdn.bbcollab.com`**
+  (exact; fix 1) and `*.cloudfront.net` (kept from 7.2 until a real offered
+  download shows where the official link points; to narrow then).
+- `INSTITUTION_PUBLISHED_FILE`: a direct file (for example an MP4) that the
+  institution itself publishes for download — a lecture file in a course, or
+  an official direct link. Allowed hosts come from that institution's
+  `InstitutionDownloadProfile` (exact hosts only; part of the Phase 10
+  institution profiles). **PSB's profile allows no host** today: no such
+  source has been observed. No discovery implements this route yet; it will
+  be written only with real evidence of such a source (for example Phase D3
+  Course Resources, or a link list PSB publishes), one source at a time.
+
+Safeguards in code (unit-tested, `DownloadHostPolicyTest`):
+
+- An institution profile **cannot list any `*.bbcollab.com` host**: the
+  download permission of a Collaborate recording belongs to Collaborate's own
+  setting, so an institution route can never become a way around
+  `canDownload`. A playback URL is never an authorized source, whatever its
+  host.
+- Hosts are matched exactly (suffixes must cover a registrable domain), HTTPS
+  on port 443 only, no user info; lookalikes are refused.
+- `AuthorizedSource` and `DiscoveryResult` never print their URL; the URL
+  stays in memory. The only new log (debug builds, tag `LectraAcquisition`)
+  is the route name.
+
+Allowing the CDN host does not open a path for playback media: URLs reach
+the downloader only from a discovery, and `CollaborateOffer` never opens the
+player, never reads media requests and accepts a navigation only after it
+clicked Collaborate's download item for a row whose `canDownload` is `true`.
+
+### 2. "Open in player" (Courses)
+
+**Reproduced before the fix** (installed 7.4 build, owner's account, recording
+of 2 h 20): after a cold start, *Open in player* left the module on
+"Reading Distributed Systems…" for more than 40 s and no player
+opened (4 of 4 cold or warm attempts by script, one confirmed by screenshots).
+The hidden page had reached the Collaborate list (host and path checked,
+nothing else read), so the stall was in Lectra.
+
+**Cause.** A module read was a chain of delayed callbacks: Learn's launch
+page tried once, 1.2 s after load, to promote Collaborate's iframe, then a
+parser ran 3 s later and on the list's own `onPageFinished`. The parser
+returned silently whenever the page was on any other address — such as an
+intermediate LTI hop, or Learn before the iframe existed — and nothing
+restarted it, because onward hops do not always report `onPageFinished`. The
+module stayed busy forever, so the pending *Open in player* never ran. The
+*Watch now* click also depended on a popup permission armed at the tap,
+before the module read, which could expire before Collaborate's asynchronous
+`window.open`.
+
+**Fix.**
+
+- `catalog/ModulePageRead` (pure, unit-tested): each module read polls the
+  page about once a second, promotes the iframe as soon as it exists
+  (`web/CollaborateLaunch.PROMOTE_FRAME_SCRIPT`, at most one navigation per
+  page), keeps waiting through intermediate hops, reads the list only after
+  it has seen **its own** course's Learn page (never the previous module's
+  list), accepts an empty list only after 8 reads, and gives up after 45 s
+  with the error banner instead of staying "Reading…". A newer navigation
+  replaces the read; its result is delivered once. On error, a pending open
+  is dropped rather than opened later by surprise.
+- `catalog/PlayerOpenAttempt` (pure, unit-tested): the screen asks the list
+  every 250 ms whether *Watch now* has its playback link (presence only,
+  never the value); when ready, it arms the one-shot popup gate **at the
+  click**, clicks, and waits up to 8 s for the player; up to 3 clicks, 30 s
+  in total, then a message: "Collaborate did not open the player. Tap Watch
+  now in the list."
+- A touch on the visible page also arms the gate, so the student's own tap on
+  *Watch now* works as in a desktop browser. The popup target is still
+  checked against the navigation allowlist.
+- The off-screen `CollaborateOffer` uses the same polling (`follow()`)
+  instead of two fixed attempts at 1.5 s and 6 s.
+
+### 3. Validation
+
+Executed: 204 unit tests (26 suites, 0 failures; new: `DownloadHostPolicyTest`,
+`ModulePageReadTest`, `PlayerOpenAttemptTest`, `CollaborateLaunchTest`), lint
+on all variants (warnings as errors), `assembleDebug`, `assembleRelease`,
+Debug APK installed over the existing app (`adb install -r`).
+
+Phone test of the fix: **not executed yet** — the phone was locked when the
+test was due and the owner chose to continue later. To run: Courses → a
+module → recording → *Open in player*, after a cold start and again warm;
+`adb logcat -s LectraPerf` shows `player opened after N click(s) in … ms`
+or `player: gave up …`.
+
+Not verifiable on this account: the official download through the CDN host
+(every recording has `canDownload = false`).

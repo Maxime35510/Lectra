@@ -7,25 +7,16 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
 
-/** A download URL is accepted only after Collaborate offered its own download action. */
-object RecordingDownloadPolicy {
-    fun isAllowedUrl(value: String): Boolean = runCatching {
-        val uri = URI(value)
-        val host = uri.host?.lowercase() ?: return false
-        uri.scheme.equals("https", true) && uri.rawUserInfo == null &&
-            (uri.port == -1 || uri.port == 443) &&
-            (host == "au.bbcollab.com" || host == "au-lti.bbcollab.com" || host.endsWith(".cloudfront.net"))
-    }.getOrDefault(false)
-}
-
 /**
  * Plain HttpURLConnection transport (TLS verified by the platform; cleartext
  * is refused by the network security configuration). Every redirect hop is
- * checked against [isAllowed]. No cookie, header or URL is logged. The offered
- * URL already carries the provider's own authorization; Lectra adds none.
+ * checked against [isAllowed], the host policy of the source's route
+ * ([DownloadHosts.forRoute]); there is no default policy. No cookie, header or
+ * URL is logged. The authorized URL already carries the authority's own
+ * authorization; Lectra adds none.
  */
 class HttpDownloadTransport(
-    private val isAllowed: (String) -> Boolean = RecordingDownloadPolicy::isAllowedUrl,
+    private val isAllowed: (String) -> Boolean,
     private val connectTimeoutMs: Int = 20_000,
     private val readTimeoutMs: Int = 30_000,
 ) : DownloadTransport {

@@ -11,28 +11,11 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.lectra.app.web.BlackboardWebPolicy
-import com.lectra.app.web.LectureLinks
+import com.lectra.app.web.CollaborateLaunch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
-
-/** What Collaborate's own page answered when Lectra asked for a recording's download. */
-sealed interface OfferResult {
-    /** The provider's download action produced this URL (kept in memory only, never logged or saved). */
-    class Offered(val url: String) : OfferResult {
-        override fun toString() = "Offered"
-    }
-
-    /** Collaborate's current flag for the recording is not `true` (or no such file). */
-    data object Denied : OfferResult
-
-    /** Blackboard asked the student to sign in again. */
-    data object SignedOut : OfferResult
-
-    /** The page or the menu did not appear in time. */
-    data object NoAnswer : OfferResult
-}
 
 enum class OfferKind(val menuLabel: Regex) {
     RECORDING(Regex("^download recording$", RegexOption.IGNORE_CASE)),
@@ -42,7 +25,8 @@ enum class OfferKind(val menuLabel: Regex) {
 }
 
 /**
- * Asks Collaborate, in the student's own Blackboard session, for the download
+ * Discovery for [DownloadRoute.PROVIDER_DOWNLOAD_ACTION]. Asks Collaborate, in
+ * the student's own Blackboard session, for the download
  * that its recordings page officially offers, exactly as the student would:
  * the course's Collaborate recordings page, the recording's menu, then
  * *Download recording*. It runs in an off-screen WebView so that the job can
@@ -51,13 +35,13 @@ enum class OfferKind(val menuLabel: Regex) {
  *
  * It never reads the player's media requests, never alters `canDownload` and
  * never builds a URL itself: if Collaborate's current flag for the row is not
- * `true`, the answer is [OfferResult.Denied] and nothing is clicked.
+ * `true`, the answer is [DiscoveryResult.Denied] and nothing is clicked.
  * The WebView has no JavaScript bridge; navigation keeps the host allowlist.
  */
 object CollaborateOffer {
     private const val TIMEOUT_MS = 90_000L
 
-    suspend fun request(context: Context, courseId: String, recordingId: String, kind: OfferKind): OfferResult {
+    suspend fun request(context: Context, courseId: String, recordingId: String, kind: OfferKind): DiscoveryResult {
         require(recordingId.matches(Regex("[a-fA-F0-9]{32}")))
         require(courseId.matches(Regex("_[0-9]+_1")))
         return withContext(Dispatchers.Main) {
@@ -78,7 +62,7 @@ private class OfferSession(
     private val courseId: String,
     private val recordingId: String,
     private val kind: OfferKind,
-    private val onResult: (OfferResult) -> Unit,
+    private val onResult: (DiscoveryResult) -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var view: WebView? = null
@@ -86,6 +70,8 @@ private class OfferSession(
     private var done = false
     private var lastLocation = BlackboardWebPolicy.Location.BLACKBOARD
     private var lastLearnAuthenticated = false
+    private var listing = false
+    private var attempts = 0
 
     fun start(timeoutMs: Long) {
         val web = WebView(context)
@@ -115,8 +101,8 @@ private class OfferSession(
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
-                if (actionArmed && RecordingDownloadPolicy.isAllowedUrl(url) && !BlackboardWebPolicy.isAuthenticatedLearnPage(url) &&
-                    !isRecordingList(url)
+                if (actionArmed && DownloadHosts.COLLABORATE_DOWNLOAD.allows(url) && !BlackboardWebPolicy.isAuthenticatedLearnPage(url) &&
+                    !CollaborateLaunch.isRecordingList(url)
                 ) {
                     offer(url)
                     return true
@@ -128,38 +114,53 @@ private class OfferSession(
                 if (done) return
                 lastLocation = BlackboardWebPolicy.classify(url)
                 lastLearnAuthenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
-                val uri = runCatching { java.net.URI(url) }.getOrNull() ?: return
-                if (uri.host == LectureLinks.BLACKBOARD_HOST && uri.path?.endsWith(LAUNCH_SUFFIX) == true) {
-                    // Learn shows Collaborate in an iframe: open that same launch as the page.
-                    handler.postDelayed({
-                        view.evaluateJavascript("(() => { const f = document.querySelector('iframe[name=\"collab-iframe\"]'); if (f && f.src) { location.assign(f.src); return 'go'; } return 'wait'; })()", null)
-                    }, 1_500)
-                    handler.postDelayed({
-                        // The iframe can appear late; try once more.
-                        if (!done && view.url?.let(::isRecordingList) != true) {
-                            view.evaluateJavascript("(() => { const f = document.querySelector('iframe[name=\"collab-iframe\"]'); if (f && f.src) location.assign(f.src); })()", null)
-                        }
-                    }, 6_000)
-                } else if (isRecordingList(url)) {
-                    var attempts = 0
-                    fun attempt() {
-                        if (done) return
-                        if (attempts++ >= 40) { finish(OfferResult.NoAnswer); return }
-                        actionArmed = true
-                        view.evaluateJavascript(downloadActionScript(recordingId, kind)) { raw ->
-                            when (raw?.trim('"')) {
-                                "clicked" -> handler.postDelayed({ finish(OfferResult.NoAnswer) }, 45_000)
-                                "denied" -> { actionArmed = false; finish(OfferResult.Denied) }
-                                else -> { actionArmed = false; handler.postDelayed(::attempt, 750) }
-                            }
-                        }
-                    }
-                    handler.postDelayed(::attempt, 1_200)
+            }
+        }
+        handler.postDelayed({ finish(if (signedOut()) DiscoveryResult.SignedOut else DiscoveryResult.NoAnswer) }, timeoutMs)
+        web.loadUrl(CollaborateLaunch.learnLaunchUrl(courseId))
+        handler.postDelayed(::follow, 1_000)
+    }
+
+    /**
+     * Follows the page about once a second (onward LTI hops do not always report
+     * onPageFinished): promotes Learn's Collaborate iframe, then, on the list,
+     * starts asking Collaborate's own menu for the download.
+     */
+    private fun follow() {
+        val web = view ?: return
+        if (done) return
+        when (CollaborateLaunch.kind(web.url)) {
+            CollaborateLaunch.PageKind.LEARN_LAUNCH -> web.evaluateJavascript(CollaborateLaunch.PROMOTE_FRAME_SCRIPT, null)
+            CollaborateLaunch.PageKind.RECORDING_LIST -> if (!listing) {
+                listing = true
+                handler.postDelayed(::attempt, 1_200)
+            }
+            CollaborateLaunch.PageKind.OTHER -> Unit
+        }
+        if (!listing) handler.postDelayed(::follow, 1_000)
+    }
+
+    private fun attempt() {
+        val web = view ?: return
+        if (done) return
+        if (attempts++ >= 40) {
+            finish(DiscoveryResult.NoAnswer)
+            return
+        }
+        actionArmed = true
+        web.evaluateJavascript(downloadActionScript(recordingId, kind)) { raw ->
+            when (raw?.trim('"')) {
+                "clicked" -> handler.postDelayed({ finish(DiscoveryResult.NoAnswer) }, 45_000)
+                "denied" -> {
+                    actionArmed = false
+                    finish(DiscoveryResult.Denied)
+                }
+                else -> {
+                    actionArmed = false
+                    handler.postDelayed(::attempt, 750)
                 }
             }
         }
-        handler.postDelayed({ finish(if (signedOut()) OfferResult.SignedOut else OfferResult.NoAnswer) }, timeoutMs)
-        web.loadUrl("https://${LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$LAUNCH_SUFFIX")
     }
 
     /** Navigation settled on a sign-in page, or on Learn outside Ultra (its sign-in route). */
@@ -168,10 +169,12 @@ private class OfferSession(
             (lastLocation == BlackboardWebPolicy.Location.BLACKBOARD && !lastLearnAuthenticated)
 
     private fun offer(url: String) {
-        if (actionArmed && !done && RecordingDownloadPolicy.isAllowedUrl(url)) finish(OfferResult.Offered(url))
+        if (actionArmed && !done && DownloadHosts.COLLABORATE_DOWNLOAD.allows(url)) {
+            finish(DiscoveryResult.Found(AuthorizedSource(url, DownloadRoute.PROVIDER_DOWNLOAD_ACTION)))
+        }
     }
 
-    private fun finish(result: OfferResult) {
+    private fun finish(result: DiscoveryResult) {
         if (done) return
         done = true
         onResult(result)
@@ -191,14 +194,8 @@ private class OfferSession(
     private companion object {
         const val WIDTH = 1280
         const val HEIGHT = 900
-        const val LAUNCH_SUFFIX = "/outline/collab/launchRecordings"
     }
 }
-
-private fun isRecordingList(url: String): Boolean = runCatching {
-    val uri = java.net.URI(url)
-    uri.scheme == "https" && uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST && uri.path == "/collab/ui/scheduler/recording"
-}.getOrDefault(false)
 
 private const val DESKTOP_USER_AGENT =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"

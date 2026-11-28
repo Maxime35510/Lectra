@@ -2,8 +2,10 @@
 
 ## Current phase
 
-**Phase 7.3 (Courses cache, per-account Drive folders, session check)** is
-implemented on branch `phase-7-recording-engine` (draft PR #6). Phase 7.2
+**Phase 7.5 (authorized source discovery, Collaborate CDN host, Open in
+player)** is implemented on branch `phase-7-recording-engine` (draft PR #6),
+after the 7.4 investigation of the player's media source and Phase 7.3
+(Courses cache, per-account Drive folders, session check). Phase 7.2
 (acquisition engine) was accepted by the owner on the technical side; the
 **real Blackboard download is not validated** and remains a priority.
 Do not merge PR #6, start Phase 8 or any backlog feature without the owner's
@@ -19,6 +21,9 @@ features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Collaborate `canDownload` / captions flags | Tested | Four real recordings (one new on 28 Nov): all *Download not allowed*, no captions |
 | Courses → outputs → destination → Start processing; background download, progress, ETA, cancel, resume, verification | Implemented, tested with the debug simulated provider (Phase 7.2) | Resume after cut, expired offer and kill: SHA-256 identical to the source |
 | **Real Collaborate download** | **Blocked** | `canDownload = false` (instructor setting) |
+| Discovery of an authorized source separated from the download (routes: provider download action, institution-published file) | Implemented, unit-tested (Phase 7.5) | Collaborate CDN host allowed for official downloads only; institution route has no PSB host yet (no such source observed) |
+| Open in player (Courses) | Implemented (Phase 7.5), **phone test pending** | Defect reproduced on the phone before the fix (module stuck "Reading…", no player); fix not yet run on the phone |
+| Playback MP4 as a download source | Not used, by decision | It would bypass *Allow recording downloads* (PHASE_7.md §7.4) |
 | Caption download from Collaborate | Implemented, not verified | No captions exist |
 | Google Drive: one folder per connected account in Settings | Implemented, tested (Phase 7.3) | Real accounts listed; change isolated on fictitious accounts |
 | Local import, Share menu, captions → TXT, Whisper, Drive upload | Tested (Phases 4–7.1) | |
@@ -35,6 +40,14 @@ features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
    through an official channel ([PHASE_7.md](PHASE_7.md) §7.2).
 
 ## Validation (28 November 2026)
+
+Phase 7.5: 204 unit tests (26 suites, 0 failures), lint on all variants,
+`assembleDebug`, `assembleRelease`, Debug APK installed with `adb install -r`;
+before-fix reproduction of *Open in player* on the phone. Not executed yet:
+the after-fix phone test (phone locked; owner chose later). Details in
+[PHASE_7.md](PHASE_7.md) §7.5.
+
+Phase 7.3:
 
 Executed: 185 unit tests (23 suites, 0 failures), lint on all variants,
 `assembleDebug`, `assembleRelease`; phone tests on Lectra Debug: Courses
@@ -54,6 +67,7 @@ a real account (tested on fictitious accounts instead).
 
 ## Next action
 
+0. Run the *Open in player* phone test of Phase 7.5 (cold start and warm).
 1. Owner: ask the instructor or PSB to enable *Allow recording downloads*
    (and captions if possible) on at least one recording, then test Courses →
    Start processing on it. This is the main open priority.

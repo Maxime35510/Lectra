@@ -13,11 +13,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Where a recording comes from: Collaborate itself, or (debug builds only) a simulated provider. */
+/**
+ * Where a recording comes from: Collaborate itself, or (debug builds only) a
+ * simulated provider. Discovery and download stay separate: [discovery] finds
+ * an authorized source; [transport] only fetches bytes, and only from hosts
+ * that the source's route allows.
+ */
 interface RecordingProvider {
-    /** Asks the provider for a fresh download offer. */
-    suspend fun offer(kind: OfferKind): OfferResult
-    val transport: DownloadTransport
+    val discovery: SourceDiscovery
+
+    /** Transport that checks every hop with [isAllowed]. */
+    fun transport(isAllowed: (String) -> Boolean): DownloadTransport
 }
 
 /**
@@ -44,8 +50,8 @@ object AcquisitionEnvironment {
 }
 
 private class CollaborateProvider(private val context: Context, private val courseId: String, private val recordingId: String) : RecordingProvider {
-    override suspend fun offer(kind: OfferKind): OfferResult = CollaborateOffer.request(context, courseId, recordingId, kind)
-    override val transport: DownloadTransport = HttpDownloadTransport()
+    override val discovery = SourceDiscovery { kind -> CollaborateOffer.request(context, courseId, recordingId, kind) }
+    override fun transport(isAllowed: (String) -> Boolean): DownloadTransport = HttpDownloadTransport(isAllowed)
 }
 
 /** Result of the acquisition stage of a job. */
@@ -53,7 +59,7 @@ class AcquiredSource(val file: File, val durationUs: Long?)
 
 /**
  * Acquisition stage of a Blackboard job, run by the processing service:
- * asks the provider for its official download, then downloads it with
+ * discovers an authorized source ([SourceDiscovery]), then downloads it with
  * [ResumableDownloader] into the job's private staging folder
  * (`files/imports/<job>/`), then checks the file. The partial download stays
  * there while the job can resume; it is deleted with the job.
@@ -75,8 +81,10 @@ object RecordingAcquisition {
         val captions = job.sourceKind == SourceKind.SUBTITLES
         val kind = if (captions) OfferKind.CAPTIONS else OfferKind.RECORDING
         val provider = AcquisitionEnvironment.provider(app, courseId, recordingId)
+        // Route of the source being downloaded; every hop is checked against its hosts.
+        var route: DownloadRoute? = null
         val downloader = ResumableDownloader(
-            transport = provider.transport,
+            transport = provider.transport { url -> route?.let { DownloadHosts.forRoute(it).allows(url) } == true },
             environment = DownloadEnvironment(
                 freeBytes = { runCatching { StatFs(SharedImports.dir(app).apply { mkdirs() }.absolutePath).availableBytes }.getOrDefault(0L) },
                 transferAllowed = transferAllowed,
@@ -88,18 +96,22 @@ object RecordingAcquisition {
             target = target,
             offer = {
                 onOffer()
-                when (val result = provider.offer(kind)) {
-                    is OfferResult.Offered -> result.url
-                    OfferResult.Denied -> throw AcquisitionException(
+                when (val result = provider.discovery.discover(kind)) {
+                    is DiscoveryResult.Found -> {
+                        route = result.source.route
+                        AcquisitionLog.found(result.source)
+                        result.source.url
+                    }
+                    DiscoveryResult.Denied -> throw AcquisitionException(
                         AcquisitionException.Reason.NOT_ALLOWED,
                         if (captions) "Collaborate does not offer the captions of this recording for download."
                         else "Collaborate no longer allows this recording to be downloaded.",
                     )
-                    OfferResult.SignedOut -> throw AcquisitionException(
+                    DiscoveryResult.SignedOut -> throw AcquisitionException(
                         AcquisitionException.Reason.SIGNED_OUT,
                         "Your Blackboard session expired. Sign in again from Courses, then retry.",
                     )
-                    OfferResult.NoAnswer -> throw AcquisitionException(
+                    DiscoveryResult.NoAnswer -> throw AcquisitionException(
                         AcquisitionException.Reason.PROVIDER,
                         "Collaborate did not show its download option. Check your connection, then retry.",
                     )
@@ -125,4 +137,11 @@ object RecordingAcquisition {
     fun hasPartial(job: JobRecord): Boolean = runCatching {
         job.awaitingAcquisition && ResumableDownloader.hasPartial(File(java.net.URI(job.sourceUri).path).parentFile!!)
     }.getOrDefault(false)
+}
+
+/** Debug builds only: which route an authorized source came from. Never a URL, host or token. */
+private object AcquisitionLog {
+    fun found(source: AuthorizedSource) {
+        if (com.lectra.app.BuildConfig.DEBUG) android.util.Log.i("LectraAcquisition", "authorized source found: route ${source.route}")
+    }
 }
