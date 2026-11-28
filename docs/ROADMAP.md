@@ -84,6 +84,16 @@ discovery of an authorized source separated from the download engine
 the Collaborate recording CDN allowed for official downloads only, and a
 reliable *Open in player*. Details in [PHASE_7.md](PHASE_7.md) §7.4–7.5.
 
+### Phase 7.6: PSB personal-revision route (implemented, 28 November 2026)
+
+Approved by the owner with PSB's official statement: recordings whose
+Collaborate download option is off are acquired from Collaborate's own
+player in the student's session, only under PSB's written authorization,
+per-module confirmation (partner caveat) and accepted personal-use
+conditions; never for DRM or segmented media; never enabled for other
+institutions automatically. Tested end to end on real recordings
+([PHASE_7.md](PHASE_7.md) §7.6).
+
 ## Phase 8: Live Classes & Schedule
 
 Includes the **Intelligent Student Calendar** (local analysis of Blackboard

@@ -82,8 +82,8 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   Collaborate's own Download action, `ResumableDownloader` with Range /
   If-Range, fresh offers for expired links, verification). Technical
   availability (a signed CDN URL, JDownloader) is not permission: never use a
-  playback URL as a download source, never alter `canDownload`, never replay
-  tokens. Offered URLs stay in memory only. Debug builds have a simulated
+  playback URL as a download source outside the PSB personal-revision route
+  below, never alter `canDownload`, never replay tokens. Offered URLs stay in memory only. Debug builds have a simulated
   provider (`files/debug_sim_collaborate/`) and an offer probe; release
   builds compile stubs. Inside a cancelled coroutine, keep all cleanup in one
   `withContext(NonCancellable)` block (a dispatcher switch skips the rest).
@@ -102,12 +102,21 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   `canDownload` decides). Courses follows module pages by polling
   (`ModulePageRead`, `PlayerOpenAttempt`), not by `onPageFinished` alone.
 - PSB and its instructors allow downloads for personal revision (owner,
-  28 Nov 2026; official slide at the start of recordings); sale and
-  unauthorized redistribution are forbidden. `canDownload = false` is
-  Collaborate's download option being off, not an institutional or legal
-  prohibition: word it so ("Download option off"). An integrated route under
-  that authorization is studied in docs/PHASE_7.md §7.6 and needs the
-  owner's approval; student confirmations never replace real permissions.
+  28 Nov 2026; official slide at the start of recordings, quoted in
+  docs/PHASE_7.md §7.6); sale and unauthorized redistribution are forbidden.
+  `canDownload = false` is Collaborate's download option being off, not an
+  institutional or legal prohibition: word it so ("Download option off").
+- Phase 7.6 (implemented, docs/PHASE_7.md §7.6): route
+  `INSTITUTION_AUTHORIZED_PLAYBACK` takes the media address Collaborate's own
+  player receives, in the student's session (`CollaboratePlayerSource`), only
+  when `AcquisitionEligibility` says `INSTITUTION`: an institution rule
+  (`InstitutionPolicies`, PSB only, never enabled for another institution
+  without evidence and the owner's approval), no restriction in the title or
+  row, the module confirmed (partner caveat) and the personal-use conditions
+  accepted (`PersonalUseStore`). Student confirmations never replace the
+  institution rule. Never for DRM or segmented media; CDN host only; player
+  kept silent; signed addresses in memory only. Collaborate's own download is
+  always preferred when `canDownload` is true.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production
@@ -168,7 +177,8 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   extending a token.
 - The persistent queue (one CPU job at a time) and multi-selection in
   Courses were brought forward to Phase 5.5 by the owner. Recordings whose
-  download the provider does not offer can be selected but never queued.
+  download neither the provider nor an institution rule allows can be
+  selected but never queued.
 
 ## Security and privacy (non-negotiable)
 
@@ -187,8 +197,9 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
 - Never collect, intercept, store or autofill passwords. Use official
   sign-in pages; support normal MFA. Never export cookies or tokens outside
   the app process.
-- Never bypass DRM, disabled downloads, authentication or access controls.
-  Only acquire what the provider's own interface explicitly offers.
+- Never bypass DRM, authentication or access controls. Acquire only what
+  the provider's own interface offers, or what an institution's recorded
+  written authorization allows (Phase 7.6 route, with its confirmations).
   Detection is not the same as download authorization.
 - WebView: no `addJavascriptInterface`; navigation restricted to an allowlist
   of hosts; HTTPS only; web content and provider metadata are untrusted.

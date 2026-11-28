@@ -753,7 +753,7 @@ Not verifiable on this account: the official download through the CDN host
 
 ## Phase 7.6 study: integrated acquisition under the institution's authorization (28 November 2026)
 
-Study only; nothing in this section is implemented. Requested by the owner
+Study as written before the owner's decision; option C is now implemented (next section). Requested by the owner
 after clarifying the authorization.
 
 ### What changed in the facts
@@ -848,3 +848,84 @@ refusals) and a phone test on one short real recording.
 - Route A remains the recommended first step: asking PSB to make *Allow
   recording downloads* the default would make Lectra download through
   Collaborate's own action, with no special rule.
+
+## Phase 7.6 implementation: PSB personal-revision route (28 November 2026)
+
+Approved by the owner ("proceed with option C for PSB recordings for which
+personal downloading is authorized"), with the exact wording of PSB's
+official slide:
+
+> Unless prior approval is obtained by lecturers, students are not allowed to
+> record (audio or video) lessons. Students are allowed to download and use
+> lesson materials from PSB Academy (including lecture recordings and
+> presentation slides) only for their personal revision. Different policies
+> may apply for lesson materials by our academic and industry partners -
+> please check with your School for more information.
+
+The first sentence is about recording live lessons (Lectra never records
+lessons). The second is the authorization. The third, the **partner
+caveat**, is enforced per module (below).
+
+### How it works
+
+| Piece | Code | Rule |
+|---|---|---|
+| Institution rule | `acquisition/InstitutionAcquisitionPolicy.kt`: `PersonalUsePolicy`, `InstitutionPolicies.PSB_ACADEMY` | The statement word for word, its source and date. `forLearnHost()` returns it only for `psbacademyedu.blackboard.com`; **no other institution has one** and none is created automatically or by a student. |
+| Eligibility (pure, unit-tested) | `AcquisitionEligibility.of(recording, access)` | Collaborate's own download first (`canDownload = true` → `PROVIDER`). Unknown flag → nothing assumed. No institution policy → `OFF`. A restriction in the recording's own title ("do not download", "confidential", "not for distribution", "restricted", …) → `RESTRICTED`. Module not confirmed (partner caveat) → `CONFIRM_MODULE`. Conditions not accepted → `ACCEPT_CONDITIONS`. Otherwise `INSTITUTION`. |
+| Student confirmations | `PersonalUseStore` (`files/personal_use.properties`) | Personal-use conditions (`PersonalUseTerms`, version `personal-use-v1`: personal revision only, no sale, sharing, publication or redistribution; "does not replace that permission") accepted once; per account and module, "My lecturer or School confirmed that recordings of <module> may be downloaded for personal revision". No token, cookie, URL or name. Withdraw in Settings › Personal revision. **They never make a recording downloadable on their own**: without the institution rule the answer stays `OFF`. |
+| Route | `DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK` | Stored in the job specification (`acquisitionRoute`). Hosts: the recording CDN only (`ultra-au-prod-sms.cloudfront.cdn.bbcollab.com`, exact). Eligibility is checked again when the job runs: a withdrawn confirmation stops the job before any download. |
+| Discovery | `acquisition/CollaboratePlayerSource.kt` | Off-screen WebView in the student's own signed-in session: Learn launch page → Collaborate list → the recording's row (refused if Collaborate marks it `restricted`) → Collaborate's own *Watch now* → player. The player address must carry this recording's ID. The media must be a plain MP4 on the CDN: refused if encrypted (EME/DRM) or segmented (MediaSource). The player is silenced: playback is refused in the page, every media element muted, its buffering stopped as soon as the address is known, the WebView destroyed. |
+| Download and processing | unchanged `ResumableDownloader`, `HttpDownloadTransport`, processing service | Range/If-Range resume, a fresh source (the player opened again) when the signed address expires, MP4 signature and duration check (±2 %) against the catalog. |
+| Confidentiality | everywhere | The signed address stays in memory; `AuthorizedSource`/`DiscoveryResult` never print it; the only log is the route name (debug builds). `canDownload` is never read for permission, never altered. |
+
+### Student experience
+
+Courses shows *Confirm permission* (module not yet confirmed) or *Allowed for
+revision* instead of *Download option off*. New lecture adds a **Permission**
+section the first time only: PSB's statement, the module checkbox and the
+personal-use checkbox; *Start processing* stays disabled until both are
+ticked. Afterwards: select a recording, choose Video/Audio/Transcript and the
+destination, press Start processing — no DevTools, no URL. Downloads shows
+"· personal revision" on such jobs.
+
+Release builds include this route (it is a product feature, not a debug
+tool); it is limited to PSB by the institution rule.
+
+### Validation (28 November 2026)
+
+Executed locally: 218 unit tests (27 suites, 0 failures; new
+`InstitutionAcquisitionPolicyTest`, additions to `CatalogStateTest`,
+`AcquisitionRulesTest`, `CollaborateLaunchTest`), lint on all variants,
+`assembleDebug`, `assembleRelease`.
+
+Executed on the HONOR 600 Pro (Lectra Debug, owner's account, real PSB
+recordings of *Distributed Systems*). Before the test the owner
+confirmed in chat that the lecturer/School allowed downloads for this module
+(it is a Coventry University partner programme, so the partner caveat
+applies); the confirmation was then ticked in New lecture.
+
+| Check | Result |
+|---|---|
+| Courses statuses | *Confirm permission* before the module confirmation, *Allowed for revision* after; the *Download option off* chip stays (Collaborate's setting is unchanged) |
+| New lecture, first time | Permission section with PSB's statement, module and personal-use checkboxes; *Start processing* disabled until both are ticked |
+| New lecture, afterwards | No Permission section: recording → outputs → destination → Start processing |
+| Discovery (4 runs) | `authorized source found: route INSTITUTION_AUTHORIZED_PLAYBACK` 10–26 s after start; no URL in any log |
+| Full flow, recording_4 (2 h 20), MP4 + M4A + TXT → Google Drive | Downloaded 492,702,919 bytes in about 2.5 min; duration 2:20:53 vs 2:20:54 listed (check passed); processing interrupted once by Android ("The phone stopped Lectra", after the USB link dropped), *Resume* continued the transcript from 55 %; uploaded and **verified by Drive** (MD5 and size): MP4 492,479,634 B, M4A 61,995,208 B, TXT 89,117 B; local copies deleted after verification (owner's setting) |
+| Download progress and ETA, recording_3 (2 h 41) | 0 → 21 → 44 → 91 % in about 110 s, "About 2 min left" then "Less than 1 min left"; M4A completed |
+| Resume of the download, recording_2 (2 h 37) | `kill -9` at 58 % (partial file 331,443,140 B kept) → *Interrupted · download resumes where it stopped* → *Resume*: a fresh source from a new player opening, the remaining bytes in under 40 s (a full download takes about 110 s, so the part was reused); duration check passed; M4A 74,373,080 B |
+| Cancel during the download, recording_1 | Cancelled at 45 MB: status CANCELLED, private staging folder (and its partial) deleted |
+| Silence | Android's "Playback activity" log for the whole session (18:59 onwards, all four discoveries) has **no player of Lectra at all**; media volume untouched |
+
+Observations:
+
+- After a resume, the transcription ETA starts too low ("Less than 1 min
+  left" at 55 %) and converges in about 2 minutes (5 min, correct). Existing
+  ETA logic, not changed in this phase.
+- The owner's default destination was switched to *My phone* for the
+  resume/cancel tests and restored to Google Drive; default outputs Audio.
+  Test outputs kept: recording_3 and recording_2 M4A in Downloads/Lectra
+  (owner's lectures; deletable from Lectra's Downloads).
+
+Not verified: a recording whose title announces a restriction, a recording
+Collaborate marks `restricted`, and an encrypted (DRM) or segmented player —
+none exists in the owner's courses (unit tests only for the rules).

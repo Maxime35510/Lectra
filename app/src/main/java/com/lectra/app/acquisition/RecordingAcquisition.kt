@@ -44,13 +44,27 @@ interface SimulatedCollaborate {
 object AcquisitionEnvironment {
     fun simulated(context: Context): SimulatedCollaborate? = DebugAcquisitionHooks.simulated(context.applicationContext)
 
-    fun provider(context: Context, courseId: String, recordingId: String): RecordingProvider =
+    fun provider(context: Context, courseId: String, recordingId: String, route: DownloadRoute = DownloadRoute.PROVIDER_DOWNLOAD_ACTION): RecordingProvider =
         simulated(context)?.takeIf { it.owns(courseId) }?.provider(recordingId)
-            ?: CollaborateProvider(context.applicationContext, courseId, recordingId)
+            ?: CollaborateProvider(context.applicationContext, courseId, recordingId, route)
 }
 
-private class CollaborateProvider(private val context: Context, private val courseId: String, private val recordingId: String) : RecordingProvider {
-    override val discovery = SourceDiscovery { kind -> CollaborateOffer.request(context, courseId, recordingId, kind) }
+/** Collaborate: its own download action, or (institution route) its player's media in the student's session. */
+private class CollaborateProvider(
+    private val context: Context,
+    private val courseId: String,
+    private val recordingId: String,
+    private val route: DownloadRoute,
+) : RecordingProvider {
+    override val discovery = SourceDiscovery { kind ->
+        when (route) {
+            DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> CollaborateOffer.request(context, courseId, recordingId, kind)
+            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> CollaboratePlayerSource.request(context, courseId, recordingId)
+            // No discovery exists for institution-published files yet.
+            DownloadRoute.INSTITUTION_PUBLISHED_FILE -> DiscoveryResult.NoAnswer
+        }
+    }
+
     override fun transport(isAllowed: (String) -> Boolean): DownloadTransport = HttpDownloadTransport(isAllowed)
 }
 
@@ -80,7 +94,9 @@ object RecordingAcquisition {
         val recordingId = job.recordingId ?: throw AcquisitionException(AcquisitionException.Reason.PROVIDER, "This job has no Blackboard recording.")
         val captions = job.sourceKind == SourceKind.SUBTITLES
         val kind = if (captions) OfferKind.CAPTIONS else OfferKind.RECORDING
-        val provider = AcquisitionEnvironment.provider(app, courseId, recordingId)
+        val jobRoute = job.acquisitionRoute ?: DownloadRoute.PROVIDER_DOWNLOAD_ACTION
+        if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) checkInstitutionRoute(app, job, courseId, recordingId)
+        val provider = AcquisitionEnvironment.provider(app, courseId, recordingId, jobRoute)
         // Route of the source being downloaded; every hop is checked against its hosts.
         var route: DownloadRoute? = null
         val downloader = ResumableDownloader(
@@ -111,6 +127,7 @@ object RecordingAcquisition {
                         AcquisitionException.Reason.SIGNED_OUT,
                         "Your Blackboard session expired. Sign in again from Courses, then retry.",
                     )
+                    is DiscoveryResult.Refused -> throw AcquisitionException(AcquisitionException.Reason.NOT_ALLOWED, result.message)
                     DiscoveryResult.NoAnswer -> throw AcquisitionException(
                         AcquisitionException.Reason.PROVIDER,
                         "Collaborate did not show its download option. Check your connection, then retry.",
@@ -131,6 +148,24 @@ object RecordingAcquisition {
             throw AcquisitionException(AcquisitionException.Reason.INVALID_FILE, "The downloaded file does not match this recording.")
         }
         return AcquiredSource(target, durationUs)
+    }
+
+    /**
+     * The institution route needs, when the job runs as when it was created:
+     * the institution's policy, the module confirmation and the accepted
+     * personal-use conditions (withdrawn in Settings: the job stops here).
+     */
+    private fun checkInstitutionRoute(context: Context, job: JobRecord, courseId: String, recordingId: String) {
+        val policy = InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST)
+        val access = PersonalUseStore.access(context, policy, job.accountKey)
+        val recording = com.lectra.app.model.BlackboardRecording(
+            id = recordingId, courseId = courseId, courseName = job.courseName.orEmpty(), title = job.title, date = "", duration = "",
+            captions = com.lectra.app.model.Availability.UNKNOWN, authorizedDownload = com.lectra.app.model.Availability.UNAVAILABLE, sourcePath = "",
+        )
+        val eligibility = AcquisitionEligibility.of(recording, access)
+        if (eligibility != Eligibility.INSTITUTION) {
+            throw AcquisitionException(AcquisitionException.Reason.NOT_ALLOWED, AcquisitionEligibility.explanation(eligibility, policy))
+        }
     }
 
     /** True when [job] has a resumable partial download on the phone. */

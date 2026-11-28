@@ -49,4 +49,55 @@ object CollaborateLaunch {
   const f = document.querySelector('iframe[name="collab-iframe"]');
   if (f && f.src) { window.__lectraPromoted = true; location.assign(f.src); return 'go'; }
   return 'wait'; })()"""
+
+    private const val PLAYER_HOST = "au.bbcollab.com"
+    private val PLAYER_LOAD = Regex("^/collab/ui/session/playback/load/([a-fA-F0-9]{32})$")
+
+    /** Recording ID of a player address (`au.bbcollab.com/collab/ui/session/playback/load/<id>`), or null. Its token is never read. */
+    fun playerRecordingId(url: String?): String? = runCatching {
+        val uri = URI(url)
+        if (!uri.scheme.equals("https", true) || uri.host != PLAYER_HOST) null else PLAYER_LOAD.find(uri.path.orEmpty())?.groupValues?.get(1)?.lowercase()
+    }.getOrNull()
+
+    /** Collaborate's player page (after its load address). */
+    fun isPlayerPage(url: String?): Boolean = runCatching {
+        val uri = URI(url)
+        uri.scheme.equals("https", true) && uri.host == PLAYER_HOST && uri.path.orEmpty().startsWith("/collab/ui/session/playback")
+    }.getOrDefault(false)
+
+    /**
+     * Collaborate's own "Watch now" for one recording. Opens the recording's menu
+     * (again after 3 s if it closed), then reports whether Watch now is ready:
+     * Collaborate fetches the playback link when the menu opens (measured 100 to
+     * 400 ms, class `loading-button--not-allowed` meanwhile); clicking earlier
+     * opens an empty window. With [click], clicks it once ready. Only the presence
+     * of the link is checked, never its value. Returns 'missing', 'opening',
+     * 'loading', 'ready' or 'clicked'.
+     */
+    fun watchNowScript(id: String, click: Boolean): String {
+        require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
+        return """
+            (() => { const toggle = document.querySelector('#recording-$id-launch-dropdown-toggle');
+              if (!toggle) return 'missing';
+              const row = toggle.closest('tr') || document;
+              const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
+              const button = holder && holder.querySelector('button');
+              const shown = !!(button && button.getClientRects().length > 0 && getComputedStyle(holder).display !== 'none');
+              if (!shown || window.__lectraMenu !== '$id') {
+                const now = Date.now();
+                if (window.__lectraMenu !== '$id' || now - (window.__lectraMenuAt || 0) > 3000) {
+                  toggle.click(); window.__lectraMenu = '$id'; window.__lectraMenuAt = now;
+                }
+                return 'opening';
+              }
+              if ((button.className || '').includes('not-allowed') || button.disabled) return 'loading';
+              try {
+                const ctrl = window.angular && angular.element(holder).scope()?.launchRecordingButton;
+                if (ctrl && typeof ctrl.launchLink === 'string' && (ctrl.launchLink.length === 0 || ctrl.loading)) return 'loading';
+              } catch (e) { }
+              if (!$click) return 'ready';
+              button.click();
+              return 'clicked'; })()
+        """.trimIndent()
+    }
 }

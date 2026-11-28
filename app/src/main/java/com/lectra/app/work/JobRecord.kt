@@ -1,5 +1,6 @@
 package com.lectra.app.work
 
+import com.lectra.app.acquisition.DownloadRoute
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.model.StorageDestination
 import java.util.Properties
@@ -107,6 +108,12 @@ data class JobRecord(
     val privateSource: Boolean = false,
     /** Blackboard recording to download before processing; the source URI is then its future private file. */
     val acquisition: AcquisitionState = AcquisitionState.NONE,
+    /**
+     * How the recording may be acquired, decided when the job was created
+     * (checked again when it runs); null for jobs created before Phase 7.6,
+     * which used Collaborate's own download.
+     */
+    val acquisitionRoute: DownloadRoute? = null,
 ) {
     /** The source still has to be downloaded from Blackboard. */
     val awaitingAcquisition: Boolean get() = acquisition == AcquisitionState.PENDING
@@ -165,6 +172,7 @@ object JobRecordCodec {
         record.recordedAt?.let { this["recordedAt"] = it }
         this["privateSource"] = record.privateSource.toString()
         this["acquisition"] = record.acquisition.name
+        record.acquisitionRoute?.let { this["acquisitionRoute"] = it.name }
     }
 
     /** Returns null for unreadable or unknown-version content. */
@@ -217,6 +225,7 @@ object JobRecordCodec {
             recordedAt = p.getProperty("recordedAt"),
             privateSource = p.getProperty("privateSource").toBoolean(),
             acquisition = p.getProperty("acquisition")?.let { runCatching { AcquisitionState.valueOf(it) }.getOrNull() } ?: AcquisitionState.NONE,
+            acquisitionRoute = p.getProperty("acquisitionRoute")?.let { runCatching { DownloadRoute.valueOf(it) }.getOrNull() },
         ).takeIf { it.outputs.isNotEmpty() }
     }.getOrNull()
 }

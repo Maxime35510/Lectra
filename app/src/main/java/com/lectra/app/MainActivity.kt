@@ -169,6 +169,8 @@ class MainActivity : ComponentActivity() {
                 var playerVisible by remember { mutableStateOf(false) }
                 var setupOpen by rememberSaveable { mutableStateOf(false) }
                 var pendingRecordings by remember { mutableStateOf<List<com.lectra.app.model.BlackboardRecording>>(emptyList()) }
+                // Confirmations given in New lecture, handed to the next enqueue (Phase 7.6).
+                var confirmation by remember { mutableStateOf(emptySet<String>() to false) }
                 var transcriptJobId by rememberSaveable { mutableStateOf<String?>(null) }
                 var autoShareJobId by remember { mutableStateOf<String?>(null) }
                 val shareRequest by shareTranscriptRequests.collectAsStateWithLifecycle()
@@ -252,6 +254,10 @@ class MainActivity : ComponentActivity() {
                             }
                         } ?: DuplicateCheck.Result.None,
                         extraRecordings = pendingRecordings.size,
+                        permission = main.selectedRecording?.let { first ->
+                            com.lectra.app.acquisition.PermissionRequest.of(listOf(first) + pendingRecordings, catalog.access)
+                        },
+                        onConfirmPermission = { modules, conditions -> confirmation = modules to conditions },
                         outputs = main.outputs,
                         queueBusy = live.running || downloads.queuedIds.isNotEmpty(),
                         onToggle = viewModel::onOutputToggled,
@@ -270,12 +276,16 @@ class MainActivity : ComponentActivity() {
                         onStartRecordings = { again, onProblem ->
                             main.selectedRecording?.let { first ->
                                 val all = listOf(first) + pendingRecordings
+                                val (modules, conditions) = confirmation
+                                confirmation = emptySet<String>() to false
                                 mediaViewModel.enqueueRecordings(
                                     recordings = all,
                                     accountKey = catalog.accountKey,
                                     outputs = main.outputs,
                                     destination = main.destination,
                                     allowAgain = if (again) all.map { it.id }.toSet() else emptySet(),
+                                    confirmModules = modules,
+                                    acceptConditions = conditions,
                                 ) { queued, problem ->
                                     if (queued > 0) {
                                         pendingRecordings = emptyList()

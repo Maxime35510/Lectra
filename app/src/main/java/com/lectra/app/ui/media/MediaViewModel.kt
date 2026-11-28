@@ -352,6 +352,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         outputs: OutputSelection,
         destination: StorageDestination,
         allowAgain: Set<String>,
+        /** Confirmations the student just gave in New lecture (Phase 7.6), saved before the eligibility check. */
+        confirmModules: Set<String> = emptySet(),
+        acceptConditions: Boolean = false,
         onDone: (queued: Int, problem: String?) -> Unit,
     ) {
         viewModelScope.launch {
@@ -368,10 +371,22 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                 val driveAccount = s.drive.activeAccount.takeIf { destination.usesGoogleDrive }
                 if (destination.usesGoogleDrive && driveAccount == null) throw MediaException("Connect Google Drive first.")
                 val repo = JobRepository.get(app)
+                // Collaborate's own download, or the institution's written authorization with the student's
+                // confirmations (Phase 7.6); read again here, after New lecture saved them.
+                val access = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val store = com.lectra.app.acquisition.PersonalUseStore
+                    val policy = com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST)
+                    if (policy != null) {
+                        if (acceptConditions) store.acceptConditions(app, policy)
+                        confirmModules.forEach { store.confirmModule(app, policy, accountKey!!, it) }
+                    }
+                    store.access(app, policy, accountKey)
+                }
                 var queued = 0
                 var skipped = 0
                 for (recording in recordings.distinctBy { it.id }) {
-                    if (recording.authorizedDownload != com.lectra.app.model.Availability.AVAILABLE) { skipped++; continue }
+                    val route = com.lectra.app.acquisition.AcquisitionEligibility.of(recording, access).route
+                    if (route == null) { skipped++; continue }
                     val key = DuplicateCheck.recording(accountKey!!, recording.id)
                     when (DuplicateCheck.find(repo.jobs.value, key, wanted)) {
                         is DuplicateCheck.Result.InProgress -> { skipped++; continue }
@@ -379,7 +394,9 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                         DuplicateCheck.Result.None -> Unit
                     }
                     val id = UUID.randomUUID().toString()
-                    val kind = AcquisitionRules.kind(wanted, recording.captions)
+                    // The institution route reads the player's media only; no caption file exists through it.
+                    val kind = if (route == com.lectra.app.acquisition.DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) OfferKind.RECORDING
+                    else AcquisitionRules.kind(wanted, recording.captions)
                     val captions = kind == OfferKind.CAPTIONS
                     val file = java.io.File(java.io.File(SharedImports.dir(app), id), if (captions) AcquisitionRules.CAPTIONS_FILE else AcquisitionRules.RECORDING_FILE)
                     val base = FileNames.sanitizeBase(recording.title).take(100)
@@ -408,6 +425,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                             privateSource = true,
                             sourceKind = if (captions) SourceKind.SUBTITLES else SourceKind.MEDIA,
                             acquisition = AcquisitionState.PENDING,
+                            acquisitionRoute = route,
                         ),
                     )
                     queued++

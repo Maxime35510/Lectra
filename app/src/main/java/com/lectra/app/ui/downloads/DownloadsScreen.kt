@@ -299,6 +299,12 @@ private fun StatusIcon(job: JobRecord, live: JobState?) {
     }
 }
 
+/** Phase 7.6: which permission a Blackboard download relied on. */
+private fun routeLabel(job: JobRecord): String = when (job.acquisitionRoute) {
+    com.lectra.app.acquisition.DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> " · personal revision"
+    else -> ""
+}
+
 private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Long): String {
     val outputs = job.outputs.sortedBy { it.ordinal }.joinToString(", ") {
         when (it) {
@@ -311,9 +317,9 @@ private fun statusLine(job: JobRecord, live: JobState?, queueIndex: Int, now: Lo
     val finished = job.finishedAt?.let { RelativeTime.format(it, now) }
     return when (job.status) {
         JobStatus.RUNNING -> live?.let(ProcessingNotifications::progressText) ?: "Starting"
-        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs" + if (job.awaitingAcquisition) " · from Blackboard" else ""
+        JobStatus.QUEUED -> "Queued · #${queueIndex + 1} · $outputs" + if (job.awaitingAcquisition) " · from Blackboard" + routeLabel(job) else ""
         JobStatus.INTERRUPTED -> if (job.awaitingAcquisition) "Interrupted · download resumes where it stopped" else "Interrupted · work saved"
-        JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") +
+        JobStatus.COMPLETED -> listOfNotNull(if (job.usesDrive) "Uploaded" else "Completed", finished, outputs).joinToString(" · ") + routeLabel(job) +
             when {
                 job.results.isEmpty() -> " · files deleted"
                 job.results.all { it.localDeleted } -> " · on Drive only"

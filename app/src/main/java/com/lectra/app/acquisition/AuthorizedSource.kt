@@ -12,12 +12,17 @@ import java.net.URI
  *    bytes. Every hop, redirects included, must be allowed by the host policy
  *    of that source's route ([DownloadHosts.forRoute]).
  *
- * Technical availability is never a route: a media URL a player streams, a
- * signed CDN URL seen in DevTools, or a link copied from another tool is not
- * an authorized source, even on an allowed host.
+ * Technical availability is never a route: a signed CDN URL seen in DevTools
+ * or a link copied from another tool is not an authorized source, even on an
+ * allowed host. The player's media becomes a source only through
+ * [DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK], under the institution's
+ * written authorization (Phase 7.6).
  */
 
-/** Why Lectra may download a source. Every authorized source has exactly one. */
+/**
+ * Why Lectra may download a source. Every authorized source has exactly one.
+ * Technical availability alone is never a route.
+ */
 enum class DownloadRoute {
     /**
      * The provider's own download action: Collaborate's *Download recording*,
@@ -33,6 +38,17 @@ enum class DownloadRoute {
      * implements it yet: it needs real evidence of such a source first.
      */
     INSTITUTION_PUBLISHED_FILE,
+
+    /**
+     * The institution's own written authorization for personal revision
+     * ([PersonalUsePolicy], PSB Academy only), when the provider's download
+     * option is off. The source is the media address that Collaborate's own
+     * player receives for that recording, discovered live in the student's
+     * signed-in session ([CollaboratePlayerSource]); every confirmation of
+     * [AcquisitionEligibility] must be in place. Never for encrypted (DRM) or
+     * segmented media.
+     */
+    INSTITUTION_AUTHORIZED_PLAYBACK,
 }
 
 /** A source found by an authorized discovery. The URL stays in memory only: never logged, saved or shown. */
@@ -54,6 +70,11 @@ sealed interface DiscoveryResult {
 
     /** The page or the action did not appear in time. */
     data object NoAnswer : DiscoveryResult
+
+    /** A specific restriction applies (DRM, segmented media, a restricted recording, a missing confirmation). */
+    class Refused(val message: String) : DiscoveryResult {
+        override fun toString() = "Refused"
+    }
 }
 
 /** Finds a fresh authorized source for one recording (first start, resume, expired link). */
@@ -123,11 +144,19 @@ object DownloadHosts {
         suffixes = setOf(".cloudfront.net"),
     )
 
+    /** The player's recording media: Collaborate's recording CDN only, nothing else. */
+    val COLLABORATE_PLAYER_MEDIA = DownloadHostPolicy(exactHosts = setOf(COLLABORATE_AU_CDN))
+
     fun forRoute(route: DownloadRoute, institution: InstitutionDownloadProfile = InstitutionDownloadProfile.PSB_ACADEMY): DownloadHostPolicy =
         when (route) {
             DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> COLLABORATE_DOWNLOAD
             DownloadRoute.INSTITUTION_PUBLISHED_FILE -> institution.policy
+            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> COLLABORATE_PLAYER_MEDIA
         }
+
+    /** A plain MP4 on Collaborate's recording CDN: the only player media the institution route accepts. */
+    fun isPlayerMp4(src: String): Boolean =
+        COLLABORATE_PLAYER_MEDIA.allows(src) && runCatching { URI(src).path.orEmpty().lowercase().endsWith(".mp4") }.getOrDefault(false)
 
     /** Hosts whose files follow a provider's own download setting (Collaborate, any region). */
     fun isProviderControlled(host: String): Boolean {

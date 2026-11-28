@@ -1,5 +1,8 @@
 package com.lectra.app.catalog
 
+import com.lectra.app.acquisition.AcquisitionEligibility
+import com.lectra.app.acquisition.Eligibility
+import com.lectra.app.acquisition.InstitutionAccess
 import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
@@ -78,6 +81,15 @@ enum class RecordingStatus(val label: String) {
 
     /** The provider's flag could not be read: Lectra assumes nothing. */
     DOWNLOAD_UNAVAILABLE("Download unavailable"),
+
+    /** Collaborate's option is off, but the institution allows downloading it for personal revision (Phase 7.6). */
+    REVISION_ALLOWED("Allowed for revision"),
+
+    /** The institution's authorization may apply; the module still has to be confirmed (partner caveat). */
+    CONFIRM_PERMISSION("Confirm permission"),
+
+    /** The recording's own title announces a restriction. */
+    RESTRICTED("Restricted"),
 }
 
 object RecordingStatuses {
@@ -90,6 +102,7 @@ object RecordingStatuses {
         jobs: List<JobRecord>,
         accountKey: String?,
         acquisitionSupported: Boolean = RecordingAccess.ACQUISITION_SUPPORTED,
+        access: InstitutionAccess = InstitutionAccess.NONE,
     ): RecordingStatus {
         // Only this account's jobs count; an unidentified account has none.
         val job = jobs.filter { it.recordingId == recording.id && AccountKey.isKnown(accountKey) && it.accountKey == accountKey }
@@ -101,11 +114,14 @@ object RecordingStatuses {
             JobStatus.COMPLETED -> RecordingStatus.COMPLETED
             JobStatus.FAILED, JobStatus.UPLOAD_FAILED -> RecordingStatus.FAILED
             JobStatus.CANCELLED, null ->
-                // Lectra only acquires what the provider explicitly offers.
-                when (recording.authorizedDownload) {
-                    Availability.AVAILABLE -> if (acquisitionSupported) RecordingStatus.NOT_PROCESSED else RecordingStatus.DOWNLOAD_ALLOWED
-                    Availability.UNAVAILABLE -> RecordingStatus.DOWNLOAD_NOT_ALLOWED
-                    Availability.UNKNOWN -> RecordingStatus.DOWNLOAD_UNAVAILABLE
+                // The provider's own download, or the institution's written authorization (Phase 7.6).
+                when (AcquisitionEligibility.of(recording, access)) {
+                    Eligibility.PROVIDER -> if (acquisitionSupported) RecordingStatus.NOT_PROCESSED else RecordingStatus.DOWNLOAD_ALLOWED
+                    Eligibility.INSTITUTION, Eligibility.ACCEPT_CONDITIONS -> RecordingStatus.REVISION_ALLOWED
+                    Eligibility.CONFIRM_MODULE -> RecordingStatus.CONFIRM_PERMISSION
+                    Eligibility.RESTRICTED -> RecordingStatus.RESTRICTED
+                    Eligibility.OFF -> RecordingStatus.DOWNLOAD_NOT_ALLOWED
+                    Eligibility.UNKNOWN -> RecordingStatus.DOWNLOAD_UNAVAILABLE
                 }
         }
     }
@@ -115,10 +131,15 @@ object RecordingStatuses {
         jobs: List<JobRecord>,
         accountKey: String?,
         acquisitionSupported: Boolean = RecordingAccess.ACQUISITION_SUPPORTED,
+        access: InstitutionAccess = InstitutionAccess.NONE,
     ): Boolean = AccountKey.isKnown(accountKey) && acquisitionSupported &&
-        recording.authorizedDownload == Availability.AVAILABLE &&
+        // Confirmations (module, personal-use conditions) are given in New lecture before anything is queued.
+        AcquisitionEligibility.of(recording, access).let { it.queueable || it.needsConfirmation } &&
         // A completed recording can be processed again after a confirmation in New lecture.
-        of(recording, jobs, accountKey, acquisitionSupported) in setOf(RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED, RecordingStatus.COMPLETED)
+        of(recording, jobs, accountKey, acquisitionSupported, access) in setOf(
+            RecordingStatus.NOT_PROCESSED, RecordingStatus.FAILED, RecordingStatus.COMPLETED,
+            RecordingStatus.REVISION_ALLOWED, RecordingStatus.CONFIRM_PERMISSION,
+        )
 }
 
 /**

@@ -2,12 +2,13 @@
 
 ## Current phase
 
-**Phase 7.5 (authorized source discovery, Collaborate CDN host, Open in
-player)** is implemented on branch `phase-7-recording-engine` (draft PR #6),
-after the 7.4 investigation of the player's media source and Phase 7.3
-(Courses cache, per-account Drive folders, session check). Phase 7.2
-(acquisition engine) was accepted by the owner on the technical side; the
-**real Blackboard download is not validated** and remains a priority.
+**Phase 7.6 (Blackboard download under PSB's personal-revision
+authorization)** is implemented on branch `phase-7-recording-engine` (draft
+PR #6), after 7.5 (authorized source discovery, CDN host, Open in player),
+the 7.4 investigation and 7.3 (Courses cache, Drive folders). **Real
+Blackboard recordings are now downloaded and processed** through PSB's
+written authorization, with the owner's confirmations; awaiting the owner's
+review.
 Do not merge PR #6, start Phase 8 or any backlog feature without the owner's
 approval. Vision: [PRODUCT_VISION.md](PRODUCT_VISION.md); approved future
 features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
@@ -20,10 +21,10 @@ features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Courses: saved catalog at once, background reads only when needed, open modules and scroll kept, offline, cache kept on error | Implemented, tested (Phase 7.3) | Before: 4 reads for 4 showings (4.1–6.2 s each); after: 0 |
 | Collaborate `canDownload` / captions flags | Tested | Four real recordings (one new on 28 Nov): Collaborate's download option off on all (shown "Download option off"), no captions. PSB itself allows personal-revision downloads (owner, opening slide) |
 | Courses → outputs → destination → Start processing; background download, progress, ETA, cancel, resume, verification | Implemented, tested with the debug simulated provider (Phase 7.2) | Resume after cut, expired offer and kill: SHA-256 identical to the source |
-| **Real Collaborate download** | **Blocked** | `canDownload = false` (instructor setting) |
+| Collaborate's own download action (`canDownload = true`) | Implemented, not verifiable | `canDownload = false` on every recording of the account |
 | Discovery of an authorized source separated from the download (routes: provider download action, institution-published file) | Implemented, unit-tested (Phase 7.5) | Collaborate CDN host allowed for official downloads only; institution route has no PSB host yet (no such source observed) |
 | Open in player (Courses) | Implemented, tested (Phase 7.5) | Before: 0 of 4 openings (module stuck "Reading…"); after: 4 of 4, player 0.3 s after Watch now was ready |
-| Institution-authorized acquisition (PSB personal-revision policy) | Requires investigation → studied, awaiting owner decision | PHASE_7.md §7.6: institution rule + student confirmation + terms; Blackboard access controls kept; Collaborate's option stays off |
+| **Blackboard download under PSB's personal-revision authorization** | **Implemented, tested on real recordings (Phase 7.6)** | Real 2 h 20 recording: download, MP4 + M4A + TXT, Google Drive verified; progress, ETA, resume after kill, cancel, silence checked (PHASE_7.md §7.6) |
 | Caption download from Collaborate | Implemented, not verified | No captions exist |
 | Google Drive: one folder per connected account in Settings | Implemented, tested (Phase 7.3) | Real accounts listed; change isolated on fictitious accounts |
 | Local import, Share menu, captions → TXT, Whisper, Drive upload | Tested (Phases 4–7.1) | |
@@ -33,15 +34,18 @@ features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 
 ## Blockers
 
-1. **Provider setting:** Collaborate's *Allow recording downloads* is off on
-   every recording of the owner's account (four as of 28 November), although
-   PSB allows downloads for personal revision. Lectra does not change that
-   setting; the integrated options are studied in [PHASE_7.md](PHASE_7.md)
-   §7.6 (owner decision pending). Authorized routes: the instructor enables downloads
-   and/or captions, uploads the file to the course, or PSB provides it
-   through an official channel ([PHASE_7.md](PHASE_7.md) §7.2).
+None for PSB recordings. Collaborate's own *Allow recording downloads* stays
+off on every recording of the account; Lectra does not change it and uses
+PSB's personal-revision authorization instead (PHASE_7.md §7.6). Other
+institutions have no such rule and are not enabled.
 
 ## Validation (28 November 2026)
+
+Phase 7.6: 218 unit tests (27 suites, 0 failures), lint on all variants,
+`assembleDebug`, `assembleRelease`; on the phone with real recordings: full
+flow (MP4, M4A, TXT, Google Drive verified), progress and ETA, resume after
+`kill -9` during the download, cancel during the download, silence. Details
+and what was not verifiable: [PHASE_7.md](PHASE_7.md) §7.6.
 
 Phase 7.5: 204 unit tests (26 suites, 0 failures), lint on all variants,
 `assembleDebug`, `assembleRelease`, Debug APK installed with `adb install -r`;
@@ -69,7 +73,7 @@ a real account (tested on fictitious accounts instead).
 
 ## Next action
 
-0. Owner: decide on PHASE_7.md §7.6 (institution-authorized acquisition for PSB) and, if approved, transcribe the wording of PSB's opening slide for the institution profile.
+0. Owner: review Phase 7.6 on the phone (Courses → recording → outputs → destination → Start processing) and decide on PR #6.
 1. Owner: ask the instructor or PSB to enable *Allow recording downloads*
    (and captions if possible) on at least one recording, then test Courses →
    Start processing on it. This is the main open priority.

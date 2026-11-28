@@ -29,6 +29,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Read from Collaborate's own flags: Download option off / offered / unavailable (Phase 7) |
+| Download under the institution's authorization | PSB Academy only: personal-revision downloads with module confirmation and personal-use conditions (Phase 7.6) |
 | Local media processing: import, lossless MP4/M4A, 16 kHz WAV for Whisper, saved to Downloads/Lectra | Implemented (Phase 4) |
 | Collaborate media download | Guarded official-download path implemented for `canDownload=true`, not yet verified on a real allowed recording. The owner's three recordings have `canDownload=false` (docs/PHASE_7.md) |
 | Import from Android's Share menu (audio, video, WebVTT/SRT captions) | Implemented (Phase 7) |

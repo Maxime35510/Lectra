@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import com.lectra.app.BuildConfig
 import com.lectra.app.R
 import com.lectra.app.media.MediaFormatting
@@ -145,6 +147,8 @@ fun SettingsScreen(
                     onClick = driveActions.connect,
                 )
             }
+
+            PersonalUseSection()
 
             SectionHeader("Storage")
             RowGroup {
@@ -286,4 +290,46 @@ private fun sessionText(state: BlackboardSessionState) = when (state) {
     BlackboardSessionState.EXPIRED -> "Session expired"
     BlackboardSessionState.ERROR -> "Could not be reached"
     BlackboardSessionState.NOT_CHECKED, BlackboardSessionState.SIGNED_OUT -> "Not connected"
+}
+
+/**
+ * Phase 7.6: the student's confirmations for the institution's personal-use
+ * route, with a way to withdraw them (queued jobs of that route then stop
+ * before downloading). Shown only for an institution that has such a policy.
+ */
+@Composable
+private fun PersonalUseSection() {
+    val context = LocalContext.current
+    val policy = remember { com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST) } ?: return
+    val changes by com.lectra.app.acquisition.PersonalUseStore.changes.collectAsStateWithLifecycle()
+    var summary by remember { mutableStateOf<Pair<Long?, Int>?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(changes) {
+        summary = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            com.lectra.app.acquisition.PersonalUseStore.acceptedAt(context, policy) to
+                com.lectra.app.acquisition.PersonalUseStore.confirmedModuleCount(context, policy)
+        }
+    }
+    val (acceptedAt, modules) = summary ?: return
+    SectionHeader("Personal revision")
+    RowGroup {
+        ListRow(
+            "${policy.institutionName} recordings",
+            subtitle = if (acceptedAt == null && modules == 0) {
+                "Downloads allowed by ${policy.institutionName} for personal revision. You confirm in New lecture, once."
+            } else {
+                listOfNotNull(
+                    acceptedAt?.let { "Personal-use conditions accepted on " + java.text.DateFormat.getDateInstance().format(java.util.Date(it)) },
+                    "$modules module${if (modules == 1) "" else "s"} confirmed",
+                ).joinToString(" · ")
+            },
+            icon = R.drawable.ic_school,
+        ) {
+            if (acceptedAt != null || modules > 0) {
+                TextButton(onClick = {
+                    scope.launch(kotlinx.coroutines.Dispatchers.IO) { com.lectra.app.acquisition.PersonalUseStore.withdraw(context, policy) }
+                }) { Text("Withdraw") }
+            }
+        }
+    }
 }

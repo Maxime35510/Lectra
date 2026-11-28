@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,7 +53,8 @@ import com.lectra.app.R
 import com.lectra.app.media.MediaFormatting
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.OutputAvailability
-import com.lectra.app.catalog.RecordingAccess
+import com.lectra.app.acquisition.PermissionRequest
+import com.lectra.app.acquisition.PersonalUseTerms
 import com.lectra.app.catalog.AccountKey
 import com.lectra.app.util.RelativeTime
 import com.lectra.app.work.DuplicateCheck
@@ -80,7 +83,7 @@ import com.lectra.app.util.ModuleNames
  * Processing setup, opened after a source was chosen: the source, the three
  * outputs, where files are saved, and Start processing fixed at the bottom.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProcessScreen(
     media: MediaUiState,
@@ -101,6 +104,10 @@ fun ProcessScreen(
     extraRecordings: Int = 0,
     recordingAccountKnown: Boolean = true,
     recordingDuplicate: DuplicateCheck.Result = DuplicateCheck.Result.None,
+    /** What must be confirmed for the selected recordings (Phase 7.6); null for a local file. */
+    permission: PermissionRequest? = null,
+    /** Saves the student's confirmations: modules confirmed, conditions accepted. */
+    onConfirmPermission: (modules: Set<String>, conditions: Boolean) -> Unit = { _, _ -> },
     onClose: () -> Unit,
     onConfirmDuplicate: () -> Unit = {},
 ) {
@@ -111,6 +118,15 @@ fun ProcessScreen(
     var recordingDuplicateConfirmed by remember(recording?.id) { mutableStateOf(false) }
     var queueing by remember(recording?.id) { mutableStateOf(false) }
     var acquisitionError by remember(recording?.id) { mutableStateOf<String?>(null) }
+    var modulesChecked by remember(recording?.id) { mutableStateOf(emptySet<String>()) }
+    var conditionsChecked by remember(recording?.id) { mutableStateOf(false) }
+    // Every confirmation New lecture asks is ticked; confirmations never fix a recording that cannot be downloaded.
+    val permissionReady = permission == null || (
+        permission.problem == null &&
+            modulesChecked.containsAll(permission.modulesToConfirm.keys) &&
+            (!permission.conditionsNeeded || conditionsChecked)
+        )
+    val recordingDownloadable = recording != null && permission != null && permission.problem == null
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onFolderPicked(uri) }
     // Notifications show progress while Lectra is closed. Processing works even
     // if the user refuses them; they are asked once, just before the first job.
@@ -118,6 +134,9 @@ fun ProcessScreen(
         if (recording != null) {
             acquisitionError = null
             queueing = true
+            if (permission != null && (permission.modulesToConfirm.isNotEmpty() || permission.conditionsNeeded)) {
+                onConfirmPermission(permission.modulesToConfirm.keys.intersect(modulesChecked), permission.conditionsNeeded && conditionsChecked)
+            }
             onStartRecordings(recordingDuplicateConfirmed) { problem -> acquisitionError = problem; queueing = false }
         } else {
             onStart(true)
@@ -177,7 +196,8 @@ fun ProcessScreen(
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val problem = when {
                         acquisitionError != null -> acquisitionError
-                        recording != null && recording.authorizedDownload != Availability.AVAILABLE -> RecordingAccess.explanation(recording)
+                        recording != null && permission?.problem != null -> permission.problem
+                        recording != null && !permissionReady -> "Confirm the permission above to continue."
                         recording != null && outputs.isEmpty -> "Choose at least one output."
                         recording != null && !recordingAccountKnown -> "Reconnect Blackboard to confirm your account."
                         recording != null && recordingDuplicate is DuplicateCheck.Result.InProgress -> "This recording is already in Downloads."
@@ -199,14 +219,14 @@ fun ProcessScreen(
                                 else -> start()
                             }
                         },
-                        enabled = if (recording != null) recording.authorizedDownload == Availability.AVAILABLE && recordingAccountKnown &&
+                        enabled = if (recording != null) recordingDownloadable && permissionReady && recordingAccountKnown &&
                             recordingDuplicate !is DuplicateCheck.Result.InProgress && !outputs.isEmpty && media.destinationReady && !queueing else media.canQueue,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) {
                         Text(
                             when {
                                 recording != null && queueing -> "Adding to the queue…"
-                                recording != null && recording.authorizedDownload == Availability.AVAILABLE ->
+                                recording != null && recordingDownloadable ->
                                     if (extraRecordings > 0) "Start processing ${extraRecordings + 1} recordings" else "Start processing"
                                 recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download option off" else "Download not available"
                                 queueBusy -> "Add to queue"
@@ -235,7 +255,12 @@ fun ProcessScreen(
                         ).joinToString(" · "),
                         icon = R.drawable.ic_school,
                     )
-                    Row(Modifier.padding(start = 56.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Chips wrap to a second line on narrow screens instead of being squeezed.
+                    FlowRow(
+                        Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         StatusChip(
                             when (recording.authorizedDownload) {
                                 Availability.UNAVAILABLE -> "Download option off"
@@ -244,6 +269,7 @@ fun ProcessScreen(
                             },
                             ChipTone.NEUTRAL,
                         )
+                        if (permission?.institutionRoute == true && permission.problem == null) StatusChip("Allowed for revision", ChipTone.INFO)
                         when (recording.captions) {
                             Availability.AVAILABLE -> StatusChip("Captions", ChipTone.NEUTRAL)
                             Availability.UNAVAILABLE -> StatusChip("No captions", ChipTone.NEUTRAL)
@@ -287,6 +313,18 @@ fun ProcessScreen(
                         )
                     }
                 }
+            }
+
+            if (recording != null && permission != null && permission.problem == null &&
+                (permission.modulesToConfirm.isNotEmpty() || permission.conditionsNeeded)
+            ) {
+                PermissionSection(
+                    permission = permission,
+                    modulesChecked = modulesChecked,
+                    conditionsChecked = conditionsChecked,
+                    onModule = { id -> modulesChecked = if (id in modulesChecked) modulesChecked - id else modulesChecked + id },
+                    onConditions = { conditionsChecked = !conditionsChecked },
+                )
             }
 
             SectionHeader("Outputs")
@@ -384,6 +422,58 @@ fun ProcessScreen(
                 )
             }
         }
+    }
+}
+
+/**
+ * Phase 7.6: the institution's written authorization, then what the student
+ * confirms. Asked once: confirmations are saved for the module and the
+ * institution, and can be withdrawn in Settings.
+ */
+@Composable
+private fun PermissionSection(
+    permission: PermissionRequest,
+    modulesChecked: Set<String>,
+    conditionsChecked: Boolean,
+    onModule: (String) -> Unit,
+    onConditions: () -> Unit,
+) {
+    val name = permission.policy?.institutionName ?: "Your institution"
+    SectionHeader("Permission")
+    RowGroup {
+        Text(
+            "Collaborate's download option is off, but $name allows students to download lecture recordings for their personal revision.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        )
+        permission.policy?.let { policy ->
+            Text(
+                "\u201c${policy.statement}\u201d",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        permission.modulesToConfirm.forEach { (id, module) ->
+            ConfirmRow(
+                "My lecturer or School confirmed that recordings of ${ModuleNames.short(module)} may be downloaded for personal revision.",
+                id in modulesChecked,
+            ) { onModule(id) }
+        }
+        if (permission.conditionsNeeded) ConfirmRow(PersonalUseTerms.TEXT, conditionsChecked, onConditions)
+    }
+}
+
+@Composable
+private fun ConfirmRow(text: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp))
     }
 }
 

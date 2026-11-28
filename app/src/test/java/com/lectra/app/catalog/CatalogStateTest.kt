@@ -123,4 +123,25 @@ class CatalogStateTest {
         assertEquals(s, CatalogCodec.decode(CatalogCodec.encode(s)))
         assertNull(CatalogCodec.decode(java.util.Properties()))
     }
+
+    @Test
+    fun `institution route queues only with its policy, and shows its own statuses`() {
+        val key = "a".repeat(16)
+        val off = rec(1, download = Availability.UNAVAILABLE)
+        assertEquals(RecordingStatus.DOWNLOAD_NOT_ALLOWED, RecordingStatuses.of(off, emptyList(), key))
+        assertFalse(RecordingStatuses.canQueue(off, emptyList(), key))
+        val psb = com.lectra.app.acquisition.InstitutionPolicies.PSB_ACADEMY
+        val unconfirmed = com.lectra.app.acquisition.InstitutionAccess(psb)
+        assertEquals(RecordingStatus.CONFIRM_PERMISSION, RecordingStatuses.of(off, emptyList(), key, access = unconfirmed))
+        // Confirmable in New lecture, so it may be selected and opened there.
+        assertTrue(RecordingStatuses.canQueue(off, emptyList(), key, access = unconfirmed))
+        val confirmed = com.lectra.app.acquisition.InstitutionAccess(psb, setOf("_1_1"), conditionsAccepted = true)
+        assertEquals(RecordingStatus.REVISION_ALLOWED, RecordingStatuses.of(off, emptyList(), key, access = confirmed))
+        assertTrue(RecordingStatuses.canQueue(off, emptyList(), key, access = confirmed))
+        val restricted = off.copy(title = "Lecture (do not download)")
+        assertEquals(RecordingStatus.RESTRICTED, RecordingStatuses.of(restricted, emptyList(), key, access = confirmed))
+        assertFalse(RecordingStatuses.canQueue(restricted, emptyList(), key, access = confirmed))
+        // Unknown flag: nothing assumed, even with the policy.
+        assertFalse(RecordingStatuses.canQueue(rec(2), emptyList(), key, access = confirmed))
+    }
 }

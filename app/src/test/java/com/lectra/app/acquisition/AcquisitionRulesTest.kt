@@ -53,6 +53,17 @@ class AcquisitionRulesTest {
         assertEquals(AcquisitionState.NONE, JobRecordCodec.decode(old)!!.acquisition)
     }
 
+    @Test fun `the acquisition route is part of the job specification`() {
+        val job = JobRecord(
+            id = "00000000-0000-0000-0000-000000000003", title = "Synthetic", sourceUri = "file:///data/x/files/imports/a/recording.mp4",
+            displayName = "Synthetic.mp4", outputs = setOf(MediaOutput.VIDEO_MP4), durationUs = 1, acquisition = AcquisitionState.PENDING,
+            acquisitionRoute = DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK,
+        )
+        assertEquals(DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK, JobRecordCodec.decode(JobRecordCodec.encode(job))!!.acquisitionRoute)
+        // Jobs from before Phase 7.6 have no route: they used Collaborate's own download.
+        assertNull(JobRecordCodec.decode(JobRecordCodec.encode(job.copy(acquisitionRoute = null)))!!.acquisitionRoute)
+    }
+
     @Test fun `a job stopped by Android during its download resumes when a part exists`() {
         val running = JobRecord(
             id = "00000000-0000-0000-0000-000000000002", title = "Synthetic", sourceUri = "file:///x/recording.mp4",

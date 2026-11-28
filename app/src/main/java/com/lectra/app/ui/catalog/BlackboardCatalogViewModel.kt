@@ -18,6 +18,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -27,6 +29,8 @@ data class BlackboardCatalogState(
     val accountKey: String? = null,
     val snapshot: CatalogSnapshot = CatalogSnapshot(),
     val jobs: List<JobRecord> = emptyList(),
+    /** The institution's personal-use authorization and the student's confirmations for this account (Phase 7.6). */
+    val access: com.lectra.app.acquisition.InstitutionAccess = com.lectra.app.acquisition.InstitutionAccess.NONE,
     /** Open modules, saved per account so they stay open across tabs and restarts. */
     val expanded: Set<String> = emptySet(),
     /** Reading the module list in the background (the saved catalog stays visible). */
@@ -98,6 +102,22 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         }
         viewModelScope.launch {
             JobRepository.get(application).jobs.collect { jobs -> _state.update { it.copy(jobs = jobs) } }
+        }
+        viewModelScope.launch {
+            // Recomputed when the account changes or a confirmation is saved or withdrawn.
+            kotlinx.coroutines.flow.combine(
+                com.lectra.app.acquisition.PersonalUseStore.changes,
+                _state.map { it.accountKey }.distinctUntilChanged(),
+            ) { _, key -> key }.collect { key ->
+                val access = withContext(Dispatchers.IO) {
+                    com.lectra.app.acquisition.PersonalUseStore.access(
+                        application,
+                        com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST),
+                        key,
+                    )
+                }
+                _state.update { it.copy(access = access) }
+            }
         }
     }
 

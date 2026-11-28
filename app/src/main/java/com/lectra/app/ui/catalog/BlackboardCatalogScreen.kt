@@ -435,7 +435,7 @@ fun BlackboardCatalogScreen(
 @Composable
 private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onProcess: (List<BlackboardRecording>) -> Unit) {
     val selected = state.selection.mapNotNull(state::recording)
-    val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs, state.accountKey) }
+    val queueable = selected.count { RecordingStatuses.canQueue(it, state.jobs, state.accountKey, access = state.access) }
     Surface(tonalElevation = 3.dp, shadowElevation = 6.dp) {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -445,19 +445,21 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onP
                     Text("Process selected")
                 }
             }
-            val notAllowed = selected.count { it.authorizedDownload == Availability.UNAVAILABLE }
-            val allowed = selected.count { it.authorizedDownload == Availability.AVAILABLE }
+            val eligibility = selected.map { com.lectra.app.acquisition.AcquisitionEligibility.of(it, state.access) }
+            val eligible = eligibility.count { it.queueable || it.needsConfirmation }
+            val off = eligibility.count { it == com.lectra.app.acquisition.Eligibility.OFF }
+            val restricted = eligibility.count { it == com.lectra.app.acquisition.Eligibility.RESTRICTED }
             Text(
                 when {
-                    queueable < selected.size && allowed == selected.size ->
-                        "Some of these recordings are already in Downloads. Remove them from the selection to continue."
-                    notAllowed == selected.size ->
+                    queueable == selected.size -> "Choose outputs and a destination for the selected recordings."
+                    restricted > 0 -> "A selected recording announces a restriction in its title, so Lectra will not download it. Remove it from the selection to continue."
+                    off == selected.size ->
                         "Collaborate's download option is off for ${if (selected.size == 1) "this recording" else "these recordings"}, " +
-                            "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue yet. You can still open them in the player."
-                    queueable < selected.size ->
-                        "Collaborate's download option is off or unknown for ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
-                            "so Lectra cannot add them to the queue yet. You can still open them in the player."
-                    else -> "Choose outputs and a destination for the selected recordings."
+                            "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue. You can still open them in the player."
+                    eligible == selected.size ->
+                        "Some of these recordings are already in Downloads. Remove them from the selection to continue."
+                    else ->
+                        "Some of these recordings cannot be downloaded (download option off or unknown). Remove them from the selection to continue."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -576,7 +578,7 @@ private fun CatalogContent(
                             RecordingRow(
                                 recording = recording,
                                 isNew = true,
-                                status = RecordingStatuses.of(recording, state.jobs, state.accountKey),
+                                status = RecordingStatuses.of(recording, state.jobs, state.accountKey, access = state.access),
                                 selected = recording.id in state.selection,
                                 showDetails = details == "new-" + recording.id,
                                 module = ModuleNames.short(recording.courseName),
@@ -669,7 +671,7 @@ private fun ModuleCard(
                     RecordingRow(
                         recording = recording,
                         isNew = recording.id in state.snapshot.newIds,
-                        status = RecordingStatuses.of(recording, state.jobs, state.accountKey),
+                        status = RecordingStatuses.of(recording, state.jobs, state.accountKey, access = state.access),
                         selected = recording.id in state.selection,
                         showDetails = details == recording.id,
                         module = null,
@@ -717,7 +719,7 @@ private fun RecordingRow(
                         when (status) {
                             RecordingStatus.COMPLETED -> ChipTone.SUCCESS
                             RecordingStatus.FAILED -> ChipTone.ERROR
-                            RecordingStatus.QUEUED, RecordingStatus.PROCESSING, RecordingStatus.DOWNLOAD_ALLOWED -> ChipTone.INFO
+                            RecordingStatus.QUEUED, RecordingStatus.PROCESSING, RecordingStatus.DOWNLOAD_ALLOWED, RecordingStatus.REVISION_ALLOWED -> ChipTone.INFO
                             else -> ChipTone.NEUTRAL
                         },
                     )
@@ -852,10 +854,10 @@ private fun pollPlayerOpen(
         }
         PlayerOpenAttempt.Next.WAIT -> Unit
         PlayerOpenAttempt.Next.CHECK -> if (CollaborateLaunch.isRecordingList(view.url)) {
-            view.evaluateJavascript(watchNowScript(attempt.recordingId, click = false)) { state ->
+            view.evaluateJavascript(CollaborateLaunch.watchNowScript(attempt.recordingId, click = false)) { state ->
                 if (work.player !== attempt || state?.trim('"') != "ready") return@evaluateJavascript
                 armPopup()
-                view.evaluateJavascript(watchNowScript(attempt.recordingId, click = true)) { clicked ->
+                view.evaluateJavascript(CollaborateLaunch.watchNowScript(attempt.recordingId, click = true)) { clicked ->
                     if (clicked?.trim('"') == "clicked") {
                         attempt.onClicked(SystemClock.elapsedRealtime())
                         CatalogPerf.event("player: Watch now clicked (${attempt.clicks})")
@@ -958,39 +960,3 @@ private val RECORDINGS_SCRIPT = """
       return { id, title: (button?.innerText || '').trim(), date, duration, noCaptionsText: /No captions/i.test(text), canDownload, subtitles };
     }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id))))()
 """.trimIndent()
-
-/**
- * Collaborate's own "Watch now" for one recording. Opens the recording's menu
- * (again after 3 s if it closed), then reports whether Watch now is ready:
- * Collaborate fetches the playback link when the menu opens (measured 100 to
- * 400 ms, class `loading-button--not-allowed` meanwhile); clicking earlier
- * opens an empty window. With [click], clicks it once ready. Only the presence
- * of the link is checked, never its value. Returns 'missing', 'opening',
- * 'loading', 'ready' or 'clicked'.
- */
-private fun watchNowScript(id: String, click: Boolean): String {
-    require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
-    return """
-        (() => { const toggle = document.querySelector('#recording-$id-launch-dropdown-toggle');
-          if (!toggle) return 'missing';
-          const row = toggle.closest('tr') || document;
-          const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
-          const button = holder && holder.querySelector('button');
-          const shown = !!(button && button.getClientRects().length > 0 && getComputedStyle(holder).display !== 'none');
-          if (!shown || window.__lectraMenu !== '$id') {
-            const now = Date.now();
-            if (window.__lectraMenu !== '$id' || now - (window.__lectraMenuAt || 0) > 3000) {
-              toggle.click(); window.__lectraMenu = '$id'; window.__lectraMenuAt = now;
-            }
-            return 'opening';
-          }
-          if ((button.className || '').includes('not-allowed') || button.disabled) return 'loading';
-          try {
-            const ctrl = window.angular && angular.element(holder).scope()?.launchRecordingButton;
-            if (ctrl && typeof ctrl.launchLink === 'string' && (ctrl.launchLink.length === 0 || ctrl.loading)) return 'loading';
-          } catch (e) { }
-          if (!$click) return 'ready';
-          button.click();
-          return 'clicked'; })()
-    """.trimIndent()
-}
