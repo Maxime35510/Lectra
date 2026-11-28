@@ -208,7 +208,7 @@ fun ProcessScreen(
                                 recording != null && queueing -> "Adding to the queue…"
                                 recording != null && recording.authorizedDownload == Availability.AVAILABLE ->
                                     if (extraRecordings > 0) "Start processing ${extraRecordings + 1} recordings" else "Start processing"
-                                recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download not allowed" else "Download not available"
+                                recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download option off" else "Download not available"
                                 queueBusy -> "Add to queue"
                                 else -> "Start processing"
                             },
@@ -238,8 +238,8 @@ fun ProcessScreen(
                     Row(Modifier.padding(start = 56.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         StatusChip(
                             when (recording.authorizedDownload) {
-                                Availability.UNAVAILABLE -> "Download not allowed"
-                                Availability.AVAILABLE -> "Download allowed"
+                                Availability.UNAVAILABLE -> "Download option off"
+                                Availability.AVAILABLE -> "Download offered"
                                 Availability.UNKNOWN -> "Download unavailable"
                             },
                             ChipTone.NEUTRAL,

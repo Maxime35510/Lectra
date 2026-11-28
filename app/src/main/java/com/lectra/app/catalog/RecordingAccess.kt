@@ -40,9 +40,10 @@ object RecordingAccess {
     fun explanation(recording: BlackboardRecording, acquisitionSupported: Boolean = ACQUISITION_SUPPORTED): String =
         when (recording.authorizedDownload) {
             Availability.UNAVAILABLE ->
-                "Your instructor has not turned on \"Allow recording downloads\" for this session, so Lectra cannot " +
-                    "download it. You can watch it in the player, ask your instructor to allow downloads" +
-                    (if (recording.captions == Availability.AVAILABLE) "" else " or add captions") +
+                "Collaborate's download option (\"Allow recording downloads\") is off for this session, so Lectra " +
+                    "cannot download it from Blackboard yet. This is a Collaborate setting; it does not say what your " +
+                    "institution allows. You can watch it in the player, ask for the option to be turned on" +
+                    (if (recording.captions == Availability.AVAILABLE) "" else " or for captions") +
                     ", or import a copy you were given."
             Availability.AVAILABLE ->
                 if (acquisitionSupported) {

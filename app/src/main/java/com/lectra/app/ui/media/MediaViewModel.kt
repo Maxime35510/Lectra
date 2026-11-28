@@ -417,7 +417,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                     queued,
                     when {
                         queued == 0 -> "These recordings are already in Downloads or cannot be downloaded."
-                        skipped > 0 -> "$skipped recording${if (skipped == 1) " was" else "s were"} skipped (already in Downloads or not allowed)."
+                        skipped > 0 -> "$skipped recording${if (skipped == 1) " was" else "s were"} skipped (already in Downloads, or download option off)."
                         else -> null
                     },
                 )

@@ -101,6 +101,13 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   institution profile can never list `*.bbcollab.com` hosts (Collaborate's
   `canDownload` decides). Courses follows module pages by polling
   (`ModulePageRead`, `PlayerOpenAttempt`), not by `onPageFinished` alone.
+- PSB and its instructors allow downloads for personal revision (owner,
+  28 Nov 2026; official slide at the start of recordings); sale and
+  unauthorized redistribution are forbidden. `canDownload = false` is
+  Collaborate's download option being off, not an institutional or legal
+  prohibition: word it so ("Download option off"). An integrated route under
+  that authorization is studied in docs/PHASE_7.md §7.6 and needs the
+  owner's approval; student confirmations never replace real permissions.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production

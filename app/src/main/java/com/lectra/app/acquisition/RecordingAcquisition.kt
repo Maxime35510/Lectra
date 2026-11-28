@@ -105,7 +105,7 @@ object RecordingAcquisition {
                     DiscoveryResult.Denied -> throw AcquisitionException(
                         AcquisitionException.Reason.NOT_ALLOWED,
                         if (captions) "Collaborate does not offer the captions of this recording for download."
-                        else "Collaborate no longer allows this recording to be downloaded.",
+                        else "Collaborate's download option is now off for this recording.",
                     )
                     DiscoveryResult.SignedOut -> throw AcquisitionException(
                         AcquisitionException.Reason.SIGNED_OUT,

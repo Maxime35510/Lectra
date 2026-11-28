@@ -319,7 +319,7 @@ fun BlackboardCatalogScreen(
                             onAllowed = { target ->
                                 work.player?.let { attempt ->
                                     attempt.onOpened()
-                                    CatalogPerf.end("player", "player opened after ${attempt.clicks} click(s)")
+                                    CatalogPerf.end("player", "player opened")
                                 }
                                 loadUrl(target)
                             },
@@ -452,11 +452,11 @@ private fun SelectionBar(state: BlackboardCatalogState, onClear: () -> Unit, onP
                     queueable < selected.size && allowed == selected.size ->
                         "Some of these recordings are already in Downloads. Remove them from the selection to continue."
                     notAllowed == selected.size ->
-                        "Your instructor has not allowed downloads for ${if (selected.size == 1) "this recording" else "these recordings"}, " +
-                            "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue. You can still open them in the player."
+                        "Collaborate's download option is off for ${if (selected.size == 1) "this recording" else "these recordings"}, " +
+                            "so Lectra cannot add ${if (selected.size == 1) "it" else "them"} to the queue yet. You can still open them in the player."
                     queueable < selected.size ->
-                        "Blackboard does not allow downloading ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
-                            "so Lectra cannot add them to the queue. You can still open them in the player."
+                        "Collaborate's download option is off or unknown for ${if (queueable == 0) "these recordings" else "some of these recordings"}, " +
+                            "so Lectra cannot add them to the queue yet. You can still open them in the player."
                     else -> "Choose outputs and a destination for the selected recordings."
                 },
                 style = MaterialTheme.typography.bodySmall,
@@ -856,7 +856,12 @@ private fun pollPlayerOpen(
                 if (work.player !== attempt || state?.trim('"') != "ready") return@evaluateJavascript
                 armPopup()
                 view.evaluateJavascript(watchNowScript(attempt.recordingId, click = true)) { clicked ->
-                    if (clicked?.trim('"') == "clicked") attempt.onClicked(SystemClock.elapsedRealtime()) else closePopup.run()
+                    if (clicked?.trim('"') == "clicked") {
+                        attempt.onClicked(SystemClock.elapsedRealtime())
+                        CatalogPerf.event("player: Watch now clicked (${attempt.clicks})")
+                    } else {
+                        closePopup.run()
+                    }
                 }
             }
         }

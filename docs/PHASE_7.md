@@ -574,6 +574,11 @@ it today (`*.cdn.bbcollab.com` is not allowed).
 
 ### Authorization: why Lectra does not use the playback source
 
+> **Updated 28 November 2026.** The owner has since clarified that PSB and
+> the instructors explicitly authorize downloads for personal revision (an
+> official slide at the start of the recordings). The analysis below is kept
+> as written on the day; the revised position and the options are in §7.6.
+
 The five questions of §7.2 apply unchanged:
 
 | Question | Answer for these recordings |
@@ -722,11 +727,124 @@ Executed: 204 unit tests (26 suites, 0 failures; new: `DownloadHostPolicyTest`,
 on all variants (warnings as errors), `assembleDebug`, `assembleRelease`,
 Debug APK installed over the existing app (`adb install -r`).
 
-Phone test of the fix: **not executed yet** — the phone was locked when the
-test was due and the owner chose to continue later. To run: Courses → a
-module → recording → *Open in player*, after a cold start and again warm;
-`adb logcat -s LectraPerf` shows `player opened after N click(s) in … ms`
-or `player: gave up …`.
+Phone test of the fix (Lectra Debug, real account, 28 November, after the
+owner unlocked the phone), outcome from `LectraPerf` logs and screenshots:
+
+| Run | Module read | Player opened after Watch now was ready | Result |
+|---|---|---|---|
+| Cold start 1 | 6.0 s (4 recordings) | 0.35 s | Collaborate player ("Loading recording") |
+| Cold start 2 | 6.0 s | 0.30 s | Player |
+| Back, then again | 6.0 s (list reloaded) | 0.35 s | Player |
+| List already loaded (another recording) | — | 0.28 s | Player |
+
+4 of 4 openings succeeded at the first click (before the fix: 0 of 4). The
+log line was then changed to report the click separately ("player: Watch now
+clicked (n)"), because the player can open before the click's own callback
+returns.
+
+Silence: playback was never started by Lectra and the media volume was not
+touched. In the last run the player page stayed open about 12 s and Android
+reported an audio output stream of Lectra's WebView as started (Collaborate's
+player page); whether anything was audible could not be measured. The page
+was closed at once and no further opening was made.
 
 Not verifiable on this account: the official download through the CDN host
 (every recording has `canDownload = false`).
+
+## Phase 7.6 study: integrated acquisition under the institution's authorization (28 November 2026)
+
+Study only; nothing in this section is implemented. Requested by the owner
+after clarifying the authorization.
+
+### What changed in the facts
+
+The owner states that **PSB Academy and the instructors explicitly authorize
+downloading recordings for personal revision**; selling and unauthorized
+redistribution are forbidden. The authorization is shown on an official
+slide at the start of the recordings. The exact wording is to be transcribed
+by the owner into the institution profile (below); no recording content is
+copied into the repository.
+
+Consequences already applied (Phase 7.5 wording): `canDownload = false` is
+presented as what it is, **Collaborate's download option being off** for a
+session ("Download option off"), not as an institutional or legal
+prohibition. The five questions of §7.2 now read:
+
+| Question | PSB recordings of the owner |
+|---|---|
+| Technical availability | Yes (progressive MP4, no DRM, §7.4) |
+| Student authentication | Yes (signed-in course member) |
+| **Institutional authorization** | **Yes, for personal revision** (PSB statement on the recordings' opening slide; no sale, no unauthorized redistribution) |
+| Provider download option | Off (`canDownload = false`) |
+| Access control | Blackboard sign-in and course membership; the player's media URL is signed per viewer for about 4 h |
+
+The open question is therefore narrower than in §7.4: how Lectra can act on
+a real institutional authorization **while keeping Blackboard's access
+controls**, when the provider's own download option is off.
+
+### Options
+
+| # | Route | Lectra code | Keeps access controls | Assessment |
+|---|---|---|---|---|
+| A | PSB (or each instructor) turns on *Allow recording downloads*, ideally as the institution's default in Collaborate | None (route `PROVIDER_DOWNLOAD_ACTION` exists) | Yes | Cleanest; matches PSB's own policy; benefits every student; outside Lectra's control |
+| B | Instructors upload the MP4 to the course, or PSB publishes official links | Discovery for `INSTITUTION_PUBLISHED_FILE` (Phase D3) | Yes | Clean; depends on staff work |
+| C | **Institution-authorized player source**: for an institution whose profile records an explicit personal-use download authorization, Lectra opens the recording in Collaborate's own player in the student's session, takes the media address that the player received for that recording, and hands it to the existing engine | New discovery + route + consent; engine unchanged | Yes for sign-in and course membership (only recordings the student can open, only a URL issued live to the student's session); **no** for Collaborate's download option, which stays off and is not changed | Integrated and automatic; its legitimacy rests entirely on the institution's authorization, so it must be scoped per institution, recorded, and confirmed by the student |
+| D | Hand the media URL to an external tool (copy/paste, JDownloader) | — | Exposes a signed URL outside the app | Rejected: breaks the URL-confidentiality rule |
+
+### Recommended design for C (if the owner approves)
+
+Rules that make C an authorized route rather than a workaround:
+
+1. **Institution rule, not student claim.** `InstitutionAcquisitionPolicy`
+   in the institution profile: `personalUseDownloads` with its evidence
+   (source: "opening slide of PSB recordings", wording transcribed by the
+   owner, date recorded, scope: personal revision, restrictions: no sale, no
+   unauthorized redistribution). Off by default for every institution; added
+   one institution at a time after evidence (Phase 10 rule). PSB: on, once the
+   owner has transcribed the wording.
+2. **Separate route.** `DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK`,
+   available only when the profile has that policy. Hosts: the provider's
+   recording CDN only (`ultra-au-prod-sms.cloudfront.cdn.bbcollab.com`). The
+   current safeguard "an institution profile cannot list `*.bbcollab.com`
+   hosts" stays for `INSTITUTION_PUBLISHED_FILE`; the new route has its own,
+   fixed host list. Collaborate's own download (route A) is always preferred
+   when `canDownload` is true.
+3. **Blackboard's access controls kept.** The source is discovered live in
+   the student's own signed-in session, by opening the recording with
+   Collaborate's own *Watch now*; only recordings the student can play; the
+   recording ID must match the player that was opened; the result is checked
+   by duration (±2 %) as today. Lectra never builds, stores, replays or
+   extends a URL or token: an expired link (about 4 h) is replaced by opening
+   the player again (fresh source, as for route A). `canDownload` is never
+   altered.
+4. **Refusals.** No source if the player uses encrypted media (EME) or
+   MediaSource segments, if the media host is not the fixed CDN, if the
+   student is signed out, or if the institution policy is absent.
+5. **Student confirmation (in addition, never instead).** Before the first
+   such download: "I will use downloaded recordings for my personal revision
+   only. I will not sell, share or redistribute them." Stored per institution
+   with the date and the text version; revocable in Settings; jobs of this
+   route need it. Plus **terms of use** in About/Settings forbidding sale and
+   unauthorized redistribution (Phase 12 completes them).
+6. **Transparency.** Courses shows "Download option off · Allowed by PSB for
+   personal revision"; Downloads records the route ("PSB personal-use
+   policy") per job. No URL, token or cookie is ever logged or saved.
+7. **Silence.** The off-screen player is muted before its media loads and
+   paused; `mediaPlaybackRequiresUserGesture` stays on.
+
+Work estimate: one discovery class (off-screen WebView reusing
+`CollaborateLaunch` and the Watch-now logic), the policy and consent store,
+three UI touches, unit tests (policy gating, consent gating, host policy,
+refusals) and a phone test on one short real recording.
+
+### Limits and what is not claimed
+
+- C does not change Collaborate's setting; it relies on PSB's statement that
+  downloads for personal revision are allowed. If an instructor deliberately
+  restricts a particular recording, Lectra cannot see that intent; the
+  institution rule should then be narrowed (per course) or removed.
+- This is not legal advice. The authority for the rule is the institution's
+  own written statement, recorded in the profile.
+- Route A remains the recommended first step: asking PSB to make *Allow
+  recording downloads* the default would make Lectra download through
+  Collaborate's own action, with no special rule.
