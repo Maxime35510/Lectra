@@ -26,7 +26,7 @@ class BlackboardSessionViewModel : ViewModel() {
         _state.value = when (location) {
             BlackboardWebPolicy.Location.BLACKBOARD -> BlackboardSessionState.CHECKING
             BlackboardWebPolicy.Location.COLLABORATE -> BlackboardSessionState.CONNECTED
-            BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION -> BlackboardSessionState.AUTHENTICATING
+            BlackboardWebPolicy.Location.SIGN_IN -> BlackboardSessionState.AUTHENTICATING
             BlackboardWebPolicy.Location.BLOCKED -> BlackboardSessionState.ERROR
         }
     }
@@ -71,5 +71,10 @@ class BlackboardSessionViewModel : ViewModel() {
 
     fun onSignedOut() {
         _state.value = BlackboardSessionState.SIGNED_OUT
+    }
+
+    /** Another institution became active: its session is not known yet. */
+    fun reset() {
+        _state.value = BlackboardSessionState.NOT_CHECKED
     }
 }

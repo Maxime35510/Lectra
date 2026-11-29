@@ -21,7 +21,7 @@ class MainViewModelTest {
 
     @Test
     fun `defaults are transcript only, saved to phone, idle`() {
-        val state = MainViewModel().state.value
+        val state = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts }).state.value
         assertEquals(OutputSelection(video = false, audio = false, transcript = true), state.outputs)
         assertEquals(StorageDestination.PHONE, state.destination)
         assertEquals(StatusMessage.IDLE, state.status)
@@ -30,7 +30,7 @@ class MainViewModelTest {
 
     @Test
     fun `processing can never start in phase 1`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange(validUrl)
         vm.onDetectLecture()
         vm.onOutputToggled(OutputType.VIDEO)
@@ -39,7 +39,7 @@ class MainViewModelTest {
 
     @Test
     fun `valid Blackboard url reports validity only, never a detected lecture`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange(validUrl)
         vm.onDetectLecture()
         val state = vm.state.value
@@ -49,7 +49,7 @@ class MainViewModelTest {
 
     @Test
     fun `pasted Collaborate link loses its token immediately`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange("$collabUrl?authToken=$fakeToken")
         val state = vm.state.value
         assertEquals(collabUrl, state.urlInput)
@@ -61,7 +61,7 @@ class MainViewModelTest {
 
     @Test
     fun `Collaborate link is recognised without claiming access`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange(collabUrl)
         vm.onDetectLecture()
         assertEquals(StatusMessage.COLLABORATE_RECORDING_RECOGNISED, vm.state.value.status)
@@ -70,7 +70,7 @@ class MainViewModelTest {
 
     @Test
     fun `shared Collaborate link is stored without its token`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onSharedText("Recording $collabUrl?authToken=$fakeToken")
         val state = vm.state.value
         assertEquals(collabUrl, state.urlInput)
@@ -80,7 +80,7 @@ class MainViewModelTest {
 
     @Test
     fun `rejected shared link is still redacted`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onSharedText("https://us.bbcollab.com/collab/x?authToken=$fakeToken")
         val state = vm.state.value
         assertEquals(LectureLinks.Problem.WRONG_HOST, state.urlProblem)
@@ -89,7 +89,7 @@ class MainViewModelTest {
 
     @Test
     fun `invalid url shows the problem and keeps status idle`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange("http://psbacademyedu.blackboard.com/")
         vm.onDetectLecture()
         assertEquals(LectureLinks.Problem.NOT_HTTPS, vm.state.value.urlProblem)
@@ -98,7 +98,7 @@ class MainViewModelTest {
 
     @Test
     fun `editing the url clears previous error and status`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange("nope")
         vm.onDetectLecture()
         vm.onUrlChange(validUrl)
@@ -108,7 +108,7 @@ class MainViewModelTest {
 
     @Test
     fun `outputs are three independent checkboxes`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onOutputToggled(OutputType.VIDEO)
         vm.onOutputToggled(OutputType.AUDIO)
         assertEquals(OutputSelection(video = true, audio = true, transcript = true), vm.state.value.outputs)
@@ -118,14 +118,14 @@ class MainViewModelTest {
 
     @Test
     fun `outputs can become empty, which the UI reports`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onOutputToggled(OutputType.TRANSCRIPT)
         assertTrue(vm.state.value.outputs.isEmpty)
     }
 
     @Test
     fun `destination selection is kept`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onDestinationSelected(StorageDestination.PHONE_AND_DRIVE)
         assertEquals(StorageDestination.PHONE_AND_DRIVE, vm.state.value.destination)
         vm.onDestinationSelected(StorageDestination.GOOGLE_DRIVE)
@@ -135,7 +135,7 @@ class MainViewModelTest {
 
     @Test
     fun `shared text fills the url field without starting detection`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onSharedText("Lecture $validUrl")
         val state = vm.state.value
         assertEquals(validUrl, state.urlInput)
@@ -146,14 +146,14 @@ class MainViewModelTest {
 
     @Test
     fun `shared link on another host is flagged immediately`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onSharedText("https://example.com/video")
         assertEquals(LectureLinks.Problem.WRONG_HOST, vm.state.value.urlProblem)
     }
 
     @Test
     fun `shared text without link keeps the field and reports it`() {
-        val vm = MainViewModel()
+        val vm = MainViewModel(linkHosts = { com.lectra.app.institution.TestInstitutions.PSB.linkHosts })
         vm.onUrlChange(validUrl)
         vm.onSharedText("no link here")
         assertEquals(validUrl, vm.state.value.urlInput)

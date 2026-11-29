@@ -87,6 +87,27 @@ fun HomeScreen(
     newRecordings: List<BlackboardRecording>,
     drive: DriveUiState,
     actions: HomeActions,
+    /** Learn host of the active institution, for the link error message. */
+    learnHost: String? = null,
+) = androidx.compose.runtime.CompositionLocalProvider(LocalLearnHost provides learnHost) {
+    HomeContent(main, session, live, interruptedJobs, queuedJobs, recentTranscripts, newRecordings, drive, actions)
+}
+
+/** Learn host of the active institution (null while none is chosen). */
+private val LocalLearnHost = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeContent(
+    main: MainUiState,
+    session: BlackboardSessionState,
+    live: JobState,
+    interruptedJobs: Int,
+    queuedJobs: Int,
+    recentTranscripts: List<JobRecord>,
+    newRecordings: List<BlackboardRecording>,
+    drive: DriveUiState,
+    actions: HomeActions,
 ) {
     val signedIn = session == BlackboardSessionState.CONNECTED || session == BlackboardSessionState.SAVED
     var showSources by rememberSaveable { mutableStateOf(false) }
@@ -294,7 +315,8 @@ private fun urlProblemText(problem: LectureLinks.Problem): String = when (proble
     LectureLinks.Problem.TOO_LONG -> stringResource(R.string.url_error_too_long)
     LectureLinks.Problem.MALFORMED -> stringResource(R.string.url_error_malformed)
     LectureLinks.Problem.NOT_HTTPS -> stringResource(R.string.url_error_not_https)
-    LectureLinks.Problem.WRONG_HOST -> stringResource(R.string.url_error_wrong_host, LectureLinks.BLACKBOARD_HOST, LectureLinks.COLLABORATE_HOST)
+    LectureLinks.Problem.WRONG_HOST -> LocalLearnHost.current?.let { stringResource(R.string.url_error_wrong_host, it) }
+        ?: stringResource(R.string.url_error_no_institution)
     LectureLinks.Problem.HAS_CREDENTIALS -> stringResource(R.string.url_error_credentials)
     LectureLinks.Problem.CUSTOM_PORT -> stringResource(R.string.url_error_port)
     LectureLinks.Problem.UNSUPPORTED_COLLABORATE_LINK -> stringResource(R.string.url_error_collaborate_format)

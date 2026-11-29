@@ -123,6 +123,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore.preferences)
+    // WebView profiles: one cookie jar and storage per institution (docs/MULTI_INSTITUTION.md).
+    implementation(libs.androidx.webkit)
     implementation(libs.play.services.auth)
 
     testImplementation(libs.junit)

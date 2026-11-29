@@ -10,9 +10,10 @@ class EphemeralCollaborateAccess {
     private var playbackUrl: String? = null
     private var recordingId: String? = null
 
-    fun capture(input: String): Boolean {
+    /** Captures a playback link of the active institution's Collaborate ([hosts]); false otherwise. */
+    fun capture(input: String, hosts: com.lectra.app.institution.LinkHosts?): Boolean {
         val trimmed = input.trim()
-        val result = LectureLinks.validate(trimmed) as? LectureLinks.Result.Valid ?: return false
+        val result = LectureLinks.validate(trimmed, hosts) as? LectureLinks.Result.Valid ?: return false
         val link = result.link as? LectureLink.CollaborateRecording ?: return false
         val uri = try {
             URI(trimmed)
@@ -29,7 +30,7 @@ class EphemeralCollaborateAccess {
         playbackUrl = URI(
             "https",
             null,
-            LectureLinks.COLLABORATE_HOST,
+            link.host,
             -1,
             uri.rawPath,
             uri.rawQuery,

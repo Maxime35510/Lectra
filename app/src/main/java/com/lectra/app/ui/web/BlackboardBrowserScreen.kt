@@ -7,7 +7,6 @@ import android.net.http.SslError
 import android.os.Message
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.webkit.CookieManager
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -18,7 +17,6 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.lectra.app.BuildConfig
@@ -49,13 +47,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
 import com.lectra.app.R
+import com.lectra.app.institution.Institution
+import com.lectra.app.institution.InstitutionActions
+import com.lectra.app.institution.InstitutionEvidence
+import com.lectra.app.institution.InstitutionManager
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.BlackboardSessionViewModel
+import com.lectra.app.web.WebSessions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @SuppressLint("SetJavaScriptEnabled") // Required by Blackboard and Microsoft; local file access is disabled.
 @Composable
 fun BlackboardBrowserScreen(
+    /** The institution signed in here; the WebView uses its profile and only its hosts. */
+    institution: Institution,
     initialUrl: String,
     sessionViewModel: BlackboardSessionViewModel,
     onClose: () -> Unit,
@@ -63,6 +75,17 @@ fun BlackboardBrowserScreen(
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loading by remember { mutableStateOf(true) }
     var securityMessage by remember { mutableStateOf<String?>(null) }
+    // The institution as currently saved (a sign-in host the student approved is added to it).
+    val registry by InstitutionManager.state.collectAsState()
+    val live = registry?.find(institution.id) ?: institution
+    val policy by rememberUpdatedState(remember(live) { BlackboardWebPolicy(live) })
+    // A sign-in page outside the allowlist, waiting for the student's decision.
+    // Its address stays in memory only (it may hold a sign-in request) and is never logged or saved.
+    var pendingSignIn by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val actions = remember { InstitutionActions(context) }
+    val blockedText = stringResource(R.string.blackboard_navigation_blocked)
 
     BackHandler {
         val current = webView
@@ -71,7 +94,7 @@ fun BlackboardBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            CookieManager.getInstance().flush()
+            WebSessions.flush(institution)
             webView?.apply {
                 stopLoading()
                 clearHistory()
@@ -84,7 +107,7 @@ fun BlackboardBrowserScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.blackboard_browser_title)) },
+                title = { Text(live.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                 navigationIcon = {
                     IconButton(onClick = onClose) {
                         Icon(
@@ -111,6 +134,27 @@ fun BlackboardBrowserScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
+            pendingSignIn?.let { (host, target) ->
+                SignInHostPrompt(
+                    host = host,
+                    institutionName = live.name,
+                    onAllow = {
+                        pendingSignIn = null
+                        scope.launch {
+                            if (actions.approveSignInHost(live, host)) {
+                                securityMessage = null
+                                webView?.loadUrl(target)
+                            } else {
+                                securityMessage = blockedText
+                            }
+                        }
+                    },
+                    onCancel = {
+                        pendingSignIn = null
+                        securityMessage = blockedText
+                    },
+                )
+            }
             if (loading) {
                 Column(
                     modifier = Modifier
@@ -129,30 +173,15 @@ fun BlackboardBrowserScreen(
                     // Remote inspection is limited to debuggable builds. Release
                     // builds never expose WebView contents through DevTools.
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-                    val configuredWebView = WebView(context).apply {
+                    // The institution's own WebView profile: its cookies and storage only.
+                    val configuredWebView = WebSessions.create(context, institution).apply {
                         val currentWebView = this
                         webView = this
                         settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
                             databaseEnabled = false
-                            allowFileAccess = false
-                            allowContentAccess = false
                             allowFileAccessFromFileURLs = false
                             allowUniversalAccessFromFileURLs = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            javaScriptCanOpenWindowsAutomatically = false
                             setSupportMultipleWindows(true)
-                            mediaPlaybackRequiresUserGesture = true
-                            safeBrowsingEnabled = true
-                            cacheMode = WebSettings.LOAD_DEFAULT
-                        }
-
-                        CookieManager.getInstance().apply {
-                            setAcceptCookie(true)
-                            // Some institution-managed SSO journeys use cross-site cookies.
-                            // They remain private to Lectra's WebView profile.
-                            setAcceptThirdPartyCookies(currentWebView, true)
                         }
 
                         webChromeClient = object : WebChromeClient() {
@@ -191,7 +220,8 @@ fun BlackboardBrowserScreen(
                                 // A short-lived child receives the target, but the
                                 // reviewed HTTPS URL is immediately moved into the
                                 // main WebView. It is never logged or persisted.
-                                val popup = WebView(context)
+                                // Refused when the opener's profile cannot be read: never in another profile.
+                                val popup = WebSessions.createChild(context, parent) ?: return false
                                 popup.webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
                                         child: WebView,
@@ -199,7 +229,7 @@ fun BlackboardBrowserScreen(
                                     ): Boolean {
                                         if (!request.isForMainFrame) return false
                                         val target = request.url.toString()
-                                        if (BlackboardWebPolicy.isAllowedTopLevelNavigation(target)) {
+                                        if (policy.isAllowedTopLevelNavigation(target)) {
                                             parent.loadUrl(target)
                                         } else {
                                             securityMessage = context.getString(
@@ -207,6 +237,11 @@ fun BlackboardBrowserScreen(
                                             )
                                             sessionViewModel.onError()
                                         }
+                                        child.destroy()
+                                        return true
+                                    }
+
+                                    override fun onRenderProcessGone(child: WebView, detail: RenderProcessGoneDetail): Boolean {
                                         child.destroy()
                                         return true
                                     }
@@ -223,10 +258,25 @@ fun BlackboardBrowserScreen(
                                 request: WebResourceRequest,
                             ): Boolean {
                                 if (!request.isForMainFrame) return false
-                                val location = BlackboardWebPolicy.classify(request.url.toString())
+                                val target = request.url.toString()
+                                val location = policy.classify(target)
                                 if (location == BlackboardWebPolicy.Location.BLOCKED) {
-                                    securityMessage = context.getString(R.string.blackboard_navigation_blocked)
-                                    sessionViewModel.onError()
+                                    // An institution the student added may sign in on its own identity
+                                    // provider: the student decides, host by host, for this institution only.
+                                    // A tested institution keeps its reviewed hosts only.
+                                    val host = policy.signInHostToApprove(
+                                        targetUrl = target,
+                                        currentUrl = view.url,
+                                        signedIn = sessionViewModel.state.value == com.lectra.app.web.BlackboardSessionState.CONNECTED,
+                                        allowTestDomains = BuildConfig.DEBUG,
+                                    )
+                                    if (host != null) {
+                                        pendingSignIn = host to target
+                                        loading = false
+                                    } else {
+                                        securityMessage = context.getString(R.string.blackboard_navigation_blocked)
+                                        sessionViewModel.onError()
+                                    }
                                     return true
                                 }
                                 return false
@@ -235,16 +285,18 @@ fun BlackboardBrowserScreen(
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
                                 loading = true
                                 securityMessage = null
-                                sessionViewModel.onNavigationStarted(BlackboardWebPolicy.classify(url))
+                                sessionViewModel.onNavigationStarted(policy.classify(url))
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
                                 loading = false
+                                val platform = policy.authenticatedPlatform(url)
+                                if (platform != null) InstitutionEvidence.onAuthenticatedPage(context, institution, platform)
                                 sessionViewModel.onPageFinished(
-                                    location = BlackboardWebPolicy.classify(url),
-                                    authenticatedLearnPage = BlackboardWebPolicy.isAuthenticatedLearnPage(url),
+                                    location = policy.classify(url),
+                                    authenticatedLearnPage = platform != null,
                                 )
-                                CookieManager.getInstance().flush()
+                                WebSessions.flush(institution)
                             }
 
                             override fun onReceivedError(
@@ -305,9 +357,7 @@ fun BlackboardBrowserScreen(
                             }
                         }
 
-                        val safeInitialUrl = initialUrl.takeIf(
-                            BlackboardWebPolicy::isAllowedTopLevelNavigation,
-                        ) ?: BlackboardWebPolicy.BLACKBOARD_HOME
+                        val safeInitialUrl = initialUrl.takeIf(policy::isAllowedTopLevelNavigation) ?: policy.homeUrl
 
                         // Blackboard sizes its main container with 100vh. Loading
                         // while AndroidView is still at its factory-time 0 px
@@ -330,6 +380,33 @@ fun BlackboardBrowserScreen(
                     }
                 },
             )
+        }
+    }
+}
+
+/**
+ * The sign-in moved to a host that is not in this institution's allowlist:
+ * the student decides. Shown only for an institution the student added; the
+ * host is approved for that institution alone (Settings › Edit institution
+ * lists and resets them).
+ */
+@Composable
+private fun SignInHostPrompt(host: String, institutionName: String, onAllow: () -> Unit, onCancel: () -> Unit) {
+    androidx.compose.material3.Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Allow this sign-in page?", style = MaterialTheme.typography.titleSmall)
+            Text(
+                "Sign-in continues on $host. Lectra opens only the pages you allow for $institutionName. " +
+                    "Allow it only if it is your institution's official sign-in page. Lectra never reads your password.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onAllow) { Text("Allow and continue") }
+                OutlinedButton(onClick = onCancel) { Text("Cancel") }
+            }
         }
     }
 }

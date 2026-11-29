@@ -2,14 +2,16 @@ package com.lectra.app.acquisition
 
 import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardRecording
-import com.lectra.app.web.LectureLinks
+import com.lectra.app.institution.Institution
+import com.lectra.app.institution.KnownInstitutions
 
 /**
  * An institution's own written authorization for students to download lecture
  * recordings for personal revision (Phase 7.6). It is part of the institution
  * profile, recorded with its evidence, and set by Lectra's maintainers one
  * institution at a time; a student can never create one. No institution has
- * one by default: only [InstitutionPolicies.PSB_ACADEMY] today.
+ * one by default: only [InstitutionPolicies.PSB_ACADEMY] today, bound to
+ * PSB Academy's tested profile (never to a name or an address a student types).
  */
 class PersonalUsePolicy(
     val institutionId: String,
@@ -41,9 +43,9 @@ class PersonalUsePolicy(
 
 object InstitutionPolicies {
     val PSB_ACADEMY = PersonalUsePolicy(
-        institutionId = "psb-academy",
+        institutionId = KnownInstitutions.PSB_ACADEMY_ID,
         institutionName = "PSB Academy",
-        learnHost = LectureLinks.BLACKBOARD_HOST,
+        learnHost = KnownInstitutions.PSB_ACADEMY.learnHost,
         statement = "Unless prior approval is obtained by lecturers, students are not allowed to record (audio or video) lessons. " +
             "Students are allowed to download and use lesson materials from PSB Academy (including lecture recordings and " +
             "presentation slides) only for their personal revision. Different policies may apply for lesson materials by our " +
@@ -53,9 +55,23 @@ object InstitutionPolicies {
         partnerCaveat = true,
     )
 
-    /** The policy of the institution whose Learn host is [learnHost], or null: never enabled for other institutions. */
-    fun forLearnHost(learnHost: String?): PersonalUsePolicy? =
-        PSB_ACADEMY.takeIf { learnHost != null && learnHost.equals(it.learnHost, ignoreCase = true) }
+    private val all = listOf(PSB_ACADEMY)
+
+    /**
+     * The written authorization of [institution], or null. It applies only to
+     * the tested profile it was recorded for: same profile ID, same
+     * institution ID and same Learn host. An institution a student added
+     * ("Other institution") never has one, whatever its name or address, and
+     * no institution inherits another's.
+     */
+    fun forInstitution(institution: Institution?): PersonalUsePolicy? {
+        if (institution == null) return null
+        val known = KnownInstitutions.byId(institution.knownProfile) ?: return null
+        return all.firstOrNull {
+            it.institutionId == known.id && institution.id == known.id &&
+                institution.learnHost == known.learnHost && it.learnHost.equals(institution.learnHost, ignoreCase = true)
+        }
+    }
 }
 
 /** The personal-use conditions the student accepts. They add to the institution's authorization; they never replace it. */

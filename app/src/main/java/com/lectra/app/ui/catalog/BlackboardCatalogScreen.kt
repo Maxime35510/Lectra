@@ -7,7 +7,6 @@ import android.os.Message
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.ViewGroup
-import android.webkit.CookieManager
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -93,7 +92,8 @@ import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.CollaborateLaunch
-import com.lectra.app.web.LectureLinks
+import com.lectra.app.web.WebSessions
+import com.lectra.app.institution.Institution
 import com.lectra.app.web.OneShotPopupGate
 import org.json.JSONArray
 import org.json.JSONTokener
@@ -123,6 +123,8 @@ private class HiddenPageWork {
 @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
 @Composable
 fun BlackboardCatalogScreen(
+    /** The active institution; the screen is recreated (new WebView, new profile) when it changes. */
+    institution: Institution,
     viewModel: BlackboardCatalogViewModel,
     sessionViewModel: BlackboardSessionViewModel,
     onConnect: () -> Unit,
@@ -131,6 +133,7 @@ fun BlackboardCatalogScreen(
     onBrowserVisibleChange: (Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val policy = remember(institution) { BlackboardWebPolicy(institution) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     val handler = remember { Handler(Looper.getMainLooper()) }
     // Collaborate's "Watch now" opens the player with window.open() after an
@@ -151,7 +154,7 @@ fun BlackboardCatalogScreen(
         if (ready && viewModel.onCoursesShown(NetworkState.isOnline(context))) {
             viewModel.loadingCourses()
             work.module = null
-            webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+            webView?.loadUrl(policy.coursesUrl)
         }
     }
     val listState = rememberLazyListState(state.scrollIndex, state.scrollOffset)
@@ -179,15 +182,15 @@ fun BlackboardCatalogScreen(
     val loadCourses: () -> Unit = {
         work.module = null
         work.player = null
-        webView?.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+        webView?.loadUrl(policy.coursesUrl)
     }
     val loadModule: (String) -> Unit = { courseId ->
         viewModel.moduleRequested(courseId)
         val read = ModulePageRead(courseId, SystemClock.elapsedRealtime())
         work.module = read
         work.player = null
-        webView?.loadUrl(CollaborateLaunch.learnLaunchUrl(courseId))
-        handler.postDelayed({ webView?.let { pollModuleRead(it, read, work, viewModel, handler) } }, ModulePageRead.POLL_MS)
+        webView?.loadUrl(CollaborateLaunch.learnLaunchUrl(policy, courseId))
+        handler.postDelayed({ webView?.let { pollModuleRead(it, policy, read, work, viewModel, handler) } }, ModulePageRead.POLL_MS)
     }
     val openNow: (BlackboardRecording) -> Unit = { recording ->
         viewModel.showRecording(recording)
@@ -196,7 +199,7 @@ fun BlackboardCatalogScreen(
         work.player = attempt
         handler.post {
             webView?.let { view ->
-                pollPlayerOpen(view, attempt, work, handler, armPopup, closePopupWindow) {
+                pollPlayerOpen(view, policy, attempt, work, handler, armPopup, closePopupWindow) {
                     CatalogPerf.event("player: gave up after ${attempt.clicks} click(s)")
                     Toast.makeText(context, "Collaborate did not open the player. Tap Watch now in the list.", Toast.LENGTH_LONG).show()
                 }
@@ -223,7 +226,7 @@ fun BlackboardCatalogScreen(
         // If the player replaced the recordings list, reload the list: this
         // stops playback and keeps "Open recording" usable.
         val course = viewModel.state.value.webCourse
-        if (course != null && !CollaborateLaunch.isRecordingList(webView?.url)) loadModule(course)
+        if (course != null && !CollaborateLaunch.isRecordingList(webView?.url, policy)) loadModule(course)
     }
     BackHandler(enabled = state.browserVisible || state.selection.isNotEmpty()) {
         if (state.browserVisible) closeBrowser() else viewModel.clearSelection()
@@ -243,7 +246,7 @@ fun BlackboardCatalogScreen(
     DisposableEffect(Unit) {
         onDispose {
             handler.removeCallbacksAndMessages(null)
-            CookieManager.getInstance().flush()
+            WebSessions.flush(institution)
             webView?.destroy()
             webView = null
             viewModel.hideBrowser()
@@ -289,24 +292,13 @@ fun BlackboardCatalogScreen(
                 modifier = Modifier.fillMaxSize().alpha(if (state.browserVisible) 1f else 0.01f),
                 factory = { context ->
                     WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
-                    val configured = WebView(context).apply {
-                        val currentWebView = this
+                    // In the active institution's own WebView profile (its own cookies and storage).
+                    val configured = WebSessions.create(context, institution).apply {
                         webView = this
                         settings.apply {
-                            javaScriptEnabled = true
-                            domStorageEnabled = true
-                            allowFileAccess = false
-                            allowContentAccess = false
                             allowFileAccessFromFileURLs = false
                             allowUniversalAccessFromFileURLs = false
-                            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            javaScriptCanOpenWindowsAutomatically = false
                             setSupportMultipleWindows(true)
-                            safeBrowsingEnabled = true
-                        }
-                        CookieManager.getInstance().apply {
-                            setAcceptCookie(true)
-                            setAcceptThirdPartyCookies(currentWebView, true)
                         }
                         // Observes touches only (never consumes them): a touch on the visible
                         // page is the student's own action, so Collaborate's asynchronous
@@ -316,6 +308,7 @@ fun BlackboardCatalogScreen(
                             false
                         }
                         webChromeClient = securePopupClient(
+                            policy = policy,
                             onAllowed = { target ->
                                 work.player?.let { attempt ->
                                     attempt.onOpened()
@@ -334,23 +327,22 @@ fun BlackboardCatalogScreen(
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
-                                return !BlackboardWebPolicy.isAllowedTopLevelNavigation(request.url.toString())
+                                return !policy.isAllowedTopLevelNavigation(request.url.toString())
                             }
 
                             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                                work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url))
+                                work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url, policy))
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
-                                val uri = url.toUri()
                                 // Same evidence rule as the Phase 2 browser: only an
-                                // Ultra route (or Collaborate) proves the session.
-                                val location = BlackboardWebPolicy.classify(url)
-                                val authenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
+                                // authenticated Learn route (or Collaborate) proves the session.
+                                val location = policy.classify(url)
+                                val authenticated = policy.isAuthenticatedLearnPage(url)
                                 handler.removeCallbacks(signInRequired)
                                 if (authenticated || location == BlackboardWebPolicy.Location.COLLABORATE) {
                                     sessionViewModel.onPageFinished(location, authenticated)
-                                } else if (location == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
+                                } else if (location == BlackboardWebPolicy.Location.SIGN_IN ||
                                     location == BlackboardWebPolicy.Location.BLACKBOARD
                                 ) {
                                     // Often only a step of a silent single sign-on chain. If
@@ -363,17 +355,17 @@ fun BlackboardCatalogScreen(
                                     handler.postDelayed(signInRequired, 8_000)
                                 }
                                 when {
-                                    uri.host == LectureLinks.BLACKBOARD_HOST && uri.path == "/ultra/course" -> handler.postDelayed({
+                                    policy.isLearnPath(url, "/ultra/course") -> handler.postDelayed({
                                         view.evaluateJavascript(CLICK_ALL_COURSES, null)
-                                        handler.postDelayed({ parseCourses(view, viewModel, continueWork) }, 800)
+                                        handler.postDelayed({ parseCourses(view, policy, viewModel, continueWork) }, 800)
                                     }, 1_000)
                                     // Module pages (Learn launch, then the Collaborate list) are
                                     // followed by pollModuleRead, not by these callbacks: onward
                                     // hops do not always report onPageFinished.
-                                    CollaborateLaunch.kind(url) == CollaborateLaunch.PageKind.LEARN_LAUNCH ->
-                                        work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url))
+                                    CollaborateLaunch.kind(url, policy) == CollaborateLaunch.PageKind.LEARN_LAUNCH ->
+                                        work.module?.onLaunchSeen(CollaborateLaunch.launchCourse(url, policy))
                                 }
-                                CookieManager.getInstance().flush()
+                                WebSessions.flush(institution)
                             }
 
                             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -417,7 +409,7 @@ fun BlackboardCatalogScreen(
                         onToggleSelection = viewModel::toggleSelection,
                         onOpen = { recording ->
                             val s = viewModel.state.value
-                            if (s.webCourse == recording.courseId && !s.busy && CollaborateLaunch.isRecordingList(webView?.url)) {
+                            if (s.webCourse == recording.courseId && !s.busy && CollaborateLaunch.isRecordingList(webView?.url, policy)) {
                                 openNow(recording)
                             } else {
                                 viewModel.requestOpen(recording)
@@ -517,6 +509,18 @@ private fun CatalogContent(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true,
             )
+        }
+        if (state.institution?.platform == com.lectra.app.institution.LearnPlatform.ORIGINAL) {
+            item {
+                // Designed for, not built yet: say so instead of showing an empty list as if it worked.
+                Text(
+                    "${state.institution.name} uses Blackboard Learn Original. Lectra reads course lists of Blackboard Ultra only " +
+                        "for now: sign in and browse your courses in the Blackboard browser from Home.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
         }
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,9 +741,9 @@ private fun RecordingRow(
 }
 
 
-private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
+private fun parseCourses(view: WebView, policy: BlackboardWebPolicy, model: BlackboardCatalogViewModel, then: () -> Unit, attempt: Int = 0) {
     // The page may have redirected to the sign-in page since this read was scheduled.
-    if (view.url?.toUri()?.let { it.host == LectureLinks.BLACKBOARD_HOST && it.path == "/ultra/course" } != true) return
+    if (!policy.isLearnPath(view.url, "/ultra/course")) return
     view.evaluateJavascript(COURSES_SCRIPT) { raw ->
         runCatching {
             val array = resultArray(raw)
@@ -752,14 +756,14 @@ private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then:
             // empty list (observed on the first load after app start).
             if (courses.isEmpty() && attempt < 10) {
                 view.evaluateJavascript(CLICK_ALL_COURSES, null)
-                view.postDelayed({ parseCourses(view, model, then, attempt + 1) }, 1_000)
+                view.postDelayed({ parseCourses(view, policy, model, then, attempt + 1) }, 1_000)
             } else if (courses.isEmpty()) {
                 // Never replace the saved catalog with an empty list read from a page that did not render.
                 model.error()
             } else {
                 // The signed-in user's ID only separates accounts: it is hashed, never stored.
                 view.evaluateJavascript(ACCOUNT_SCRIPT) { identity ->
-                    model.coursesLoaded(courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
+                    model.coursesLoaded(policy.institution.id, courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
                     then()
                 }
             }
@@ -771,14 +775,21 @@ private fun parseCourses(view: WebView, model: BlackboardCatalogViewModel, then:
  * Follows one module read about once a second (see [ModulePageRead]): promotes
  * Learn's Collaborate iframe, then reads the list once it belongs to this read.
  */
-private fun pollModuleRead(view: WebView, read: ModulePageRead, work: HiddenPageWork, model: BlackboardCatalogViewModel, handler: Handler) {
+private fun pollModuleRead(
+    view: WebView,
+    policy: BlackboardWebPolicy,
+    read: ModulePageRead,
+    work: HiddenPageWork,
+    model: BlackboardCatalogViewModel,
+    handler: Handler,
+) {
     if (work.module !== read || read.finished) return
     val url = view.url
-    when (read.onPage(CollaborateLaunch.kind(url), CollaborateLaunch.launchCourse(url), SystemClock.elapsedRealtime())) {
+    when (read.onPage(CollaborateLaunch.kind(url, policy), CollaborateLaunch.launchCourse(url, policy), SystemClock.elapsedRealtime())) {
         ModulePageRead.Next.WAIT -> Unit
         ModulePageRead.Next.PROMOTE_FRAME -> view.evaluateJavascript(CollaborateLaunch.PROMOTE_FRAME_SCRIPT, null)
         ModulePageRead.Next.READ_LIST -> {
-            readRecordings(view, read, work, model, handler)
+            readRecordings(view, policy, read, work, model, handler)
             return
         }
         ModulePageRead.Next.GIVE_UP -> {
@@ -788,10 +799,17 @@ private fun pollModuleRead(view: WebView, read: ModulePageRead, work: HiddenPage
             return
         }
     }
-    handler.postDelayed({ pollModuleRead(view, read, work, model, handler) }, ModulePageRead.POLL_MS)
+    handler.postDelayed({ pollModuleRead(view, policy, read, work, model, handler) }, ModulePageRead.POLL_MS)
 }
 
-private fun readRecordings(view: WebView, read: ModulePageRead, work: HiddenPageWork, model: BlackboardCatalogViewModel, handler: Handler) {
+private fun readRecordings(
+    view: WebView,
+    policy: BlackboardWebPolicy,
+    read: ModulePageRead,
+    work: HiddenPageWork,
+    model: BlackboardCatalogViewModel,
+    handler: Handler,
+) {
     val courseId = read.courseId
     val courseName = model.state.value.course(courseId)?.name.orEmpty()
     view.evaluateJavascript(RECORDINGS_SCRIPT) { raw ->
@@ -817,10 +835,10 @@ private fun readRecordings(view: WebView, read: ModulePageRead, work: HiddenPage
             // accepted only after several reads (ModulePageRead.MAX_EMPTY_READS).
             if (read.onListRead(recordings.size)) {
                 work.module = null
-                model.recordingsLoaded(courseId, recordings)
+                model.recordingsLoaded(policy.institution.id, courseId, recordings)
                 work.afterModule()
             } else {
-                handler.postDelayed({ pollModuleRead(view, read, work, model, handler) }, ModulePageRead.POLL_MS)
+                handler.postDelayed({ pollModuleRead(view, policy, read, work, model, handler) }, ModulePageRead.POLL_MS)
             }
         }.onFailure {
             work.module = null
@@ -836,6 +854,7 @@ private fun readRecordings(view: WebView, read: ModulePageRead, work: HiddenPage
  */
 private fun pollPlayerOpen(
     view: WebView,
+    policy: BlackboardWebPolicy,
     attempt: PlayerOpenAttempt,
     work: HiddenPageWork,
     handler: Handler,
@@ -853,7 +872,7 @@ private fun pollPlayerOpen(
             return
         }
         PlayerOpenAttempt.Next.WAIT -> Unit
-        PlayerOpenAttempt.Next.CHECK -> if (CollaborateLaunch.isRecordingList(view.url)) {
+        PlayerOpenAttempt.Next.CHECK -> if (CollaborateLaunch.isRecordingList(view.url, policy)) {
             view.evaluateJavascript(CollaborateLaunch.watchNowScript(attempt.recordingId, click = false)) { state ->
                 if (work.player !== attempt || state?.trim('"') != "ready") return@evaluateJavascript
                 armPopup()
@@ -868,7 +887,7 @@ private fun pollPlayerOpen(
             }
         }
     }
-    handler.postDelayed({ pollPlayerOpen(view, attempt, work, handler, armPopup, closePopup, onGiveUp) }, PlayerOpenAttempt.POLL_MS)
+    handler.postDelayed({ pollPlayerOpen(view, policy, attempt, work, handler, armPopup, closePopup, onGiveUp) }, PlayerOpenAttempt.POLL_MS)
 }
 
 /** A JSON boolean, or null when the page could not provide it. */
@@ -880,6 +899,7 @@ private fun resultArray(raw: String): JSONArray {
 }
 
 private fun securePopupClient(
+    policy: BlackboardWebPolicy,
     onAllowed: (String) -> Unit,
     onBlocked: () -> Unit,
     allowProgrammatic: () -> Boolean,
@@ -889,14 +909,20 @@ private fun securePopupClient(
             val context = view?.context ?: return false
             val transport = message?.obj as? WebView.WebViewTransport ?: return false
             if (!gesture && !allowProgrammatic()) return false
-            val child = WebView(context)
+            // Same profile as the opener (the institution's own session).
+            val child = WebSessions.createChild(context, view) ?: return false
             var navigated = false
             child.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
                     navigated = true
                     val target = request.url.toString()
-                    if (BlackboardWebPolicy.isAllowedTopLevelNavigation(target)) onAllowed(target) else onBlocked()
+                    if (policy.isAllowedTopLevelNavigation(target)) onAllowed(target) else onBlocked()
+                    view.destroy()
+                    return true
+                }
+
+                override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     view.destroy()
                     return true
                 }

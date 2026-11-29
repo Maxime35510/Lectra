@@ -27,11 +27,9 @@ class InstitutionAcquisitionPolicyTest {
 
     @Test
     fun policyOnlyForPsbLearnHost() {
-        assertNotNull(InstitutionPolicies.forLearnHost("psbacademyedu.blackboard.com"))
-        assertNotNull(InstitutionPolicies.forLearnHost("PSBACADEMYEDU.blackboard.com"))
-        assertNull(InstitutionPolicies.forLearnHost("other.blackboard.com"))
-        assertNull(InstitutionPolicies.forLearnHost("psbacademyedu.blackboard.com.evil.test"))
-        assertNull(InstitutionPolicies.forLearnHost(null))
+        assertNotNull(InstitutionPolicies.forInstitution(com.lectra.app.institution.TestInstitutions.PSB))
+        assertNull(InstitutionPolicies.forInstitution(com.lectra.app.institution.TestInstitutions.NORTHWIND))
+        assertNull(InstitutionPolicies.forInstitution(null))
         assertTrue(psb.partnerCaveat)
         assertTrue(psb.statement.contains("only for their personal revision"))
     }
@@ -115,12 +113,12 @@ class InstitutionAcquisitionPolicyTest {
 
     @Test
     fun playerMediaMustBeAPlainMp4OnTheRecordingCdn() {
-        assertTrue(DownloadHosts.isPlayerMp4("https://ultra-au-prod-sms.cloudfront.cdn.bbcollab.com/content/a/b.mp4?Expires=1&Signature=x&Key-Pair-Id=y"))
-        assertFalse(DownloadHosts.isPlayerMp4("https://ultra-au-prod-sms.cloudfront.cdn.bbcollab.com/content/a/b.m3u8"))
-        assertFalse(DownloadHosts.isPlayerMp4("https://d123.cloudfront.net/b.mp4"))
-        assertFalse(DownloadHosts.isPlayerMp4("https://au.bbcollab.com/b.mp4"))
-        assertFalse(DownloadHosts.isPlayerMp4("blob:https://au.bbcollab.com/1234"))
-        val route = DownloadHosts.forRoute(DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK)
+        assertTrue(DownloadHosts.isPlayerMp4("https://ultra-au-prod-sms.cloudfront.cdn.bbcollab.com/content/a/b.mp4?Expires=1&Signature=x&Key-Pair-Id=y", com.lectra.app.institution.TestInstitutions.PSB))
+        assertFalse(DownloadHosts.isPlayerMp4("https://ultra-au-prod-sms.cloudfront.cdn.bbcollab.com/content/a/b.m3u8", com.lectra.app.institution.TestInstitutions.PSB))
+        assertFalse(DownloadHosts.isPlayerMp4("https://d123.cloudfront.net/b.mp4", com.lectra.app.institution.TestInstitutions.PSB))
+        assertFalse(DownloadHosts.isPlayerMp4("https://au.bbcollab.com/b.mp4", com.lectra.app.institution.TestInstitutions.PSB))
+        assertFalse(DownloadHosts.isPlayerMp4("blob:https://au.bbcollab.com/1234", com.lectra.app.institution.TestInstitutions.PSB))
+        val route = DownloadHosts.forRoute(DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK, com.lectra.app.institution.TestInstitutions.PSB)
         assertFalse(route.allows("https://d123.cloudfront.net/b.mp4"))
     }
 }

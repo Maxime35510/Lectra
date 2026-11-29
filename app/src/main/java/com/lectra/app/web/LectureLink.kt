@@ -37,11 +37,6 @@ sealed interface LectureLink {
  */
 object LectureLinks {
 
-    const val BLACKBOARD_HOST = "psbacademyedu.blackboard.com"
-
-    /** Confirmed Collaborate host for this institution (Asia-Pacific region). */
-    const val COLLABORATE_HOST = "au.bbcollab.com"
-
     /** Upper bound for a URL. Real links, including tokens, are far shorter. */
     const val MAX_URL_LENGTH = 2048
 
@@ -68,7 +63,12 @@ object LectureLinks {
         data class Invalid(val problem: Problem) : Result
     }
 
-    fun validate(input: String): Result {
+    /**
+     * Validates [input] for the active institution's [hosts] (its Learn host
+     * and Collaborate player hosts, exact match). Without an institution
+     * ([hosts] null) every link is on a wrong host.
+     */
+    fun validate(input: String, hosts: com.lectra.app.institution.LinkHosts?): Result {
         val candidate = input.trim()
         if (candidate.isEmpty()) return Result.Invalid(Problem.EMPTY)
         if (candidate.length > MAX_URL_LENGTH) return Result.Invalid(Problem.TOO_LONG)
@@ -90,18 +90,17 @@ object LectureLinks {
 
         val host = uri.host?.lowercase(Locale.ROOT)
             ?: return Result.Invalid(Problem.MALFORMED)
-        // Exact host match only: no subdomains, no look-alike hosts.
-        if (host != BLACKBOARD_HOST && host != COLLABORATE_HOST) {
+        // Exact host match only: no subdomains, no look-alike hosts, no other institution.
+        if (hosts == null || (host != hosts.learnHost && host !in hosts.collaborateHosts)) {
             return Result.Invalid(Problem.WRONG_HOST)
         }
         if (uri.port != -1 && uri.port != 443) return Result.Invalid(Problem.CUSTOM_PORT)
 
-        return when (host) {
-            COLLABORATE_HOST -> parseCollaborate(uri)
-            else -> {
-                val stripped = stripSensitiveQuery(candidate)
-                Result.Valid(LectureLink.BlackboardLearn(stripped ?: candidate), stripped != null)
-            }
+        return if (host in hosts.collaborateHosts) {
+            parseCollaborate(uri, host)
+        } else {
+            val stripped = stripSensitiveQuery(candidate)
+            Result.Valid(LectureLink.BlackboardLearn(stripped ?: candidate), stripped != null)
         }
     }
 
@@ -126,13 +125,13 @@ object LectureLinks {
      * Keeps only the recording ID. The query string (which holds `authToken`)
      * and any fragment are dropped here and never copied anywhere.
      */
-    private fun parseCollaborate(uri: URI): Result {
+    private fun parseCollaborate(uri: URI, host: String): Result {
         val match = COLLABORATE_PLAYBACK_REGEX.matchEntire(uri.rawPath.orEmpty())
             ?: return Result.Invalid(Problem.UNSUPPORTED_COLLABORATE_LINK)
         val recordingId = match.groupValues[1].lowercase(Locale.ROOT)
         val hadExtras = uri.rawQuery != null || uri.rawFragment != null
         return Result.Valid(
-            link = LectureLink.CollaborateRecording(COLLABORATE_HOST, recordingId),
+            link = LectureLink.CollaborateRecording(host, recordingId),
             removedSensitiveData = hadExtras,
         )
     }

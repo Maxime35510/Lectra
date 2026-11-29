@@ -65,7 +65,7 @@ Real PSB recordings are acquired under PSB's personal-revision authorization
 Institution rules for other institutions come with Phase 10, one by one,
 with evidence and the owner's approval.
 
-## C. Multi-institution architecture (Phase 10) — Planned
+## C. Multi-institution architecture (Phase 10) — Implemented (brought forward on 29 November 2026; PSB tested, other institutions fictitious only; see [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md))
 
 Lectra must not be tied to PSB Academy permanently.
 

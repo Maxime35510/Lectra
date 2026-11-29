@@ -17,7 +17,7 @@ class QueueAndEtaTest {
     fun `job record survives encoding with results`() {
         val record = job("1").copy(
             folderUri = "content://com.android.externalstorage.documents/tree/primary%3ALectra",
-            accountKey = "0123456789abcdef", recordingId = "a".repeat(32), allowModelDownload = true,
+            institutionId = "i-0123456789abcdef", accountKey = "0123456789abcdef", recordingId = "a".repeat(32), allowModelDownload = true,
             status = JobStatus.COMPLETED, startedAt = 10, finishedAt = 20, message = "Done: \"quoted\" = ok",
             results = listOf(
                 JobOutputRef(MediaOutput.TRANSCRIPT_TXT, "w1_transcript.txt", 1234, "content://media/external/downloads/7"),
@@ -33,7 +33,7 @@ class QueueAndEtaTest {
         val record = job("2").copy(
             destination = com.lectra.app.model.StorageDestination.GOOGLE_DRIVE, processed = true,
             googleAccount = "student@example.com", driveRootId = "root-id", driveRootName = "My Drive/Lectra",
-            deleteLocalAfterUpload = true, courseId = "_1_1", courseName = "Example Studies",
+            deleteLocalAfterUpload = true, institutionId = "psb-academy", courseId = "_1_1", courseName = "Example Studies",
             driveFolderId = "folder-id", driveFolderLink = "https://drive.google.com/drive/folders/folder-id",
             status = JobStatus.UPLOAD_INTERRUPTED,
             results = listOf(

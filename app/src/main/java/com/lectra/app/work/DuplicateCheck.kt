@@ -22,7 +22,15 @@ object DuplicateCheck {
         data class AlreadyDone(val job: JobRecord) : Result
     }
 
-    fun recording(accountKey: String, recordingId: String): String = "recording:$accountKey:${recordingId.lowercase()}"
+    /**
+     * Identity of a Blackboard recording job: institution, account and
+     * recording. PSB Academy keeps the format of the jobs created before
+     * multi-institution support, so its existing history still prevents
+     * duplicates; every other institution's identity includes its ID.
+     */
+    fun recording(institutionId: String, accountKey: String, recordingId: String): String =
+        if (institutionId == com.lectra.app.institution.KnownInstitutions.PSB_ACADEMY_ID) "recording:$accountKey:${recordingId.lowercase()}"
+        else "recording:$institutionId:$accountKey:${recordingId.lowercase()}"
 
     fun find(jobs: List<JobRecord>, fingerprint: String?, outputs: Set<com.lectra.app.media.MediaOutput>): Result {
         if (fingerprint.isNullOrBlank()) return Result.None

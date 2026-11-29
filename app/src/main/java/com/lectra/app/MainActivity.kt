@@ -24,8 +24,6 @@ import com.lectra.app.acquisition.DebugAcquisitionHooks
 import com.lectra.app.acquisition.OfferKind
 import com.lectra.app.storage.SharedImports
 import com.lectra.app.transcription.SubtitleConverter
-import android.webkit.CookieManager
-import android.webkit.WebStorage
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -77,7 +75,12 @@ import com.lectra.app.ui.settings.SettingsViewModel
 import com.lectra.app.ui.theme.LectraTheme
 import com.lectra.app.ui.web.BlackboardBrowserScreen
 import com.lectra.app.web.BlackboardSessionViewModel
-import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.institution.InstitutionActions
+import com.lectra.app.institution.InstitutionManager
+import com.lectra.app.institution.InstitutionRegistry
+import com.lectra.app.ui.institution.InstitutionChoiceScreen
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import com.lectra.app.web.SessionProbe
 import com.lectra.app.web.DebugSessionHooks
 import com.lectra.app.work.JobStatus
@@ -104,7 +107,11 @@ class MainActivity : ComponentActivity() {
     private val preferences by lazy { DataStorePreferencesStore(applicationContext) }
     private val responsibleUse by lazy { com.lectra.app.settings.ResponsibleUseStore(applicationContext) }
     private val viewModel: MainViewModel by viewModels {
-        viewModelFactory { initializer { MainViewModel(DataStorePreferencesStore(applicationContext)) } }
+        viewModelFactory {
+            initializer {
+                MainViewModel(DataStorePreferencesStore(applicationContext)) { InstitutionManager.state.value?.active?.linkHosts }
+            }
+        }
     }
     private val sessionViewModel: BlackboardSessionViewModel by viewModels()
     private val catalogViewModel: BlackboardCatalogViewModel by viewModels()
@@ -125,6 +132,9 @@ class MainActivity : ComponentActivity() {
     }
     private val sessionProbe by lazy { SessionProbe(sessionViewModel) }
 
+    /** Institution whose session was last checked by [checkSession]. */
+    private var checkedInstitution: String? = null
+
     /** Incremented when a notification asks to show Downloads. */
     private val openDownloadsRequests = MutableStateFlow(0)
     private val shareTranscriptRequests = MutableStateFlow<String?>(null)
@@ -136,20 +146,29 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        // Institutions (and the one-time migration of an earlier PSB Academy install), off the main thread.
+        lifecycleScope.launch { InstitutionManager.ensureLoaded(applicationContext) }
+
         // Only consume the launch intent once (not again after rotation).
         if (savedInstanceState == null) {
             handleShareIntent(intent)
             handleOpenDownloads(intent)
             handleShareTranscript(intent)
-            // Show Home as connected or not according to the real session. Started just
-            // after the first frame: CookieManager and the probe WebView load Chromium on
-            // the main thread, which delayed Lectra's first screen (Phase 7.8 measurement).
-            window.decorView.doOnPreDraw { view ->
-                view.post {
-                    if (isDestroyed) return@post
-                    val stored = sessionProbe.hasStoredSession()
-                    sessionViewModel.onStoredSession(stored)
-                    if (stored) sessionProbe.start(this) else sessionViewModel.onProbeSkipped()
+        }
+        // Show Home as connected or not according to the active institution's real session,
+        // checked again whenever another institution becomes active. Started just after the
+        // first frame: the WebView and its cookie store load Chromium on the main thread,
+        // which delayed Lectra's first screen (Phase 7.8 measurement).
+        window.decorView.doOnPreDraw { view ->
+            view.post {
+                if (isDestroyed) return@post
+                lifecycleScope.launch {
+                    DebugSessionHooks.onStart(this@MainActivity)
+                    // Profiles of institutions removed while in use are deleted before any WebView exists.
+                    InstitutionActions(applicationContext).deletePendingProfiles()
+                    InstitutionManager.state.filterNotNull().map { it.active?.id }.distinctUntilChanged().collect { id ->
+                        checkSession(InstitutionManager.state.value, id, firstCheck = savedInstanceState == null)
+                    }
                 }
             }
         }
@@ -175,6 +194,19 @@ class MainActivity : ComponentActivity() {
                         com.lectra.app.ui.settings.ResponsibleUseScreen(onAccept = { lifecycleScope.launch { responsibleUse.accept() } })
                         return@LectraTheme
                     }
+                }
+                // Institution: nothing Blackboard-related is shown before one is chosen (first launch,
+                // or after the active institution was removed). Files and history stay untouched.
+                val institutions by InstitutionManager.state.collectAsStateWithLifecycle()
+                val registry = institutions
+                if (registry == null) {
+                    androidx.compose.material3.Surface(androidx.compose.ui.Modifier.fillMaxSize()) {}
+                    return@LectraTheme
+                }
+                val active = registry.active
+                if (active == null) {
+                    InstitutionChoiceScreen(registry)
+                    return@LectraTheme
                 }
                 val main by viewModel.state.collectAsStateWithLifecycle()
                 val media by mediaViewModel.state.collectAsStateWithLifecycle()
@@ -243,18 +275,15 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = browserUrl == null && tab != AppTab.HOME) { tab = AppTab.HOME }
 
                 val openBrowser = { url: String -> browserUrl = url }
-                val disconnect = {
+                val signedOut = {
                     sessionProbe.stop()
-                    WebStorage.getInstance().deleteAllData()
-                    CookieManager.getInstance().removeAllCookies {
-                        CookieManager.getInstance().flush()
-                        sessionViewModel.onSignedOut()
-                    }
+                    sessionViewModel.onSignedOut()
                 }
 
                 val url = browserUrl
                 if (url != null) {
                     BlackboardBrowserScreen(
+                        institution = active,
                         initialUrl = url,
                         sessionViewModel = sessionViewModel,
                         onClose = { browserUrl = null },
@@ -281,7 +310,7 @@ class MainActivity : ComponentActivity() {
                             catalog.accountKey?.takeIf(AccountKey::isKnown)?.let { key ->
                                 DuplicateCheck.find(
                                     catalog.jobs,
-                                    DuplicateCheck.recording(key, selected.id),
+                                    DuplicateCheck.recording(active.id, key, selected.id),
                                     listOfNotNull(
                                         MediaOutput.VIDEO_MP4.takeIf { main.outputs.video },
                                         MediaOutput.AUDIO_M4A.takeIf { main.outputs.audio },
@@ -317,6 +346,7 @@ class MainActivity : ComponentActivity() {
                                 confirmation = emptySet<String>() to false
                                 mediaViewModel.enqueueRecordings(
                                     recordings = all,
+                                    institution = catalog.institution,
                                     accountKey = catalog.accountKey,
                                     outputs = main.outputs,
                                     destination = main.destination,
@@ -382,8 +412,9 @@ class MainActivity : ComponentActivity() {
                                     newRecordings = catalog.snapshot.recordings.values.flatten()
                                         .filter { it.id in catalog.snapshot.newIds }.distinctBy { it.id },
                                     drive = drive,
+                                    learnHost = active.learnHost,
                                     actions = HomeActions(
-                                        onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                                        onConnect = { openBrowser(active.homeUrl) },
                                         onBrowseCourses = { tab = AppTab.COURSES },
                                         onUrlChange = viewModel::onUrlChange,
                                         onOpenLink = { viewModel.onDetectLecture()?.let { openBrowser(it); true } ?: false },
@@ -397,10 +428,13 @@ class MainActivity : ComponentActivity() {
                                         onConnectDrive = { driveViewModel.connect(launchGoogle) },
                                     ),
                                 )
-                                AppTab.COURSES -> BlackboardCatalogScreen(
+                                // A new institution gets a new hidden WebView in its own profile.
+                                AppTab.COURSES -> androidx.compose.runtime.key(active.id) {
+                                  BlackboardCatalogScreen(
+                                    institution = active,
                                     viewModel = catalogViewModel,
                                     sessionViewModel = sessionViewModel,
-                                    onConnect = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
+                                    onConnect = { openBrowser(active.homeUrl) },
                                     onUseRecording = { recording ->
                                         pendingRecordings = emptyList()
                                         mediaViewModel.clear()
@@ -417,7 +451,8 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onBrowserVisibleChange = { playerVisible = it },
-                                )
+                                  )
+                                }
                                 AppTab.DOWNLOADS -> DownloadsScreen(
                                     downloadsViewModel,
                                     onOpenTranscript = openTranscript,
@@ -425,9 +460,10 @@ class MainActivity : ComponentActivity() {
                                 )
                                 AppTab.SETTINGS -> SettingsScreen(
                                     viewModel = settingsViewModel,
+                                    institutions = registry,
                                     sessionState = session,
-                                    onConnectBlackboard = { openBrowser(BlackboardWebPolicy.BLACKBOARD_HOME) },
-                                    onDisconnectBlackboard = disconnect,
+                                    onConnectBlackboard = { openBrowser(active.homeUrl) },
+                                    onBlackboardSignedOut = signedOut,
                                     drive = drive,
                                     driveActions = DriveActions(
                                         connect = { driveViewModel.connect(launchGoogle) },
@@ -454,7 +490,8 @@ class MainActivity : ComponentActivity() {
         // run of the real off-screen Collaborate offer, logging only its category.
         DebugAcquisitionHooks.takeProbe(this)?.let { (course, recording) ->
             lifecycleScope.launch {
-                val result = runCatching { CollaborateOffer.request(this@MainActivity, course, recording, OfferKind.RECORDING) }
+                val institution = InstitutionManager.ensureLoaded(applicationContext).active ?: return@launch
+                val result = runCatching { CollaborateOffer.request(this@MainActivity, institution, course, recording, OfferKind.RECORDING) }
                 Log.i("LectraProbe", "Collaborate offer: ${result.getOrNull() ?: result.exceptionOrNull()?.javaClass?.simpleName}")
             }
         }
@@ -480,6 +517,27 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         sessionProbe.stop()
         super.onDestroy()
+    }
+
+    /**
+     * Checks the session of the active institution [activeId]: shown as saved
+     * when its own profile holds Blackboard cookies, then confirmed by the
+     * off-screen probe. After a switch, the previous institution's state is
+     * never shown for the new one.
+     */
+    private fun checkSession(registry: InstitutionRegistry?, activeId: String?, firstCheck: Boolean) {
+        if (isDestroyed || checkedInstitution == activeId) return
+        val switching = checkedInstitution != null
+        val previous = checkedInstitution
+        checkedInstitution = activeId
+        // Recreated activity (rotation): the session state of this institution is already known.
+        if (previous == null && !firstCheck && sessionViewModel.state.value != com.lectra.app.web.BlackboardSessionState.NOT_CHECKED) return
+        sessionProbe.stop()
+        if (switching) sessionViewModel.reset()
+        val institution = registry?.find(activeId) ?: return sessionViewModel.reset()
+        val stored = sessionProbe.hasStoredSession(institution, registry.sharedSessionOwner)
+        sessionViewModel.onStoredSession(stored)
+        if (stored) sessionProbe.start(this, institution) else sessionViewModel.onProbeSkipped()
     }
 
     private fun handleOpenDownloads(intent: Intent?) {

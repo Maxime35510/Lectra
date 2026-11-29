@@ -71,7 +71,13 @@ data class JobRecord(
     /** Folder chosen in Settings when the job was created; null = Downloads/Lectra. */
     val folderUri: String? = null,
     val durationUs: Long,
-    /** Blackboard account the job belongs to (hashed key); null for a local file. */
+    /**
+     * Institution the job belongs to ([com.lectra.app.institution.Institution.id]);
+     * null for a local file. With [accountKey], [courseId] and [recordingId] it
+     * identifies a Blackboard job: institution, account, module, recording.
+     */
+    val institutionId: String? = null,
+    /** Blackboard account the job belongs to (hashed key, within [institutionId]); null for a local file. */
     val accountKey: String? = null,
     /** Collaborate recording ID when the source came from the catalog. */
     val recordingId: String? = null,
@@ -136,6 +142,7 @@ object JobRecordCodec {
         this["destination"] = record.destination.name
         record.folderUri?.let { this["folderUri"] = it }
         this["durationUs"] = record.durationUs.toString()
+        record.institutionId?.let { this["institutionId"] = it }
         record.accountKey?.let { this["accountKey"] = it }
         record.recordingId?.let { this["recordingId"] = it }
         this["allowModelDownload"] = record.allowModelDownload.toString()
@@ -201,6 +208,11 @@ object JobRecordCodec {
             destination = StorageDestination.valueOf(p.getProperty("destination", StorageDestination.PHONE.name)),
             folderUri = p.getProperty("folderUri"),
             durationUs = p.getProperty("durationUs", "0").toLong(),
+            // Written before multi-institution support: a Blackboard job is PSB Academy's.
+            institutionId = com.lectra.app.institution.LegacyJobs.institutionOf(
+                p.getProperty("institutionId"),
+                isBlackboardJob = p.getProperty("recordingId") != null || p.getProperty("courseId") != null,
+            ),
             accountKey = p.getProperty("accountKey"),
             recordingId = p.getProperty("recordingId"),
             allowModelDownload = p.getProperty("allowModelDownload").toBoolean(),

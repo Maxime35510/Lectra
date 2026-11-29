@@ -44,22 +44,29 @@ interface SimulatedCollaborate {
 object AcquisitionEnvironment {
     fun simulated(context: Context): SimulatedCollaborate? = DebugAcquisitionHooks.simulated(context.applicationContext)
 
-    fun provider(context: Context, courseId: String, recordingId: String, route: DownloadRoute = DownloadRoute.PROVIDER_DOWNLOAD_ACTION): RecordingProvider =
+    fun provider(
+        context: Context,
+        institution: com.lectra.app.institution.Institution,
+        courseId: String,
+        recordingId: String,
+        route: DownloadRoute = DownloadRoute.PROVIDER_DOWNLOAD_ACTION,
+    ): RecordingProvider =
         simulated(context)?.takeIf { it.owns(courseId) }?.provider(recordingId)
-            ?: CollaborateProvider(context.applicationContext, courseId, recordingId, route)
+            ?: CollaborateProvider(context.applicationContext, institution, courseId, recordingId, route)
 }
 
 /** Collaborate: its own download action, or (institution route) its player's media in the student's session. */
 private class CollaborateProvider(
     private val context: Context,
+    private val institution: com.lectra.app.institution.Institution,
     private val courseId: String,
     private val recordingId: String,
     private val route: DownloadRoute,
 ) : RecordingProvider {
     override val discovery = SourceDiscovery { kind ->
         when (route) {
-            DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> CollaborateOffer.request(context, courseId, recordingId, kind)
-            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> CollaboratePlayerSource.request(context, courseId, recordingId)
+            DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> CollaborateOffer.request(context, institution, courseId, recordingId, kind)
+            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> CollaboratePlayerSource.request(context, institution, courseId, recordingId)
             // No discovery exists for institution-published files yet.
             DownloadRoute.INSTITUTION_PUBLISHED_FILE -> DiscoveryResult.NoAnswer
         }
@@ -95,12 +102,14 @@ object RecordingAcquisition {
         val captions = job.sourceKind == SourceKind.SUBTITLES
         val kind = if (captions) OfferKind.CAPTIONS else OfferKind.RECORDING
         val jobRoute = job.acquisitionRoute ?: DownloadRoute.PROVIDER_DOWNLOAD_ACTION
-        if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) checkInstitutionRoute(app, job, courseId, recordingId)
-        val provider = AcquisitionEnvironment.provider(app, courseId, recordingId, jobRoute)
+        // The job's own institution (never the active one): its session, hosts and rules.
+        val institution = institutionOf(app, job)
+        if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) checkInstitutionRoute(app, institution, job, courseId, recordingId)
+        val provider = AcquisitionEnvironment.provider(app, institution, courseId, recordingId, jobRoute)
         // Route of the source being downloaded; every hop is checked against its hosts.
         var route: DownloadRoute? = null
         val downloader = ResumableDownloader(
-            transport = provider.transport { url -> route?.let { DownloadHosts.forRoute(it).allows(url) } == true },
+            transport = provider.transport { url -> route?.let { DownloadHosts.forRoute(it, institution).allows(url) } == true },
             environment = DownloadEnvironment(
                 freeBytes = { runCatching { StatFs(SharedImports.dir(app).apply { mkdirs() }.absolutePath).availableBytes }.getOrDefault(0L) },
                 transferAllowed = transferAllowed,
@@ -155,8 +164,14 @@ object RecordingAcquisition {
      * the institution's policy, the module confirmation and the accepted
      * personal-use conditions (withdrawn in Settings: the job stops here).
      */
-    private fun checkInstitutionRoute(context: Context, job: JobRecord, courseId: String, recordingId: String) {
-        val policy = InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST)
+    private fun checkInstitutionRoute(
+        context: Context,
+        institution: com.lectra.app.institution.Institution,
+        job: JobRecord,
+        courseId: String,
+        recordingId: String,
+    ) {
+        val policy = InstitutionPolicies.forInstitution(institution)
         val access = PersonalUseStore.access(context, policy, job.accountKey)
         val recording = com.lectra.app.model.BlackboardRecording(
             id = recordingId, courseId = courseId, courseName = job.courseName.orEmpty(), title = job.title, date = "", duration = "",
@@ -166,6 +181,27 @@ object RecordingAcquisition {
         if (eligibility != Eligibility.INSTITUTION) {
             throw AcquisitionException(AcquisitionException.Reason.NOT_ALLOWED, AcquisitionEligibility.explanation(eligibility, policy))
         }
+    }
+
+    /**
+     * The institution a Blackboard job belongs to. A job whose institution was
+     * removed, or whose session is not on the phone because the WebView keeps
+     * a single shared session (another institution is signed in), stops here.
+     */
+    private suspend fun institutionOf(context: Context, job: JobRecord): com.lectra.app.institution.Institution {
+        val registry = com.lectra.app.institution.InstitutionManager.ensureLoaded(context)
+        val institution = registry.find(job.institutionId) ?: throw AcquisitionException(
+            AcquisitionException.Reason.NOT_ALLOWED,
+            "The institution of this recording was removed from Lectra. Add it again in Settings, then retry.",
+        )
+        val shared = withContext(Dispatchers.Main) { com.lectra.app.web.WebSessions.mode() } == com.lectra.app.web.WebSessions.Mode.SHARED
+        if (shared && registry.sharedSessionOwner != institution.id) {
+            throw AcquisitionException(
+                AcquisitionException.Reason.SIGNED_OUT,
+                "Switch to ${institution.name} in Settings and sign in, then retry.",
+            )
+        }
+        return institution
     }
 
     /** True when [job] has a resumable partial download on the phone. */
