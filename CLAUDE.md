@@ -54,9 +54,9 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   assumed.
 - Roadmap (details in docs/ROADMAP.md): 1 to 6 done (app + CI, signing,
   Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
-  downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.2
-  Acquisition Engine accepted technically, real download still blocked and a
-  priority; 7.3 Courses cache and per-account Drive folders done) · 8 Live Classes & Schedule (with the intelligent
+  downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.1–7.8 done, merged
+  29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
+  build 60 on the phone) · 8 Live Classes & Schedule (with the intelligent
   calendar) · 9 Attendance Assistant · 10 Multi-University Support · 11 Google
   Drive Production · 12 Reliability, Security and Public Release.
 - Work on a dedicated branch per phase; never merge a PR without the owner's
