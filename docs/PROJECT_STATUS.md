@@ -1,17 +1,28 @@
-# Project status — 28 November 2026
+# Project status — 29 November 2026
 
 ## Current phase
 
-**Phase 7.8 (UX/UI and performance finish)** is implemented on branch
-`phase-7-recording-engine`: short "Study responsibly." first-launch screen,
-real Google Drive logo, creator credits, readable lists and settings, cold
-start 489 → 369 ms. Phase 7.7 (consolidation) was validated technically. Phase 7.6
-(download of real PSB recordings under PSB's personal-revision
-authorization) was accepted by the owner. PR #6 is ready for the owner's
-final approval.
-Do not merge PR #6, start Phase 8 or any backlog feature without the owner's
-approval. Vision: [PRODUCT_VISION.md](PRODUCT_VISION.md); approved future
-features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
+**Phase 7 (Blackboard Recording Engine, 7.1–7.8) is complete and merged.**
+The owner validated Phase 7.8 and approved the merge: PR #6 was merged into
+the default branch `ccr-2e1548d9-9lgkvx` on 29 November 2026 (merge commit
+`8a8ebb6`). Phase 7.8 brought the short "Study responsibly." first-launch
+screen, the real Google Drive logo, creator credits, readable lists and
+settings and a faster cold start; Phase 7.6 (download of real PSB recordings
+under PSB's personal-revision authorization) was accepted by the owner.
+The repository stays private. Do not start Phase 8 or any backlog feature
+without the owner's approval. Vision: [PRODUCT_VISION.md](PRODUCT_VISION.md);
+approved future features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
+
+## Release after the merge (29 November 2026)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Default branch clean, CI | Pass | Working tree clean; CI run on `8a8ebb6` green (lint, unit tests, debug and signed release APK) |
+| Signed release APK | Pass | `lectra-0.1.0-build60-8a8ebb6-release.apk`, versionCode 60, certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
+| Update on the phone | Pass | `adb install -r` over Lectra Release (33 → 60); first install date kept (25 Nov 2026), so app data kept; Lectra Debug untouched |
+| Lectra Release starts | Pass | "Study responsibly." shown once (agreement `rua-v2` was new to this app), then Home; cold start median of 5: 115 ms (release build, no stored Blackboard session); Settings shows *Version 0.1.0 (build 60)* |
+| Accounts and preferences | Pass, with a note | Google Drive account owner-account kept. Blackboard shows *Not connected* in Lectra Release: its last use was 26 Nov, beyond Blackboard's ~3 h expiry; sign in again in the app |
+| GitHub and LinkedIn links | Pass, partly | Each link opens the matching app (GitHub, LinkedIn); both apps are behind the phone's app lock, which was left to the owner, so the profile pages themselves were not seen |
 
 ## Status by feature
 
@@ -85,6 +96,10 @@ folder was saved for that account only; preferences restored afterwards.
 
 ## Next action
 
-1. Owner: review Phase 7.8 on the phone and approve the merge of PR #6.
+1. Owner: sign in to Blackboard again in Lectra Release if it is used
+   instead of Lectra Debug; check the GitHub and LinkedIn links once the
+   app lock is open.
 2. Owner: the second Google account (second-account) stays connected after the
    picker test; disconnect it in Settings if it is not wanted.
+3. Owner: choose the next phase (Phase 8, Live Classes & Schedule, per
+   [ROADMAP.md](ROADMAP.md)); nothing starts before that approval.
