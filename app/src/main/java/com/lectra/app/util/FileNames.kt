@@ -22,4 +22,10 @@ object FileNames {
             .trim(' ', '_')
         return cleaned.take(MAX_BASE_LENGTH).trim(' ', '_').ifEmpty { FALLBACK }
     }
+
+    /** Lower-case extension of an untrusted name ("Lecture.MP4" -> "mp4"), or "" when it is not plain letters and digits. */
+    fun extension(displayName: String): String {
+        val ext = displayName.substringAfterLast('.', "").lowercase()
+        return if (ext.length in 1..5 && ext.all { it in 'a'..'z' || it in '0'..'9' }) ext else ""
+    }
 }

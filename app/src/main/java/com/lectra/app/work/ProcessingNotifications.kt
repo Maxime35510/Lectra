@@ -66,6 +66,11 @@ object ProcessingNotifications {
     fun progressDetails(state: JobState, nowMs: Long): List<String> = buildList {
         if (state.stage == JobStage.UPLOADING && state.bytesTotal > 0) {
             add("${MediaFormatting.bytes(state.bytesDone)} of ${MediaFormatting.bytes(state.bytesTotal)} to Google Drive")
+        } else if (state.stage == JobStage.DOWNLOADING_RECORDING) {
+            add(
+                if (state.bytesTotal > 0) "${MediaFormatting.bytes(state.bytesDone)} of ${MediaFormatting.bytes(state.bytesTotal)} downloaded"
+                else "${MediaFormatting.bytes(state.bytesDone)} downloaded",
+            )
         } else if (state.stage != JobStage.UPLOADING && state.audioTotalMs > 0) {
             add(
                 "Audio ${MediaFormatting.duration(state.audioDoneMs * 1000)} of ${MediaFormatting.duration(state.audioTotalMs * 1000)}",

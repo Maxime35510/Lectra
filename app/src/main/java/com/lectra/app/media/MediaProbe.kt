@@ -5,12 +5,10 @@ import android.content.Context
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
-import android.provider.OpenableColumns
+import com.lectra.app.storage.SharedImports
 
 /** Reads container and track metadata without decoding (MediaExtractor). */
 object MediaProbe {
-    private const val MAX_NAME_LENGTH = 200
-
     fun probe(context: Context, uri: Uri): MediaProbeResult {
         val (name, size) = nameAndSize(context.contentResolver, uri)
         val pfd = context.contentResolver.openFileDescriptor(uri, "r")
@@ -45,18 +43,7 @@ object MediaProbe {
         bitRate = format.intOrNull(MediaFormat.KEY_BIT_RATE),
     )
 
-    private fun nameAndSize(resolver: ContentResolver, uri: Uri): Pair<String, Long?> {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { c ->
-            if (c.moveToFirst()) {
-                val nameIndex = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                val sizeIndex = c.getColumnIndex(OpenableColumns.SIZE)
-                val name = if (nameIndex >= 0) c.getString(nameIndex) else null
-                val size = if (sizeIndex >= 0 && !c.isNull(sizeIndex)) c.getLong(sizeIndex) else null
-                return (name ?: "media").take(MAX_NAME_LENGTH) to size?.takeIf { it >= 0 }
-            }
-        }
-        return "media" to null
-    }
+    private fun nameAndSize(resolver: ContentResolver, uri: Uri): Pair<String, Long?> = SharedImports.nameAndSize(resolver, uri)
 }
 
 internal fun MediaFormat.intOrNull(key: String): Int? = if (containsKey(key)) getInteger(key) else null

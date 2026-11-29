@@ -1,5 +1,6 @@
 package com.lectra.app.work
 
+import com.lectra.app.acquisition.DownloadRoute
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.model.StorageDestination
 import java.util.Properties
@@ -18,6 +19,22 @@ enum class JobStatus {
     val uploadRetryable: Boolean
         get() = this == WAITING_FOR_WIFI || this == UPLOAD_INTERRUPTED || this == AUTH_REQUIRED || this == UPLOAD_FAILED
 }
+
+/** What a job reads. */
+enum class SourceKind {
+    /** An audio or video file: remux, prepare audio, Whisper. */
+    MEDIA,
+
+    /** A WebVTT or SRT captions file: converted to a transcript, no Whisper. */
+    SUBTITLES,
+}
+
+/**
+ * Whether the job must first download its source from the provider
+ * (Phase 7.2). [PENDING]: the source file does not exist yet (or only partly,
+ * as a resumable `.part`); the service downloads it before processing.
+ */
+enum class AcquisitionState { NONE, PENDING, DONE }
 
 /** A file a job published. [contentUri] is a MediaStore or Storage Access Framework URI. */
 data class JobOutputRef(
@@ -82,7 +99,24 @@ data class JobRecord(
     /** The job's own Drive folder (…/Module/Recording) and its link. */
     val driveFolderId: String? = null,
     val driveFolderLink: String? = null,
+    val sourceKind: SourceKind = SourceKind.MEDIA,
+    /** Identifies the source to prevent processing it twice ([DuplicateCheck]); never a path or URL. */
+    val fingerprint: String? = null,
+    /** Recording date shown by the provider, for the transcript header. */
+    val recordedAt: String? = null,
+    /** The source is Lectra's private copy of a shared file, deleted when it is no longer needed. */
+    val privateSource: Boolean = false,
+    /** Blackboard recording to download before processing; the source URI is then its future private file. */
+    val acquisition: AcquisitionState = AcquisitionState.NONE,
+    /**
+     * How the recording may be acquired, decided when the job was created
+     * (checked again when it runs); null for jobs created before Phase 7.6,
+     * which used Collaborate's own download.
+     */
+    val acquisitionRoute: DownloadRoute? = null,
 ) {
+    /** The source still has to be downloaded from Blackboard. */
+    val awaitingAcquisition: Boolean get() = acquisition == AcquisitionState.PENDING
     val transcript: JobOutputRef? get() = results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
     val usesDrive: Boolean get() = destination.usesGoogleDrive
     val allUploaded: Boolean get() = results.isNotEmpty() && results.all { it.driveVerified }
@@ -133,6 +167,12 @@ object JobRecordCodec {
         record.courseName?.let { this["courseName"] = it }
         record.driveFolderId?.let { this["driveFolderId"] = it }
         record.driveFolderLink?.let { this["driveFolderLink"] = it }
+        this["sourceKind"] = record.sourceKind.name
+        record.fingerprint?.let { this["fingerprint"] = it }
+        record.recordedAt?.let { this["recordedAt"] = it }
+        this["privateSource"] = record.privateSource.toString()
+        this["acquisition"] = record.acquisition.name
+        record.acquisitionRoute?.let { this["acquisitionRoute"] = it.name }
     }
 
     /** Returns null for unreadable or unknown-version content. */
@@ -180,6 +220,12 @@ object JobRecordCodec {
             courseName = p.getProperty("courseName"),
             driveFolderId = p.getProperty("driveFolderId"),
             driveFolderLink = p.getProperty("driveFolderLink"),
+            sourceKind = p.getProperty("sourceKind")?.let { SourceKind.valueOf(it) } ?: SourceKind.MEDIA,
+            fingerprint = p.getProperty("fingerprint"),
+            recordedAt = p.getProperty("recordedAt"),
+            privateSource = p.getProperty("privateSource").toBoolean(),
+            acquisition = p.getProperty("acquisition")?.let { runCatching { AcquisitionState.valueOf(it) }.getOrNull() } ?: AcquisitionState.NONE,
+            acquisitionRoute = p.getProperty("acquisitionRoute")?.let { runCatching { DownloadRoute.valueOf(it) }.getOrNull() },
         ).takeIf { it.outputs.isNotEmpty() }
     }.getOrNull()
 }

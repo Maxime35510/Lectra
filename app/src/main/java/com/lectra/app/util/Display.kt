@@ -21,6 +21,27 @@ object ModuleNames {
     }
 }
 
+/**
+ * Collaborate titles start with the whole module name ("CU T999 PSB901XY
+ * Distributed Systems FT / recording_4"): in a list every row was
+ * cut to the same prefix. Lists show the recording's own part (Phase 7.8).
+ */
+object RecordingTitles {
+    fun short(title: String): String = title.substringAfterLast(" / ").trim().ifBlank { title.trim() }
+
+    /** "recording_4 · Distributed Systems" for a Blackboard title, else the title itself. */
+    fun withModule(title: String, module: String?): String {
+        val short = short(title)
+        val name = module?.let(ModuleNames::short)?.takeIf { it.isNotBlank() && short != title.trim() } ?: return short
+        return "$short · $name"
+    }
+}
+
+/** An e-mail address that wraps after "@" rather than in the middle of a word. */
+object EmailDisplay {
+    fun wrappable(email: String): String = email.replace("@", "@\u200B")
+}
+
 /** "Just now", "5 min ago", "Yesterday", "3 days ago", "24 Nov". */
 object RelativeTime {
     fun format(thenMs: Long, nowMs: Long, zone: ZoneId = ZoneId.systemDefault()): String {

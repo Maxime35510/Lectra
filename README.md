@@ -2,14 +2,15 @@
 
 *From lectures to knowledge.*
 
-Lectra is a personal Android app for turning university Blackboard lecture
-recordings into study material: timestamped transcripts first, and optionally
+Lectra is a free Android app, specialised in Blackboard, for turning
+university lecture recordings into study material: timestamped transcripts first, and optionally
 audio and video, saved on the phone and/or in Google Drive. It is built for
 personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1 to 5.5 complete. Phase 6 (Google Drive) in validation.**
+**Version 0.1.0, Phases 1 to 6 complete. Phase 7 (Blackboard Recording Engine) in progress.**
+Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
@@ -23,16 +24,18 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
-| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented (Phase 5.5); adding Blackboard recordings to the queue stays blocked (downloads not offered) |
+| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings are queued at once and downloaded in the background (Phase 7.2), while the three observed PSB recordings remain blocked by Collaborate |
 | Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
-| Collaborate download and caption availability | Shown as observed; download not detected yet (`unknown`) |
+| Collaborate download and caption availability | Read from Collaborate's own flags: Download option off / offered / unavailable (Phase 7) |
+| Download under the institution's authorization | PSB Academy only: personal-revision downloads with module confirmation and personal-use conditions (Phase 7.6) |
 | Local media processing: import, lossless MP4/M4A, 16 kHz WAV for Whisper, saved to Downloads/Lectra | Implemented (Phase 4) |
-| Collaborate media download | Blocked: the instructor has not enabled recording downloads (see docs/PHASE_4.md) |
+| Collaborate media download | Guarded official-download path implemented for `canDownload=true`, not yet verified on a real allowed recording. The owner's three recordings have `canDownload=false` (docs/PHASE_7.md) |
+| Import from Android's Share menu (audio, video, WebVTT/SRT captions) | Implemented (Phase 7) |
+| Captions (VTT, SRT) to timestamped TXT without Whisper; metadata header; duplicate prevention | Implemented (Phase 7) |
 | Local Whisper transcription (`base.en`, English, automatic settings), timestamped UTF-8 TXT, preview and sharing | Implemented (Phase 5) |
 | Background processing: foreground service, silent progress notifications, cancel, checkpoint and resume | Implemented (Phase 5) |
-| Google Drive | Not implemented (Phase 6) |
 | Google Drive: several accounts, folder per account (Drive Picker), resumable verified uploads, Lectra/Module/Recording tree, Wi-Fi only, safe deletion of the phone copy | Implemented (Phase 6); see docs/PHASE_6.md and docs/GOOGLE_SETUP.md |
 
 Permissions: Internet (Blackboard pages and the one-time speech model
@@ -88,6 +91,9 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 
 ## Project documents
 
+- [docs/PRODUCT_VISION.md](docs/PRODUCT_VISION.md): mission, users, principles, excluded features.
+- [docs/ROADMAP.md](docs/ROADMAP.md): approved phases 7 to 12.
+- [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md): what works, bugs, blockers, next action.
 - [CLAUDE.md](CLAUDE.md): engineering, security and process rules.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): architecture and open technical decisions.
 - [docs/SIGNING.md](docs/SIGNING.md): how stable release signing will be set up.
@@ -97,6 +103,9 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_5.md](docs/PHASE_5.md): on-device Whisper transcription, background processing, resume.
 - [docs/PHASE_5_5.md](docs/PHASE_5_5.md): interface redesign, downloads manager, ETA, Settings, Courses.
 - [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
+- [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.2 acquisition engine (resumable background downloads, authorization model), Share import, captions, duplicates and remaining limits.
+- [docs/PHASE_7_3.md](docs/PHASE_7_3.md): Courses cache and performance (before/after measurements), one Google Drive folder per account, Blackboard session persistence.
+- [docs/FEATURE_BACKLOG.md](docs/FEATURE_BACKLOG.md): approved future features (calendar, player, search, multi-institution…), not yet developed.
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.
 

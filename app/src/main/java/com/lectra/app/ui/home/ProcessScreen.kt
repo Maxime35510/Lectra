@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,6 +53,13 @@ import com.lectra.app.R
 import com.lectra.app.media.MediaFormatting
 import com.lectra.app.media.MediaOutput
 import com.lectra.app.media.OutputAvailability
+import com.lectra.app.acquisition.PermissionRequest
+import com.lectra.app.acquisition.PersonalUseTerms
+import com.lectra.app.catalog.AccountKey
+import com.lectra.app.util.RelativeTime
+import com.lectra.app.work.DuplicateCheck
+import com.lectra.app.work.SourceKind
+import com.lectra.app.model.Availability
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.model.OutputSelection
 import com.lectra.app.model.OutputType
@@ -74,7 +83,7 @@ import com.lectra.app.util.ModuleNames
  * Processing setup, opened after a source was chosen: the source, the three
  * outputs, where files are saved, and Start processing fixed at the bottom.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ProcessScreen(
     media: MediaUiState,
@@ -89,16 +98,75 @@ fun ProcessScreen(
     onUseAccount: (String) -> Unit,
     driveSimulated: Boolean,
     onStart: (allowModelDownload: Boolean) -> Unit,
+    /** Queues the recording(s); the download runs in the background. `again` = the student confirmed a duplicate. */
+    onStartRecordings: (again: Boolean, onProblem: (String) -> Unit) -> Unit = { _, _ -> },
+    /** Other recordings selected in Courses, processed with the same choices. */
+    extraRecordings: Int = 0,
+    recordingAccountKnown: Boolean = true,
+    recordingDuplicate: DuplicateCheck.Result = DuplicateCheck.Result.None,
+    /** What must be confirmed for the selected recordings (Phase 7.6); null for a local file. */
+    permission: PermissionRequest? = null,
+    /** Saves the student's confirmations: modules confirmed, conditions accepted. */
+    onConfirmPermission: (modules: Set<String>, conditions: Boolean) -> Unit = { _, _ -> },
     onClose: () -> Unit,
+    onConfirmDuplicate: () -> Unit = {},
 ) {
     val context = LocalContext.current
     BackHandler(onBack = onClose)
     var confirmDownload by rememberSaveable { mutableStateOf(false) }
+    var confirmDuplicate by rememberSaveable { mutableStateOf(false) }
+    var recordingDuplicateConfirmed by remember(recording?.id) { mutableStateOf(false) }
+    var queueing by remember(recording?.id) { mutableStateOf(false) }
+    var acquisitionError by remember(recording?.id) { mutableStateOf<String?>(null) }
+    var modulesChecked by remember(recording?.id) { mutableStateOf(emptySet<String>()) }
+    var conditionsChecked by remember(recording?.id) { mutableStateOf(false) }
+    // Every confirmation New lecture asks is ticked; confirmations never fix a recording that cannot be downloaded.
+    val permissionReady = permission == null || (
+        permission.problem == null &&
+            modulesChecked.containsAll(permission.modulesToConfirm.keys) &&
+            (!permission.conditionsNeeded || conditionsChecked)
+        )
+    val recordingDownloadable = recording != null && permission != null && permission.problem == null
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> if (uri != null) onFolderPicked(uri) }
     // Notifications show progress while Lectra is closed. Processing works even
     // if the user refuses them; they are asked once, just before the first job.
-    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { onStart(true) }
-    val start = { if (needsNotificationPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else onStart(true) }
+    val begin = {
+        if (recording != null) {
+            acquisitionError = null
+            queueing = true
+            if (permission != null && (permission.modulesToConfirm.isNotEmpty() || permission.conditionsNeeded)) {
+                onConfirmPermission(permission.modulesToConfirm.keys.intersect(modulesChecked), permission.conditionsNeeded && conditionsChecked)
+            }
+            onStartRecordings(recordingDuplicateConfirmed) { problem -> acquisitionError = problem; queueing = false }
+        } else {
+            onStart(true)
+        }
+    }
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { begin() }
+    val start = { if (needsNotificationPermission(context)) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) else begin() }
+
+    val done = ((if (recording != null) recordingDuplicate else media.duplicate) as? DuplicateCheck.Result.AlreadyDone)?.job
+    if (confirmDuplicate && done != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDuplicate = false },
+            title = { Text("Already processed") },
+            text = {
+                Text(
+                    "Lectra already made these files from this lecture" +
+                        (done.finishedAt?.let { " (${RelativeTime.format(it, System.currentTimeMillis()).lowercase()})" } ?: "") +
+                        ". You can find them in Downloads. Process it again?",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDuplicate = false
+                    if (recording != null) recordingDuplicateConfirmed = true else onConfirmDuplicate()
+                    if (media.needsModelDownload) confirmDownload = true else start()
+                }) { Text("Process again") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDuplicate = false }) { Text("Cancel") } },
+        )
+    }
 
     if (confirmDownload) {
         AlertDialog(
@@ -127,8 +195,15 @@ fun ProcessScreen(
             Surface(tonalElevation = 2.dp) {
                 Column(Modifier.navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     val problem = when {
-                        recording != null -> "Blackboard does not offer a download for this recording."
+                        acquisitionError != null -> acquisitionError
+                        recording != null && permission?.problem != null -> permission.problem
+                        recording != null && !permissionReady -> "Confirm the permission above to continue."
+                        recording != null && outputs.isEmpty -> "Choose at least one output."
+                        recording != null && !recordingAccountKnown -> "Reconnect Blackboard to confirm your account."
+                        recording != null && recordingDuplicate is DuplicateCheck.Result.InProgress -> "This recording is already in Downloads."
+                        recording != null && !media.destinationReady -> "Connect Google Drive, or choose My phone."
                         media.error != null -> media.error
+                        media.inProgressDuplicate -> "This lecture is already in Downloads."
                         media.probe != null && media.selected.isEmpty() -> "Choose at least one output this file supports."
                         !media.destinationReady -> "Connect Google Drive, or choose My phone."
                         media.probe != null && !media.enoughSpace ->
@@ -137,13 +212,23 @@ fun ProcessScreen(
                     }
                     if (problem != null) Text(problem, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                     Button(
-                        onClick = { if (media.needsModelDownload) confirmDownload = true else start() },
-                        enabled = recording == null && media.canQueue,
+                        onClick = {
+                            when {
+                                media.needsDuplicateConfirmation || (recording != null && recordingDuplicate is DuplicateCheck.Result.AlreadyDone && !recordingDuplicateConfirmed) -> confirmDuplicate = true
+                                media.needsModelDownload || (recording != null && outputs.transcript && !media.modelInstalled) -> confirmDownload = true
+                                else -> start()
+                            }
+                        },
+                        enabled = if (recording != null) recordingDownloadable && permissionReady && recordingAccountKnown &&
+                            recordingDuplicate !is DuplicateCheck.Result.InProgress && !outputs.isEmpty && media.destinationReady && !queueing else media.canQueue,
                         modifier = Modifier.fillMaxWidth().height(56.dp),
                     ) {
                         Text(
                             when {
-                                recording != null -> "Download not offered"
+                                recording != null && queueing -> "Adding to the queue…"
+                                recording != null && recordingDownloadable ->
+                                    if (extraRecordings > 0) "Start processing ${extraRecordings + 1} recordings" else "Start processing"
+                                recording != null -> if (recording.authorizedDownload == Availability.UNAVAILABLE) "Download option off" else "Download not available"
                                 queueBusy -> "Add to queue"
                                 else -> "Start processing"
                             },
@@ -161,22 +246,85 @@ fun ProcessScreen(
             SectionHeader("Source")
             RowGroup {
                 if (recording != null) {
-                    ListRow(recording.title, subtitle = ModuleNames.short(recording.courseName), icon = R.drawable.ic_school)
-                    Row(Modifier.padding(start = 56.dp, bottom = 12.dp)) { StatusChip("Download unavailable", ChipTone.NEUTRAL) }
+                    ListRow(
+                        com.lectra.app.util.RecordingTitles.short(recording.title),
+                        subtitle = listOfNotNull(
+                            ModuleNames.short(recording.courseName),
+                            recording.duration.takeIf { it.isNotBlank() },
+                            if (extraRecordings > 0) "+ $extraRecordings more selected" else null,
+                        ).joinToString(" · "),
+                        icon = R.drawable.ic_school,
+                    )
+                    // Chips wrap to a second line on narrow screens instead of being squeezed.
+                    FlowRow(
+                        Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusChip(
+                            when (recording.authorizedDownload) {
+                                Availability.UNAVAILABLE -> "Download option off"
+                                Availability.AVAILABLE -> "Download offered"
+                                Availability.UNKNOWN -> "Download unavailable"
+                            },
+                            ChipTone.NEUTRAL,
+                        )
+                        if (permission?.institutionRoute == true && permission.problem == null) StatusChip("Allowed for revision", ChipTone.INFO)
+                        when (recording.captions) {
+                            Availability.AVAILABLE -> StatusChip("Captions", ChipTone.NEUTRAL)
+                            Availability.UNAVAILABLE -> StatusChip("No captions", ChipTone.NEUTRAL)
+                            Availability.UNKNOWN -> Unit
+                        }
+                    }
                 } else {
                     ListRow(
-                        media.probe?.displayName ?: "Reading the file…",
+                        media.probe?.displayName ?: if (media.importing) "Importing the shared file…" else if (media.error != null) "File not available" else "Reading the file…",
                         subtitle = media.probe?.let { probe ->
-                            listOfNotNull(
-                                MediaFormatting.duration(probe.durationUs),
-                                probe.sizeBytes?.let(MediaFormatting::bytes),
-                                if (probe.videoTrack != null) "video" else "audio",
-                            ).joinToString(" · ")
+                            if (media.kind == SourceKind.SUBTITLES) {
+                                listOfNotNull(
+                                    "Captions file",
+                                    "${media.captionLines} lines",
+                                    MediaFormatting.duration(probe.durationUs).takeIf { probe.durationUs > 0 },
+                                ).joinToString(" · ")
+                            } else {
+                                listOfNotNull(
+                                    MediaFormatting.duration(probe.durationUs),
+                                    probe.sizeBytes?.let(MediaFormatting::bytes),
+                                    if (probe.videoTrack != null) "video" else "audio",
+                                ).joinToString(" · ")
+                            }
                         },
-                        icon = R.drawable.ic_upload_file,
+                        icon = if (media.kind == SourceKind.SUBTITLES) R.drawable.ic_description else R.drawable.ic_upload_file,
                     )
-                    if (media.probing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                    if (media.importing) {
+                        LinearProgressIndicator(
+                            progress = { media.importProgress },
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    } else if (media.probing) {
+                        LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+                    }
+                    if (media.kind == SourceKind.SUBTITLES && media.probe != null) {
+                        Text(
+                            "The captions are converted to a timestamped transcript. No speech model is needed.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+                        )
+                    }
                 }
+            }
+
+            if (recording != null && permission != null && permission.problem == null &&
+                (permission.modulesToConfirm.isNotEmpty() || permission.conditionsNeeded)
+            ) {
+                PermissionSection(
+                    permission = permission,
+                    modulesChecked = modulesChecked,
+                    conditionsChecked = conditionsChecked,
+                    onModule = { id -> modulesChecked = if (id in modulesChecked) modulesChecked - id else modulesChecked + id },
+                    onConditions = { conditionsChecked = !conditionsChecked },
+                )
             }
 
             SectionHeader("Outputs")
@@ -186,11 +334,13 @@ fun ProcessScreen(
                 HorizontalDivider(Modifier.padding(start = 56.dp))
                 OutputRow("Audio (M4A)", outputs.audio, media.availability[MediaOutput.AUDIO_M4A].takeIf { hasFile }) { onToggle(OutputType.AUDIO) }
                 HorizontalDivider(Modifier.padding(start = 56.dp))
-                OutputRow("Transcript (TXT)", outputs.transcript, media.availability[MediaOutput.TRANSCRIPT_TXT].takeIf { hasFile }) {
-                    onToggle(OutputType.TRANSCRIPT)
+                // A captions file has one possible output: the transcript.
+                val captions = media.kind == SourceKind.SUBTITLES && hasFile
+                OutputRow("Transcript (TXT)", outputs.transcript || captions, media.availability[MediaOutput.TRANSCRIPT_TXT].takeIf { hasFile }) {
+                    if (!captions) onToggle(OutputType.TRANSCRIPT)
                 }
             }
-            if (outputs.transcript && !media.modelInstalled && recording == null) {
+            if (outputs.transcript && !media.modelInstalled && recording == null && media.kind == SourceKind.MEDIA) {
                 Text(
                     "The first transcript downloads the speech model once (${MediaFormatting.bytes(media.modelSizeBytes)}).",
                     style = MaterialTheme.typography.bodySmall,
@@ -234,7 +384,7 @@ fun ProcessScreen(
                     val account = media.drive.activeAccount
                     if (account == null) {
                         if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
-                        ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_cloud) {
+                        ListRow("Google Drive", subtitle = "Not connected", icon = R.drawable.ic_google_drive, iconTint = androidx.compose.ui.graphics.Color.Unspecified) {
                             TextButton(onClick = onConnectDrive) { Text("Connect") }
                         }
                     } else {
@@ -242,8 +392,9 @@ fun ProcessScreen(
                         if (phoneRow) HorizontalDivider(Modifier.padding(start = 56.dp))
                         ListRow(
                             "Google account",
-                            subtitle = if (driveSimulated) "${account.email} · simulated (test)" else account.email,
-                            icon = R.drawable.ic_cloud,
+                            subtitle = com.lectra.app.util.EmailDisplay.wrappable(account.email) + if (driveSimulated) " · simulated (test)" else "",
+                            icon = R.drawable.ic_google_drive,
+                            iconTint = androidx.compose.ui.graphics.Color.Unspecified,
                         ) {
                             Box {
                                 TextButton(onClick = { accountMenu = true }) { Text("Change") }
@@ -272,6 +423,58 @@ fun ProcessScreen(
                 )
             }
         }
+    }
+}
+
+/**
+ * Phase 7.6: the institution's written authorization, then what the student
+ * confirms. Asked once: confirmations are saved for the module and the
+ * institution, and can be withdrawn in Settings.
+ */
+@Composable
+private fun PermissionSection(
+    permission: PermissionRequest,
+    modulesChecked: Set<String>,
+    conditionsChecked: Boolean,
+    onModule: (String) -> Unit,
+    onConditions: () -> Unit,
+) {
+    val name = permission.policy?.institutionName ?: "Your institution"
+    SectionHeader("Permission")
+    RowGroup {
+        Text(
+            "Collaborate's download option is off, but $name allows students to download lecture recordings for their personal revision.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        )
+        permission.policy?.let { policy ->
+            Text(
+                "\u201c${policy.statement}\u201d",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
+        }
+        permission.modulesToConfirm.forEach { (id, module) ->
+            ConfirmRow(
+                "My lecturer or School confirmed that recordings of ${ModuleNames.short(module)} may be downloaded for personal revision.",
+                id in modulesChecked,
+            ) { onModule(id) }
+        }
+        if (permission.conditionsNeeded) ConfirmRow(PersonalUseTerms.TEXT, conditionsChecked, onConditions)
+    }
+}
+
+@Composable
+private fun ConfirmRow(text: String, checked: Boolean, onToggle: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 4.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(end = 12.dp))
     }
 }
 

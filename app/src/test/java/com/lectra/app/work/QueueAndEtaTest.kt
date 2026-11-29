@@ -109,6 +109,43 @@ class QueueAndEtaTest {
     }
 
     @Test
+    fun `a resumed download is measured from where it resumed`() {
+        // Download: 0 first, then the partial file's 58 % at once, then 1 % per second.
+        val eta = RateEstimator()
+        eta.start(0, 0f)
+        eta.update(50, 0.58f)
+        assertNull(eta.remainingMs(0.58f)) // "Calculating remaining time", not "Less than 1 min"
+        eta.update(5_000, 0.63f)
+        assertNull(eta.remainingMs(0.63f)) // still too early
+        eta.update(10_000, 0.68f)
+        // 1 %/s from 58 %: 32 % left = 32 s.
+        assertEquals(32_000.0, eta.remainingMs(0.68f)!!.toDouble(), 500.0)
+    }
+
+    @Test
+    fun `a resumed transcript is measured from its checkpoint even after a slow start`() {
+        // Transcript: 0 while the model loads (5 s), then the 55 % checkpoint, then 0.1 % per second.
+        val eta = RateEstimator()
+        eta.start(0, 0f)
+        eta.update(5_000, 0.55f)
+        assertNull(eta.remainingMs(0.55f))
+        eta.update(25_000, 0.57f)
+        // 0.1 %/s: 43 % left = 430 s, far from "Less than 1 min left".
+        assertEquals(430_000.0, eta.remainingMs(0.57f)!!.toDouble(), 1_000.0)
+    }
+
+    @Test
+    fun `a resumed upload is measured from the confirmed bytes`() {
+        val eta = RateEstimator()
+        eta.start(0, 0f)
+        eta.update(800, 0.40f) // confirmed part of the upload session
+        eta.update(1_900, 0.41f)
+        assertNull(eta.remainingMs(0.41f))
+        eta.update(10_000, 0.48f) // 8 % in 9.2 s since the 40 % point
+        assertEquals(0.52 / (0.08 / 9_200), eta.remainingMs(0.48f)!!.toDouble(), 500.0)
+    }
+
+    @Test
     fun `global estimate needs a measured speed for every later stage`() {
         val none = SpeedProfile()
         assertNull(EtaPlanner.globalRemainingMs(60_000, listOf(StageKind.TRANSCRIPTION), 3_600_000, none))

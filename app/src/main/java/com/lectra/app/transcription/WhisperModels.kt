@@ -64,6 +64,8 @@ data class TranscriptionSpec(
     /** Spelling hints for technical vocabulary, sent as Whisper's initial prompt. */
     val vocabularyPrompt: String,
     val threads: Int,
+    /** Lecture details written in the transcript header. */
+    val metadata: TranscriptMetadata = TranscriptMetadata(),
 ) {
     companion object {
         const val MAX_PROMPT_LENGTH = 300

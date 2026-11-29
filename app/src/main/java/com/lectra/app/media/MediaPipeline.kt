@@ -5,6 +5,10 @@ import android.os.StatFs
 import android.os.SystemClock
 import androidx.core.net.toUri
 import com.lectra.app.storage.OutputFolder
+import com.lectra.app.storage.SharedImports
+import com.lectra.app.transcription.SubtitleConverter
+import com.lectra.app.transcription.SubtitleException
+import com.lectra.app.transcription.TranscriptMetadata
 import com.lectra.app.transcription.DevicePolicy
 import com.lectra.app.transcription.ModelManager
 import com.lectra.app.transcription.TranscriptReport
@@ -215,6 +219,68 @@ class MediaPipeline(private val context: Context) {
             work.deleteRecursively()
             deleteOutputs(published)
             throw t
+        }
+    }
+
+    /**
+     * Converts a WebVTT or SRT captions file into a Lectra transcript and
+     * publishes it like any other output. No speech model is involved.
+     */
+    suspend fun convertSubtitles(
+        jobId: String,
+        sourceUri: String,
+        displayName: String,
+        metadata: TranscriptMetadata,
+        folderUri: String?,
+        onProgress: (Float) -> Unit,
+    ): List<MediaOutputFile> = withContext(Dispatchers.IO) {
+        lastPartialTranscript = null
+        require(jobId.matches(JOB_ID)) { "Invalid job id" }
+        val uri = sourceUri.toUri()
+        val (_, size) = SharedImports.nameAndSize(context.contentResolver, uri)
+        if (size != null && size > SubtitleConverter.MAX_FILE_BYTES) throw MediaException("This captions file is too large.")
+        val work = File(workRoot, jobId)
+        work.deleteRecursively()
+        if (!work.mkdirs()) throw MediaException("The work folder could not be created.")
+        try {
+            onProgress(0f)
+            val parsed = try {
+                val input = context.contentResolver.openInputStream(uri) ?: throw MediaException("The captions file could not be opened.")
+                input.use { stream ->
+                    // Bounded even when the provider did not report a size.
+                    val bounded = object : java.io.FilterInputStream(stream) {
+                        var count = 0L
+                        override fun read(): Int = super.read().also { if (it >= 0) check(1) }
+                        override fun read(b: ByteArray, off: Int, len: Int): Int = super.read(b, off, len).also { if (it > 0) check(it.toLong()) }
+                        private fun check(n: Long) {
+                            count += n
+                            if (count > SubtitleConverter.MAX_FILE_BYTES) throw SubtitleException("This captions file is too large.")
+                        }
+                    }
+                    SubtitleConverter.parse(java.io.InputStreamReader(bounded, Charsets.UTF_8))
+                }
+            } catch (e: SubtitleException) {
+                throw MediaException(e.message ?: "The captions file could not be read.", e)
+            } catch (e: SecurityException) {
+                throw MediaException("Lectra is no longer allowed to read this captions file. Import it again.", e)
+            }
+            onProgress(0.5f)
+            val base = FileNames.sanitizeBase(displayName)
+            val file = File(work, base + MediaOutput.TRANSCRIPT_TXT.fileSuffix)
+            val created = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date())
+            SubtitleConverter.writeTranscript(parsed, file, displayName, metadata, created)
+            val entry = try {
+                OutputFolder.export(context, file, MediaOutput.TRANSCRIPT_TXT.mimeType, folderUri)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val where = if (folderUri == null) OutputFolder.DEFAULT_LABEL else "the chosen folder"
+                throw MediaException("Saving to $where failed (${e.javaClass.simpleName}).", e)
+            }
+            onProgress(1f)
+            listOf(MediaOutputFile(MediaOutput.TRANSCRIPT_TXT, file.name, file.length(), contentUri = entry.toString()))
+        } finally {
+            work.deleteRecursively()
         }
     }
 

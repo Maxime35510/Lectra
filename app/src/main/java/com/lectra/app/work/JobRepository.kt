@@ -1,6 +1,7 @@
 package com.lectra.app.work
 
 import android.content.Context
+import com.lectra.app.acquisition.RecordingAcquisition
 import com.lectra.app.media.MediaPipeline
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +32,7 @@ class JobRepository private constructor(private val dir: File, private val pipel
         }
         // A new process means no job can be running: recover those Android stopped.
         val recovered = loaded.map { job ->
-            JobQueue.recoverAfterRestart(job, pipeline.hasCheckpoint(job.id)).also { if (it != job) write(it) }
+            JobQueue.recoverAfterRestart(job, pipeline.hasCheckpoint(job.id) || RecordingAcquisition.hasPartial(job)).also { if (it != job) write(it) }
         }
         // Interrupted jobs from Phase 5 (checkpoint only, no record) join the history.
         val known = recovered.map { it.id }.toSet()

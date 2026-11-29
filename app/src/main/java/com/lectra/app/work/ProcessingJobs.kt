@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 
 enum class JobStage(val label: String) {
     STARTING("Starting"),
+    DOWNLOADING_RECORDING("Downloading from Blackboard"),
     DOWNLOADING_MODEL("Downloading speech model"),
     PREPARING_AUDIO("Preparing audio"),
     COPYING_MEDIA("Saving video and audio"),

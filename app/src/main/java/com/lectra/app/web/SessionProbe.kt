@@ -56,6 +56,8 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
                 // expired, and sign-in pages may be a step of a silent single sign-on.
                 handler.removeCallbacks(pendingSignedOut)
                 pendingSignedOut = Runnable {
+                    // Debug builds: where navigation settled (category only, never the URL).
+                    if (com.lectra.app.BuildConfig.DEBUG) android.util.Log.i("LectraSession", "probe settled: $location authenticated=$authenticated")
                     finish {
                         when {
                             authenticated -> session.onPageFinished(location, true)

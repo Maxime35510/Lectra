@@ -1,0 +1,182 @@
+# Lectra roadmap
+
+Approved by the owner on 26 November 2026, updated on 27 November 2026 with
+the definitive vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)). Work strictly
+phase by phase: a phase starts only after the owner approves it, and ends with
+its acceptance criteria reported as pass/fail with evidence (executed vs
+assumed). Approved features without a phase yet are kept in
+[FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
+
+## Done
+
+| Phase | Content | Details |
+|---|---|---|
+| 1 | Minimal app and CI | README, ARCHITECTURE |
+| 1.5 | Stable APK signing | [SIGNING.md](SIGNING.md) |
+| 2 | Blackboard sign-in and persistent session | [PHASE_2.md](PHASE_2.md) |
+| 3 | Collaborate recording access diagnostics, catalog | [PHASE_3.md](PHASE_3.md) |
+| 4 | Authorized media pipeline (MP4, M4A, WAV) | [PHASE_4.md](PHASE_4.md) |
+| 5 | Local Whisper transcription, background processing | [PHASE_5.md](PHASE_5.md) |
+| 5.5 | Interface redesign, downloads manager | [PHASE_5_5.md](PHASE_5_5.md) |
+| 6 | Google Drive (development configuration) | [PHASE_6.md](PHASE_6.md) |
+
+## Phase 7: Blackboard Recording Engine (top priority)
+
+Turn an accessible, authorized Blackboard recording into video, audio and/or
+a transcript, saved on the phone or in Google Drive.
+
+- Reliable identification of the video provider.
+- Detection of the download options the provider officially offers.
+- Acquisition of videos when the download is authorized.
+- Retrieval of officially accessible captions and transcripts; conversion to
+  TXT; captions preferred over Whisper when they exist; Whisper otherwise.
+- Integration in the existing queue; several recordings.
+- Metadata: module, title, date, duration.
+- Duplicate prevention; expired links and sessions; clear messages when an
+  acquisition is unavailable.
+- Import of course audio/video files from Android's Share menu.
+- Study: opt-in per module "Automatically transcribe new recordings",
+  respecting Android limits, network preferences, free space, the Blackboard
+  session and download permissions, never running the same job twice.
+
+Status: Phase 7 and 7.1 partially implemented; **Phase 7.2 (current)**: engine implemented and tested with synthetic media; real Collaborate download blocked by `canDownload = false`.
+See [PHASE_7.md](PHASE_7.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+### Phase 7.2: Recording Acquisition Engine (current, top priority)
+
+The built-in download of recordings is the main reason Lectra exists. Target
+flow: Courses → select recordings → Video/Audio/Transcript → Phone/Drive/Both
+→ Start processing → background work → notification. No DevTools, technical
+URL, token or external software for the user.
+
+- Acquisition is a stage of the job itself, in the existing foreground
+  service and queue (not tied to a screen).
+- Real progress, ETA, cancel, resume after interruption (HTTP range requests
+  on a freshly offered download), expired links (a fresh offer from the
+  provider's own action, never a replayed token), file verification,
+  duplicate prevention, cleanup of temporary files.
+- Officially offered captions acquired and converted without Whisper.
+- Authorization model: technical availability, student authentication,
+  institutional authorization, provider download options and real access
+  controls are distinguished (PHASE_7.md). Lectra never forces `canDownload`,
+  never uses a playback URL as a download source, never bypasses DRM or
+  access controls.
+- Validated with authorized synthetic media through a debug-only simulated
+  provider; the real Collaborate download remains to be validated on a
+  recording whose download the provider offers.
+
+### Phase 7.3: UX follow-ups (implemented, 28 November 2026)
+
+Courses cache and performance (no read on every tab switch, background
+reads only when needed, open modules and scroll kept, offline), one Google
+Drive folder per account in Settings, Blackboard session persistence
+checked (normal 3-hour inactivity expiry, no regression), integrity after
+resume. Details in [PHASE_7_3.md](PHASE_7_3.md). Phase 7.2 is accepted
+technically; the real Blackboard download stays a priority, blocked by
+`canDownload = false`.
+
+### Phase 7.4 and 7.5: player source investigation and authorized discovery (28 November 2026)
+
+7.4 (investigation only): the player streams a progressive MP4 without DRM
+from a signed CDN URL; Lectra does not use playback URLs. 7.5 (implemented):
+discovery of an authorized source separated from the download engine
+(`DownloadRoute`: provider download action, institution-published file),
+the Collaborate recording CDN allowed for official downloads only, and a
+reliable *Open in player*. Details in [PHASE_7.md](PHASE_7.md) §7.4–7.5.
+
+### Phase 7.6: PSB personal-revision route (implemented, 28 November 2026)
+
+Approved by the owner with PSB's official statement: recordings whose
+Collaborate download option is off are acquired from Collaborate's own
+player in the student's session, only under PSB's written authorization,
+per-module confirmation (partner caveat) and accepted personal-use
+conditions; never for DRM or segmented media; never enabled for other
+institutions automatically. Tested end to end on real recordings
+([PHASE_7.md](PHASE_7.md) §7.6).
+
+### Phase 7.7: consolidation before merging (implemented, 28 November 2026)
+
+Responsible Use Agreement at first launch, ETA after resumes, queue of
+several recordings, Drive Picker hint, review of access controls, logs, Git
+history and temporary files ([PHASE_7.md](PHASE_7.md) §7.7). PR #6 is then
+ready for the owner's approval.
+
+### Phase 7.8: UX/UI and performance finish (implemented, 28 November 2026)
+
+Short first-launch agreement, real Google Drive logo, creator credits,
+readable lists and settings, status bar in both themes, faster cold start
+(489 → 369 ms). No redesign ([PHASE_7.md](PHASE_7.md) §7.8).
+
+## Phase 8: Live Classes & Schedule
+
+Includes the **Intelligent Student Calendar** (local analysis of Blackboard
+calendars and of PDF/Excel/Word/image timetables, deterministic extraction
+and local OCR first, preview and confirmation, never invented times) — see
+FEATURE_BACKLOG.md §D4 — and the Notification Center basics (§D6).
+
+Scheduled Collaborate sessions, available times, the Join session button,
+upcoming and currently accessible sessions, direct access, notifications
+before a class, when a session becomes accessible and when a new recording is
+published, configurable reminders, battery-friendly background checks.
+*Join available* does not prove the class started or that recording is on:
+distinguish **Scheduled**, **Join available** and **Recording active** (only
+when really observable). Never invent a status.
+
+## Phase 9: Attendance Assistant
+
+PSB uses Qwickly Attendance. Help students who are really present not to
+forget their check-in: customisable reminders tied to class times, opening
+Qwickly Attendance directly, detecting an open attendance session if an
+authorized interface allows it, notifying when attendance must be confirmed.
+
+Study the same-device problem (the QR code is shown inside the live session
+the student follows on the phone): look for an official integration
+(Qwickly, Android, Blackboard documentation, maintained public integrations)
+that keeps student authentication, QR validity and expiry, location checks,
+Qwickly's official validation, user confirmation and institution rules. Never
+simulate a camera, replay private validation requests, reuse expired QR codes
+or automate attendance. Without an official integration, keep reminders and
+opening Qwickly only; this must not block a release.
+
+## Phase 10: Multi-University Support
+
+First-launch choice "PSB Academy — Tested institution" / "Other institution",
+Institution Manager, institution profiles, isolated sessions, cookies,
+accounts and caches, Ultra/Original detection, provider adapters
+(Collaborate, Panopto, Kaltura, Microsoft Stream designed for, not claimed),
+strict SSO redirect validation. Details in FEATURE_BACKLOG.md §C.
+
+PSB Academy as reference institution; choice of institution; adding other
+Blackboard domains; institutional authentication; Collaborate regions
+progressively; Blackboard Ultra and Original; architecture open to video
+providers embedded in Blackboard; separation of accounts and institutions;
+strict domain validation; no cookie shared between institutions. Never widen
+the allowed domains arbitrarily; announce an institution as compatible only
+after real tests.
+
+## Phase 11: Google Drive Production
+
+Any eligible student uses Google Drive without configuring Google Cloud:
+Connect Google Drive → official account choice → consent → back in Lectra →
+`My Drive/Lectra` created at the first upload. Keep account and folder
+switching. Prepare production OAuth, correctly signed Android clients,
+`drive.file` only, OAuth branding, privacy policy, official project page,
+appropriate Google verification, distribution without requiring Google Play.
+Keep the current development configuration working.
+
+## Phase 12: Reliability, Security and Public Release
+
+Job recovery, network and Wi-Fi recovery; tests on several and on weaker
+Android phones; real multi-hour lectures; security and privacy audits; audit
+of the Git history before any public release; check of the Lectra name and
+trademark conflicts; Android distribution requirements in Singapore; user
+guide; privacy policy; GitHub Releases with signed APK and checksum; update
+detection and installation with user confirmation; alpha with a few PSB
+students, student beta, first stable public release. The development
+repository is not made public without the owner's authorization.
+
+## Later phases (order to be approved)
+
+Intelligent Lecture Player, Global Search, Blackboard Course Resources and
+Study Package, Automatic Recording Processing, Offline Mode and the other
+improvements of FEATURE_BACKLOG.md §D. Each gets its own phase.

@@ -204,9 +204,16 @@ object TranscriptFormat {
     fun line(segment: TranscriptSegment): String =
         "[${timestamp(segment.startMs)} --> ${timestamp(segment.endMs)}] ${segment.text.trim()}"
 
-    fun header(sourceName: String, model: WhisperModel, language: String, created: String): String = buildString {
+    fun header(
+        sourceName: String,
+        model: WhisperModel,
+        language: String,
+        created: String,
+        metadata: TranscriptMetadata = TranscriptMetadata(),
+    ): String = buildString {
         appendLine("Lectra transcript")
         appendLine("Source: ${sourceName.replace(Regex("[\\r\\n]"), " ")}")
+        metadata.lines().forEach(::appendLine)
         appendLine("Model: whisper.cpp ${model.id} · language: $language")
         appendLine("Created: $created")
         appendLine("Transcribed locally on this phone. Timestamps are hh:mm:ss.mmm from the start of the recording.")
