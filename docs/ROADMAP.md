@@ -148,8 +148,8 @@ opening Qwickly only; this must not block a release.
 
 **Brought forward by the owner on 29 November 2026, before Phases 8 and 9**
 (branch `phase-10-multi-institution`, [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md)).
-Status: implemented and unit-tested; phone tests in progress (PSB Academy real, other institutions
-with debug fixtures only); awaiting the owner's validation. Phases 8
+Status: implemented and tested on the owner's phone (PSB Academy real, other institutions
+with debug fixtures only); PR open, awaiting the owner's validation. Phases 8
 and 9 are unchanged and not started.
 
 First-launch choice "PSB Academy — Tested institution" / "Other institution",

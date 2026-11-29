@@ -102,19 +102,22 @@ object WebSessions {
 
     /**
      * True when [institution]'s profile holds a cookie for its Learn host
-     * (values are never read or exported). A profile that does not exist yet
-     * is not created by this check.
+     * (values are never read or exported).
      */
     fun hasStoredSession(institution: Institution, sharedOwner: String?): Boolean = runCatching {
         val url = "https://${institution.learnHost}"
         if (mode() == Mode.PROFILES) {
-            val profile = ProfileStore.getInstance().getProfile(WebProfileNames.forInstitution(institution)) ?: return false
-            !profile.cookieManager.getCookie(url).isNullOrBlank()
+            // getProfile() returns null for a profile on disk until the process has loaded it
+            // (measured on the phone at cold start), so the profile is opened, never just looked up.
+            // Opening an institution's own, empty profile creates nothing shared.
+            !cookies(institution).getCookie(url).isNullOrBlank()
         } else {
             // Shared storage belongs to one institution at a time.
             sharedOwner == institution.id && !CookieManager.getInstance().getCookie(url).isNullOrBlank()
         }
-    }.getOrDefault(false)
+    }.getOrDefault(false).also { stored ->
+        if (com.lectra.app.BuildConfig.DEBUG) android.util.Log.i("LectraSession", "stored session in ${mode()} mode: $stored")
+    }
 
     fun flush(institution: Institution) {
         runCatching { cookies(institution).flush() }

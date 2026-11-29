@@ -1,6 +1,26 @@
 # Project status — 29 November 2026
 
-## Current phase
+## Current phase: multi-institution support (Phase 10, brought forward)
+
+The owner asked on 29 November 2026 for multi-institution support before
+Phases 8 and 9. Implemented on branch `phase-10-multi-institution` (PR to
+the default branch, **not merged**, awaiting the owner's approval). Lectra no
+longer depends on PSB Academy in its architecture; PSB Academy stays the only
+**tested** institution, every other one is shown *Not tested*. Details,
+evidence and limits: [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md).
+
+| Item | Status | Evidence |
+|---|---|---|
+| Institution Manager, profiles, registry, first-launch choice, Settings › Institution (add, change, edit, connect, reconnect, disconnect, remove) | Implemented, tested on the phone | MULTI_INSTITUTION.md §8 |
+| Migration of the PSB install | Tested on the owner's Lectra Debug | Catalog, 26 jobs, confirmations, Drive accounts, preferences and agreement byte-identical; Default WebView profile kept |
+| Session isolation (one WebView profile per institution) | Tested on the phone | Synthetic marker cookies: each profile sees only its own |
+| Fallback without WebView profiles (one session at a time) | Tested with the Debug switch only | No phone without profiles available |
+| Validation of typed addresses and redirects | Implemented, unit-tested, form tested on the phone | 40 new unit tests |
+| PSB recording download after the change | Tested end to end | 503 MB download with a resume, M4A, Drive verified |
+| A running job keeps its institution, account and destination | Tested on the phone | Job specification identical across two switches |
+| Other institutions, other sign-in providers, Learn Original, Collaborate regions other than `au`, Panopto, Kaltura, Microsoft Stream | Not tested / Planned | Never announced as compatible |
+
+## Previous phase
 
 **Phase 7 (Blackboard Recording Engine, 7.1–7.8) is complete and merged.**
 The owner validated Phase 7.8 and approved the merge: PR #6 was merged into
@@ -45,7 +65,7 @@ approved future features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Google Drive: one folder per connected account in Settings | Implemented, tested (Phase 7.3) | Real accounts listed; change isolated on fictitious accounts |
 | Local import, Share menu, captions → TXT, Whisper, Drive upload | Tested (Phases 4–7.1) | |
 | Automatic processing of new recordings | Partially implemented (rules only) | Not connected |
-| Multi-institution architecture | Planned (Phase 10) | FEATURE_BACKLOG C |
+| Multi-institution architecture | Implemented (Phase 10 brought forward), PSB tested, others fictitious only | MULTI_INSTITUTION.md |
 | Calendar, player, search, resources, notifications, attendance | Planned | FEATURE_BACKLOG D |
 
 ## Blockers
@@ -95,6 +115,13 @@ Phase 7.7 also ran the real Google Drive Picker on the second account: the
 folder was saved for that account only; preferences restored afterwards.
 
 ## Next action
+
+0. Owner: review and test the multi-institution PR (`phase-10-multi-institution`)
+   on the phone, then approve or ask for changes. Nothing is merged before
+   that. In Lectra Debug, two fictitious institutions (*Northwind University*,
+   *Contoso Institute*) remain for trying the switch; remove them in
+   Settings when no longer needed. The regression test added one more
+   `recording_1` M4A in *My Drive/Lectra*, which can be deleted.
 
 1. Owner: sign in to Blackboard again in Lectra Release if it is used
    instead of Lectra Debug; check the GitHub and LinkedIn links once the

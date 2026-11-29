@@ -174,9 +174,75 @@ On the first start of this version, when no registry exists:
 
 A new install starts with no institution and shows the choice.
 
-## 8. Validation
+## 8. Validation (29 November 2026)
 
-See section 10 (filled in at the end of the phase).
+### Automated (executed)
+
+| Check | Result |
+|---|---|
+| Unit tests | 265 tests, 32 suites, 0 failures (40 new: `InstitutionUrlTest`, `InstitutionRegistryTest`, `InstitutionMigrationTest`, `InstitutionIsolationTest`, updated web and acquisition tests) |
+| Lint (warnings as errors) | Pass. AndroidX WebKit adds its own lint rules: every profile call is behind the `MULTI_PROFILE` check, and every WebView client now handles a crashed or killed renderer (`onRenderProcessGone`) |
+| `assembleDebug`, `assembleRelease` | Pass |
+| GitHub Actions on `f95d1b3` | Green |
+
+Security tests (unit): http, `javascript:`, `intent:`, `file:`, `data:`
+addresses; user info; custom ports; IPv4, IPv6, `localhost`, single-label,
+punycode, non-ASCII and underscore hosts; reserved domains; sign-in,
+Collaborate and Blackboard company hosts; query strings and long or
+traversal paths dropped; look-alike, sub-domain and suffix redirects; another
+institution's Learn, sign-in and Collaborate hosts blocked; the PSB rule
+refused to a same-name institution, a forged profile and another ID; a
+tampered registry file (forged tested flag, IP host, path traversal, bad
+sign-in host, unknown active ID) loses only the bad entry.
+
+### On the owner's phone (HONOR 600 Pro, Android 17, WebView 159, Lectra Debug)
+
+| Test | Result | Evidence |
+|---|---|---|
+| Update over the existing install (`adb install -r`) | Pass | First install date kept (25 Nov) |
+| Migration of the PSB install | Pass | Log `registry created: earlier install=true`; PSB Academy active, *Tested institution* |
+| Data kept by the migration | Pass, byte-identical | MD5 before/after: catalog (moved to `files/institutions/psb-academy/catalog/`), 26 job files, personal-revision confirmations, Google accounts file, preferences, Responsible Use Agreement (not asked again); 31 files in Downloads/Lectra |
+| WebView session kept | Pass | Same Default cookie store (cookies from the previous day still present). The Blackboard session itself had expired server-side (last use about 16 h before, normal 3-hour expiry), so the owner signed in again |
+| WebView profiles supported | Yes | `WebView session mode: PROFILES` |
+| Sign-in (PSB, Microsoft MFA by the owner) | Pass | *Connected*; Learn Ultra recorded for PSB |
+| Courses (PSB) | Pass | Saved catalog shown at once with its open modules; course list read in 3.7 s |
+| Duplicate detection on the migrated history | Pass | All four recordings *Completed*; *Already processed* asked before processing recording_1 again |
+| **PSB recording download (regression)** | **Pass, end to end** | Route `INSTITUTION_AUTHORIZED_PLAYBACK` (*Allowed for revision*), 503.4 MB download, resumed after an interruption (105.8 MB kept, fresh authorized source), M4A 81.3 MB, uploaded to Google Drive and verified, phone copy deleted per setting |
+| A running job never changes institution, account or destination | Pass | The job's specification (institution `psb-academy`, Blackboard account, module, recording, route, outputs, destination Google Drive, Google account, Drive folder) was identical before, during and after two institution switches made while it downloaded |
+| Real cookie isolation between institutions | Pass | Debug test: a synthetic marker cookie written in each fictitious institution's profile is seen by its own profile only (`A's profile holds B's marker=false; B's profile holds A's marker=false`). Three separate cookie stores on disk (`Default`, `Profile 1`, `Profile 2`) |
+| Session per institution kept across switches | Pass | PSB → Northwind → PSB: probe `authenticated=true` for PSB again, no new sign-in |
+| Catalog separation | Pass | Northwind's Courses empty, PSB's catalog untouched |
+| Connect to a fictitious institution | Pass (expected failure) | Its own page in its own profile; `ERR_NAME_NOT_RESOLVED` with Lectra's error message |
+| Disconnect (PSB) | Pass | PSB's cookie store emptied (0 cookies, `BbRouter` absent); other profiles untouched |
+| Add institution, validation in the form | Pass | http, IP, Microsoft sign-in host, reserved `.test`, user info and custom port refused with clear messages; PSB's address answered *This is PSB Academy. Choose "PSB Academy — Tested institution" instead.* |
+| Add a valid institution with a temporary ticket in the URL | Pass | Stored host and `/webapps/login/` only; `ticket=SYNTHETIC123` stored nowhere |
+| Edit institution | Pass | Name and address changed |
+| Remove the active institution | Pass | Back to *Choose your institution* (remembered institutions listed); 27 jobs and PSB data kept; its WebView profile deleted at the next start (it was in use) |
+| Phone without WebView profiles (forced in Debug) | Pass | `mode=SHARED`: the marker test shows one shared jar, Settings says *keeps one Blackboard session at a time*, the switch dialog warns *You will be signed out of PSB Academy on this phone*, the shared owner follows the active institution |
+| Cold start | 535–568 ms (Debug, `am start -W`) | Session check still after the first frame |
+| Light and dark themes | Pass | Settings › Institution, Add institution, Choose your institution, Courses; theme restored to *System* |
+| Reconnect (PSB) | Pass | Owner signed in again after the Disconnect test: *Connected*; after a force-stop and restart, `stored=true` then `authenticated=true` |
+
+Two defects found and fixed during these tests:
+
+- At a cold start, `ProfileStore.getProfile()` returned null for the Default
+  profile until a WebView had loaded it, so a saved PSB session was shown as
+  *Not connected*. The check now opens the institution's profile
+  (`getOrCreateProfile`); verified: `stored=true`, then `authenticated=true`.
+- Institution rows were too long (host and session on several lines): the
+  active row now reads *Connected · Tested institution*, the host moved to
+  *Edit institution*, other rows read *Not tested · Tap to use*.
+
+Not tested for real: any institution other than PSB Academy (fictitious
+institutions only), another identity provider's sign-in and its approval
+prompt with a real page, Learn Original, Collaborate regions other than `au`,
+a phone whose WebView really lacks profiles (simulated by the Debug switch).
+
+Owner data touched by the tests: one more `recording_1` M4A uploaded to the
+owner's *My Drive/Lectra* (the regression test ran to the end) and one more
+job in the history; the Blackboard session was signed out by the Disconnect
+test and signed in again by the owner; two fictitious institutions remain in Lectra Debug (removable in
+Settings).
 
 ## 9. Limits
 

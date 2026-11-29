@@ -9,11 +9,14 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0 (Lectra Release build 60), Phases 1 to 7 complete. Next phase (8) awaits the owner's approval.**
+**Version 0.1.0 (Lectra Release build 60), Phases 1 to 7 complete. Multi-institution support (Phase 10, brought forward) is in review on branch `phase-10-multi-institution`.**
 Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
 reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
+Tested institution: **PSB Academy**. Other Blackboard institutions can be
+added (name and Blackboard address); they are shown *Not tested* until real
+tests.
 
 | Feature | Status |
 |---|---|
@@ -27,6 +30,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings are queued at once and downloaded in the background (Phase 7.2); PSB recordings are allowed for personal revision (Phase 7.6) |
 | Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
+| Several institutions (one active), first-launch choice, Settings › Institution, one WebView profile (session, cookies) and catalog per institution, migration of the PSB install | Implemented (Phase 10 brought forward); PSB tested, other institutions fictitious only ([docs/MULTI_INSTITUTION.md](docs/MULTI_INSTITUTION.md)) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
 | Collaborate download and caption availability | Read from Collaborate's own flags: Download option off / offered / unavailable (Phase 7) |
 | Download under the institution's authorization | PSB Academy only: personal-revision downloads with module confirmation and personal-use conditions (Phase 7.6) |
@@ -105,6 +109,7 @@ Toolchain: Gradle 9.9.2 (wrapper, checksum-verified), Android Gradle Plugin
 - [docs/PHASE_6.md](docs/PHASE_6.md): Google Drive authorization, organisation, resumable uploads, local deletion.
 - [docs/PHASE_7.md](docs/PHASE_7.md): Collaborate investigation, Phase 7.2 acquisition engine (resumable background downloads, authorization model), Share import, captions, duplicates and remaining limits.
 - [docs/PHASE_7_3.md](docs/PHASE_7_3.md): Courses cache and performance (before/after measurements), one Google Drive folder per account, Blackboard session persistence.
+- [docs/MULTI_INSTITUTION.md](docs/MULTI_INSTITUTION.md): institution profiles, WebView session isolation, address validation, migration, validation.
 - [docs/FEATURE_BACKLOG.md](docs/FEATURE_BACKLOG.md): approved future features (calendar, player, search, multi-institution…), not yet developed.
 - [docs/GOOGLE_SETUP.md](docs/GOOGLE_SETUP.md): Google Cloud Console setup (OAuth clients, APIs, test users).
 - [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md): dependencies, versions, licences.

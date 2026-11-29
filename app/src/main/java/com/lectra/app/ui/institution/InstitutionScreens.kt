@@ -93,7 +93,7 @@ fun InstitutionChoiceScreen(registry: InstitutionRegistry) {
                     registry.institutions.forEach { institution ->
                         ListRow(
                             institution.name,
-                            subtitle = statusText(institution) + " · " + institution.learnHost,
+                            subtitle = statusText(institution),
                             icon = R.drawable.ic_school,
                             enabled = !busy,
                             onClick = {
@@ -227,7 +227,7 @@ fun InstitutionSection(
             val signedIn = sessionState == BlackboardSessionState.CONNECTED || sessionState == BlackboardSessionState.SAVED
             ListRow(
                 active.name,
-                subtitle = "${statusText(active)} · ${active.learnHost}\nBlackboard: ${sessionText(sessionState)}",
+                subtitle = "${sessionText(sessionState)} · ${statusText(active)}",
                 icon = R.drawable.ic_school,
             ) {
                 when {
@@ -238,7 +238,7 @@ fun InstitutionSection(
                 }
             }
             HorizontalDivider(Modifier.padding(start = 56.dp))
-            ListRow("Edit institution", subtitle = "Name and Blackboard address", icon = R.drawable.ic_settings, onClick = {
+            ListRow("Edit institution", subtitle = active.learnHost, icon = R.drawable.ic_settings, onClick = {
                 problem = null
                 dialog = InstitutionDialog.Edit(active)
             })
@@ -247,14 +247,14 @@ fun InstitutionSection(
             HorizontalDivider(Modifier.padding(start = 56.dp))
             ListRow(
                 other.name,
-                subtitle = "${statusText(other)} · ${other.learnHost}\nTap to change institution",
+                subtitle = "${statusText(other)} · Tap to use",
                 icon = R.drawable.ic_school,
                 enabled = !busy,
                 onClick = { dialog = InstitutionDialog.Switch(other) },
             ) { TextButton(onClick = { dialog = InstitutionDialog.Remove(other) }, enabled = !busy) { Text("Remove") } }
         }
         HorizontalDivider(Modifier.padding(start = 56.dp))
-        ListRow("Add institution", subtitle = "Another Blackboard institution, kept with its own session", icon = R.drawable.ic_add, onClick = {
+        ListRow("Add institution", icon = R.drawable.ic_add, onClick = {
             problem = null
             dialog = InstitutionDialog.Add
         })
@@ -368,7 +368,7 @@ fun InstitutionSection(
                         busy = false
                         dialog = null
                     }
-                }, enabled = !busy) { Text("Use ${d.institution.name}") }
+                }, enabled = !busy) { Text("Use") }
             },
             dismissButton = { TextButton(onClick = { dialog = null }) { Text("Not now") } },
         )

@@ -21,8 +21,22 @@ Material 3, organised by feature under `com.lectra.app`:
 | `drive` | Google authorization, Drive REST v3, resumable upload | 6 |
 | `work` | Job execution, checkpoints, notifications | 7–8 |
 | `storage`, `settings`, `util` | MediaStore output, DataStore, sanitising | as needed |
+| `institution` | Institution profiles, registry, Institution Manager, migration, Settings actions (docs/MULTI_INSTITUTION.md) | 10 |
+| `detection` | `VideoProviders`: one adapter per video provider (Collaborate only; Panopto, Kaltura, Microsoft Stream planned) | 10 |
 
 Packages are created only when their phase needs them.
+
+## Multi-institution support (Phase 10, brought forward on 29 November 2026)
+
+Every Blackboard-dependent component is resolved from an `Institution`
+(Learn host, sign-in hosts, Collaborate regions, Learn platform), never from
+a constant. Each institution has its own WebView profile (AndroidX WebKit
+`MULTI_PROFILE`: separate cookies, storage and cache), its own catalog folder
+and its own navigation allowlist; a job runs with its own institution. Without
+profile support, one institution stays signed in at a time. Details and the
+comparison of the isolation options: [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md).
+The Phase 1 to 7 decisions below that name PSB's hosts describe the reference
+institution's profile (`KnownInstitutions.PSB_ACADEMY`).
 
 ## Phase 1 decisions
 
