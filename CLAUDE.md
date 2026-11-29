@@ -56,7 +56,7 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
   downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.1–7.8 done, merged
   29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
-  build 60 on the phone) · 8 Live Classes & Schedule (with the intelligent
+  build 60 at that merge) · 8 Live Classes & Schedule (with the intelligent
   calendar) · 9 Attendance Assistant · 10 Multi-University Support (brought
   forward by the owner, done and merged 29 Nov 2026 in PR #8, Release build
   71 on the phone, docs/MULTI_INSTITUTION.md) · 11 Google Drive Production · 12 Reliability,

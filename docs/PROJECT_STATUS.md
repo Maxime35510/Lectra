@@ -50,7 +50,7 @@ The repository stays private. Do not start Phase 8 or any backlog feature
 without the owner's approval. Vision: [PRODUCT_VISION.md](PRODUCT_VISION.md);
 approved future features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 
-## Release after the merge (29 November 2026)
+### Phase 7 release after the PR #6 merge (29 November 2026, build 60, since replaced by build 71)
 
 | Check | Result | Evidence |
 |---|---|---|
