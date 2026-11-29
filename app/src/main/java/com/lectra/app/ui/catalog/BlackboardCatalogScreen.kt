@@ -910,7 +910,7 @@ private fun securePopupClient(
             val transport = message?.obj as? WebView.WebViewTransport ?: return false
             if (!gesture && !allowProgrammatic()) return false
             // Same profile as the opener (the institution's own session).
-            val child = WebSessions.createChild(context, view)
+            val child = WebSessions.createChild(context, view) ?: return false
             var navigated = false
             child.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

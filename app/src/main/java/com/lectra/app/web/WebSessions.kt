@@ -83,13 +83,16 @@ object WebSessions {
         return web
     }
 
-    /** A child window (Collaborate's Watch now) of [parent]: same profile, as Chromium requires for an opener. */
-    fun createChild(context: Context, parent: WebView): WebView {
-        val child = WebView(context)
-        if (mode() == Mode.PROFILES) {
-            runCatching { WebViewCompat.getProfile(parent).name }.getOrNull()?.let { WebViewCompat.setProfile(child, it) }
-        }
-        return child
+    /**
+     * A child window (Collaborate's Watch now) of [parent], in the same
+     * profile, as Chromium requires for an opener. Null when the parent's
+     * profile cannot be read: the window is then refused rather than opened
+     * in another institution's profile.
+     */
+    fun createChild(context: Context, parent: WebView): WebView? {
+        if (mode() != Mode.PROFILES) return WebView(context)
+        val name = runCatching { WebViewCompat.getProfile(parent).name }.getOrNull() ?: return null
+        return WebView(context).also { WebViewCompat.setProfile(it, name) }
     }
 
     fun cookies(institution: Institution): CookieManager =

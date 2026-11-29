@@ -123,8 +123,20 @@ student is asked, with the host shown: *Allow this sign-in page?* Only a
 valid public DNS name can be approved (never an IP, Collaborate, Blackboard's
 website or another institution's Learn host), at most 12 per institution,
 for that institution alone; Edit institution lists them and can forget them.
-A tested institution keeps its reviewed hosts only. Lectra never reads or
-stores passwords.
+A tested institution keeps its reviewed hosts only. The prompt appears only
+while the student is not signed in, and only for a navigation leaving a page
+of that institution (its Learn site or an already allowed sign-in page): a
+link in a course, once signed in, is never offered
+(`BlackboardWebPolicy.signInHostToApprove`, unit-tested). Lectra never reads
+or stores passwords.
+
+**Final security review (29 November 2026).** Every WebView is created by
+`WebSessions` (no other `WebView(...)`, `CookieManager.getInstance()` or
+`WebStorage.getInstance()` in the app); a Collaborate popup whose opener
+profile cannot be read is refused instead of opening in another profile; the
+only remaining Collaborate host checks are the generic provider rules; PSB's
+host appears only in its tested profile and in the address example; changing
+an institution's address also drops its old catalog from memory.
 
 ## 5. Acquisition authorizations per institution
 
@@ -180,7 +192,7 @@ A new install starts with no institution and shows the choice.
 
 | Check | Result |
 |---|---|
-| Unit tests | 265 tests, 32 suites, 0 failures (40 new: `InstitutionUrlTest`, `InstitutionRegistryTest`, `InstitutionMigrationTest`, `InstitutionIsolationTest`, updated web and acquisition tests) |
+| Unit tests | 266 tests, 32 suites, 0 failures (41 new: `InstitutionUrlTest`, `InstitutionRegistryTest`, `InstitutionMigrationTest`, `InstitutionIsolationTest`, updated web and acquisition tests) |
 | Lint (warnings as errors) | Pass. AndroidX WebKit adds its own lint rules: every profile call is behind the `MULTI_PROFILE` check, and every WebView client now handles a crashed or killed renderer (`onRenderProcessGone`) |
 | `assembleDebug`, `assembleRelease` | Pass |
 | GitHub Actions on `f95d1b3` | Green |

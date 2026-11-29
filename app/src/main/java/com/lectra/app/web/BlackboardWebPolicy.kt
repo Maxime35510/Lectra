@@ -85,6 +85,24 @@ class BlackboardWebPolicy(val institution: Institution) {
         }
     }
 
+    /**
+     * The host the student may be asked to approve as a sign-in page of this
+     * institution, or null. Only for an institution the student added (a
+     * tested profile keeps its reviewed hosts), only while not signed in
+     * (sign-in in progress), only for a navigation leaving a page of this
+     * institution (its Learn site or an allowed sign-in page), and only for a
+     * valid public host ([com.lectra.app.institution.InstitutionUrl.validSignInHost]).
+     * A link in a course, once signed in, is never offered.
+     */
+    fun signInHostToApprove(targetUrl: String, currentUrl: String?, signedIn: Boolean, allowTestDomains: Boolean = false): String? {
+        if (institution.knownProfile != null || signedIn) return null
+        val target = parseHttps(targetUrl) ?: return null
+        if (classify(targetUrl) != Location.BLOCKED) return null
+        val from = currentUrl?.let(::classify)
+        if (from != Location.BLACKBOARD && from != Location.SIGN_IN) return null
+        return com.lectra.app.institution.InstitutionUrl.validSignInHost(target.host, learnHost, allowTestDomains)
+    }
+
     /** True when [url] is on this institution's Learn host with exactly [path]. */
     fun isLearnPath(url: String?, path: String): Boolean {
         val uri = url?.let(::parseHttps) ?: return false

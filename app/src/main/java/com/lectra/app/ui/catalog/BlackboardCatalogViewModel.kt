@@ -95,8 +95,8 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             com.lectra.app.institution.InstitutionManager.state.collect { registry ->
                 val active = registry?.active
                 val current = _state.value.institution
-                if (active?.id == current?.id) {
-                    // Same institution (renamed, platform recorded): keep its catalog.
+                if (active?.id == current?.id && active?.learnHost == current?.learnHost) {
+                    // Same institution and site (renamed, platform recorded): keep its catalog.
                     if (active != current) _state.update { it.copy(institution = active) }
                 } else {
                     switchTo(active)

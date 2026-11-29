@@ -72,6 +72,35 @@ class InstitutionIsolationTest {
     }
 
     @Test
+    fun aSignInHostIsOfferedOnlyDuringSignInFromTheInstitutionsOwnPages() {
+        val login = "https://learn.northwind.example/webapps/login/"
+        val idp = "https://idp.northwind-sso.org/idp/profile/SAML2/Redirect/SSO?SAMLRequest=synthetic"
+        assertEquals("idp.northwind-sso.org", northwind.signInHostToApprove(idp, login, signedIn = false))
+        // From an approved sign-in page too (multi-step identity providers).
+        assertEquals("idp.northwind-sso.org", northwind.signInHostToApprove(idp, "https://sso.northwind.example/login", signedIn = false))
+        // Never once signed in: a link in a course is not a sign-in page.
+        assertNull(northwind.signInHostToApprove(idp, "https://learn.northwind.example/ultra/course", signedIn = true))
+        // Never from an unknown page, a blank page or no page.
+        assertNull(northwind.signInHostToApprove(idp, "https://evil.example/", signedIn = false))
+        assertNull(northwind.signInHostToApprove(idp, "about:blank", signedIn = false))
+        assertNull(northwind.signInHostToApprove(idp, null, signedIn = false))
+        // Never for a tested profile: PSB keeps its reviewed hosts.
+        assertNull(psb.signInHostToApprove(idp, "https://psbacademyedu.blackboard.com/", signedIn = false))
+        // Never for an unsafe target, an already allowed host, Collaborate or Blackboard's website.
+        listOf(
+            "http://idp.northwind-sso.org/",
+            "https://10.0.0.5/sso",
+            "https://user@idp.northwind-sso.org/",
+            "https://idp.northwind-sso.org:8443/",
+            "https://xn--idp-northwnd-9db.org/",
+            "https://login.microsoftonline.com/common",
+            "https://eu.bbcollab.com/collab/ui",
+            "https://www.blackboard.com/",
+            "javascript:alert(1)",
+        ).forEach { assertNull(it, northwind.signInHostToApprove(it, login, signedIn = false)) }
+    }
+
+    @Test
     fun collaborateOnlyInTheInstitutionsRegistredRegions() {
         assertEquals(BlackboardWebPolicy.Location.COLLABORATE, northwind.classify("https://au-lti.bbcollab.com/collab/ui/scheduler/recording"))
         // Contoso has no Collaborate region: Collaborate is blocked for it.

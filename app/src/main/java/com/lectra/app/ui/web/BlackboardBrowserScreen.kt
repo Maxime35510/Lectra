@@ -51,7 +51,6 @@ import com.lectra.app.institution.Institution
 import com.lectra.app.institution.InstitutionActions
 import com.lectra.app.institution.InstitutionEvidence
 import com.lectra.app.institution.InstitutionManager
-import com.lectra.app.institution.InstitutionUrl
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.BlackboardSessionViewModel
 import com.lectra.app.web.WebSessions
@@ -221,7 +220,8 @@ fun BlackboardBrowserScreen(
                                 // A short-lived child receives the target, but the
                                 // reviewed HTTPS URL is immediately moved into the
                                 // main WebView. It is never logged or persisted.
-                                val popup = WebSessions.createChild(context, parent)
+                                // Refused when the opener's profile cannot be read: never in another profile.
+                                val popup = WebSessions.createChild(context, parent) ?: return false
                                 popup.webViewClient = object : WebViewClient() {
                                     override fun shouldOverrideUrlLoading(
                                         child: WebView,
@@ -264,8 +264,12 @@ fun BlackboardBrowserScreen(
                                     // An institution the student added may sign in on its own identity
                                     // provider: the student decides, host by host, for this institution only.
                                     // A tested institution keeps its reviewed hosts only.
-                                    val host = InstitutionUrl.validSignInHost(request.url.host, live.learnHost, BuildConfig.DEBUG)
-                                        ?.takeIf { live.knownProfile == null && target.startsWith("https://") }
+                                    val host = policy.signInHostToApprove(
+                                        targetUrl = target,
+                                        currentUrl = view.url,
+                                        signedIn = sessionViewModel.state.value == com.lectra.app.web.BlackboardSessionState.CONNECTED,
+                                        allowTestDomains = BuildConfig.DEBUG,
+                                    )
                                     if (host != null) {
                                         pendingSignIn = host to target
                                         loading = false
