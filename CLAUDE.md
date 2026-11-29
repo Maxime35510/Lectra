@@ -58,8 +58,8 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
   build 60 on the phone) · 8 Live Classes & Schedule (with the intelligent
   calendar) · 9 Attendance Assistant · 10 Multi-University Support (brought
-  forward by the owner on 29 Nov 2026, branch `phase-10-multi-institution`,
-  docs/MULTI_INSTITUTION.md) · 11 Google Drive Production · 12 Reliability,
+  forward by the owner, done and merged 29 Nov 2026 in PR #8, Release build
+  71 on the phone, docs/MULTI_INSTITUTION.md) · 11 Google Drive Production · 12 Reliability,
   Security and Public Release.
 - Work on a dedicated branch per phase; never merge a PR without the owner's
   approval.

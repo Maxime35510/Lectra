@@ -148,8 +148,10 @@ opening Qwickly only; this must not block a release.
 
 **Brought forward by the owner on 29 November 2026, before Phases 8 and 9**
 (branch `phase-10-multi-institution`, [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md)).
-Status: implemented and tested on the owner's phone (PSB Academy real, other institutions
-with debug fixtures only); PR open, awaiting the owner's validation. Phases 8
+Status: **done**, validated by the owner for PSB Academy and the simulated
+environments, merged on 29 November 2026 (PR #8, `8888381`); Lectra Release
+build 71 installed on the owner's phone. Other institutions are tested with
+debug fixtures only and never announced as compatible. Phases 8
 and 9 are unchanged and not started.
 
 First-launch choice "PSB Academy — Tested institution" / "Other institution",
