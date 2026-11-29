@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0 (Lectra Release build 60), Phases 1 to 7 complete. Multi-institution support (Phase 10, brought forward) is in review on branch `phase-10-multi-institution`.**
+**Version 0.1.0 (Lectra Release build 60), Phases 1 to 7 complete. Multi-institution support (Phase 10, brought forward) is merged (Lectra Release build 71). Next phase awaits the owner's approval.**
 Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),

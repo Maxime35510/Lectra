@@ -1,16 +1,33 @@
 # Project status — 29 November 2026
 
-## Current phase: multi-institution support (Phase 10, brought forward)
+## Current phase: multi-institution support (Phase 10, brought forward) — done and merged
 
 The owner asked on 29 November 2026 for multi-institution support before
-Phases 8 and 9. Implemented on branch `phase-10-multi-institution` (PR to
-the default branch, **not merged**, awaiting the owner's approval). Lectra no
+Phases 8 and 9, validated it for PSB Academy and the simulated environments,
+and approved the merge: PR #8 was merged into the default branch
+`ccr-2e1548d9-9lgkvx` on 29 November 2026 (merge commit `8888381`). Lectra no
 longer depends on PSB Academy in its architecture; PSB Academy stays the only
 **tested** institution, every other one is shown *Not tested*. Details,
-evidence and limits: [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md).
+evidence and limits: [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md). The
+repository stays private. No other feature is started; the intelligent
+calendar (Phase 8 / FEATURE_BACKLOG §D4) will start in a new session after the
+owner's approval.
+
+### Release after the merge (29 November 2026)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Default branch clean, CI | Pass | Working tree clean at `8888381`; CI run on `8888381` green (lint, unit tests, debug and signed release APK) |
+| Signed release APK | Pass | `lectra-0.1.0-build71-8888381-release.apk`, versionCode 71, SHA-256 `b9128aa3…3418196` (matches `SHA256SUMS.txt`), certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
+| Update on the phone | Pass | `adb install -r` over Lectra Release (60 → 71), not uninstalled; first install date kept (25 Nov 2026); Lectra Debug untouched |
+| Migration of the Release data | Pass | Opened straight on Home (no institution choice, agreement not asked again): PSB Academy created and active, *Tested institution*; cold start 244 ms |
+| Accounts, files, preferences, history | Pass, compared on screen before and after | Downloads history identical (1 job); Google Drive account owner-account (default) and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off; theme *System*; Responsible Use Agreement accepted 29 Nov 2026; *Personal revision* section for PSB Academy present. Release is not debuggable, so its private files were compared through the interface, not by checksum |
+| Blackboard session (Release) | Unchanged: *Not connected* before and after | Its last use was 26 Nov, beyond Blackboard's ~3 h expiry; sign in again in the app when Release is used |
+| Lectra Debug after the tests | Clean | Fictitious institutions removed (their WebView profiles deleted); PSB Academy only, active and connected (`authenticated=true` after a restart) |
 
 | Item | Status | Evidence |
 |---|---|---|
+| Merged and released | Done | PR #8 (`8888381`); Lectra Release build 71 on the phone |
 | Institution Manager, profiles, registry, first-launch choice, Settings › Institution (add, change, edit, connect, reconnect, disconnect, remove) | Implemented, tested on the phone | MULTI_INSTITUTION.md §8 |
 | Migration of the PSB install | Tested on the owner's Lectra Debug | Catalog, 26 jobs, confirmations, Drive accounts, preferences and agreement byte-identical; Default WebView profile kept |
 | Session isolation (one WebView profile per institution) | Tested on the phone | Synthetic marker cookies: each profile sees only its own |
@@ -116,12 +133,11 @@ folder was saved for that account only; preferences restored afterwards.
 
 ## Next action
 
-0. Owner: review and test the multi-institution PR (`phase-10-multi-institution`)
-   on the phone, then approve or ask for changes. Nothing is merged before
-   that. In Lectra Debug, two fictitious institutions (*Northwind University*,
-   *Contoso Institute*) remain for trying the switch; remove them in
-   Settings when no longer needed. The regression test added one more
-   `recording_1` M4A in *My Drive/Lectra*, which can be deleted.
+0. Owner: sign in to Blackboard in Lectra Release (build 71) when it is
+   used; the multi-institution regression test left one more `recording_1`
+   M4A in *My Drive/Lectra* (owner's Drive, handled by the owner).
+1. Next session: the intelligent calendar (Phase 8, FEATURE_BACKLOG §D4),
+   after the owner's approval.
 
 1. Owner: sign in to Blackboard again in Lectra Release if it is used
    instead of Lectra Debug; check the GitHub and LinkedIn links once the
