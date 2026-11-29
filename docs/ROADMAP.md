@@ -19,8 +19,9 @@ assumed). Approved features without a phase yet are kept in
 | 5 | Local Whisper transcription, background processing | [PHASE_5.md](PHASE_5.md) |
 | 5.5 | Interface redesign, downloads manager | [PHASE_5_5.md](PHASE_5_5.md) |
 | 6 | Google Drive (development configuration) | [PHASE_6.md](PHASE_6.md) |
+| 7 | Blackboard Recording Engine (7.1–7.8), merged on 29 November 2026 (PR #6) | [PHASE_7.md](PHASE_7.md), [PHASE_7_3.md](PHASE_7_3.md) |
 
-## Phase 7: Blackboard Recording Engine (top priority)
+## Phase 7: Blackboard Recording Engine (done)
 
 Turn an accessible, authorized Blackboard recording into video, audio and/or
 a transcript, saved on the phone or in Google Drive.
@@ -39,10 +40,15 @@ a transcript, saved on the phone or in Google Drive.
   respecting Android limits, network preferences, free space, the Blackboard
   session and download permissions, never running the same job twice.
 
-Status: Phase 7 and 7.1 partially implemented; **Phase 7.2 (current)**: engine implemented and tested with synthetic media; real Collaborate download blocked by `canDownload = false`.
+Status: **done** (7.1–7.8), merged into the default branch on 29 November 2026
+(PR #6, `8a8ebb6`); Lectra Release build 60 installed on the owner's phone.
+Real PSB recordings are downloaded under PSB's personal-revision
+authorization (7.6). Collaborate's own download action stays unverified
+(`canDownload = false` on every recording of the account). Automatic
+processing of new recordings is rules only (not connected).
 See [PHASE_7.md](PHASE_7.md) and [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-### Phase 7.2: Recording Acquisition Engine (current, top priority)
+### Phase 7.2: Recording Acquisition Engine (accepted technically)
 
 The built-in download of recordings is the main reason Lectra exists. Target
 flow: Courses → select recordings → Video/Audio/Transcript → Phone/Drive/Both
@@ -72,8 +78,8 @@ reads only when needed, open modules and scroll kept, offline), one Google
 Drive folder per account in Settings, Blackboard session persistence
 checked (normal 3-hour inactivity expiry, no regression), integrity after
 resume. Details in [PHASE_7_3.md](PHASE_7_3.md). Phase 7.2 is accepted
-technically; the real Blackboard download stays a priority, blocked by
-`canDownload = false`.
+technically; at that date the real Blackboard download was blocked by
+`canDownload = false` (resolved for PSB by the 7.6 route).
 
 ### Phase 7.4 and 7.5: player source investigation and authorized discovery (28 November 2026)
 
@@ -98,8 +104,8 @@ institutions automatically. Tested end to end on real recordings
 
 Responsible Use Agreement at first launch, ETA after resumes, queue of
 several recordings, Drive Picker hint, review of access controls, logs, Git
-history and temporary files ([PHASE_7.md](PHASE_7.md) §7.7). PR #6 is then
-ready for the owner's approval.
+history and temporary files ([PHASE_7.md](PHASE_7.md) §7.7). PR #6 was merged
+on 29 November 2026.
 
 ### Phase 7.8: UX/UI and performance finish (implemented, 28 November 2026)
 

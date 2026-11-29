@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0, Phases 1 to 6 complete. Phase 7 (Blackboard Recording Engine) in progress.**
+**Version 0.1.0 (Lectra Release build 60), Phases 1 to 7 complete. Next phase (8) awaits the owner's approval.**
 Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
@@ -24,7 +24,7 @@ reached from Blackboard Learn (`psbacademyedu.blackboard.com`).
 | Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |
-| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings are queued at once and downloaded in the background (Phase 7.2), while the three observed PSB recordings remain blocked by Collaborate |
+| Courses: expandable modules, counts, search, refresh, NEW detection per account, statuses, multi-selection | Implemented; allowed recordings are queued at once and downloaded in the background (Phase 7.2); PSB recordings are allowed for personal revision (Phase 7.6) |
 | Settings: accounts, phone folder (system folder picker), temporary files, Wi-Fi only, charging only, notification sound, theme | Implemented (Phase 5.5) |
 | Blackboard sign-in, persistent session, in-app course browsing | Implemented (Phase 2) |
 | My Courses / My Recordings catalog, search, open in Collaborate player, recording selection | Implemented (Phase 3) |
