@@ -57,7 +57,7 @@ class Phase7RulesTest {
         assertNotEquals(a, ContentFingerprint.of(5_000_001, head, byteArrayOf(1, 2)))
         assertNotEquals(a, ContentFingerprint.of(5_000_000, head, byteArrayOf(1, 3)))
         assertTrue(a.matches(Regex("file:[0-9a-f]{32}")))
-        assertEquals("recording:0123456789abcdef:${"ab".repeat(16)}", DuplicateCheck.recording("0123456789abcdef", "AB".repeat(16)))
+        assertEquals("recording:0123456789abcdef:${"ab".repeat(16)}", DuplicateCheck.recording("psb-academy", "0123456789abcdef", "AB".repeat(16)))
     }
 
     @Test

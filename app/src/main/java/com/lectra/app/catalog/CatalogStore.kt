@@ -5,12 +5,14 @@ import java.io.File
 import java.util.Properties
 
 /**
- * One [CatalogSnapshot] file per Blackboard account in `files/catalog/`
- * (app-private, excluded from backups). Course names and recording titles
- * never leave the phone.
+ * One [CatalogSnapshot] file per Blackboard account of one institution, in
+ * that institution's own folder `files/institutions/<id>/catalog/`
+ * (app-private, excluded from backups): two institutions never share a
+ * catalog, an open-module list or a "last account". Course names and
+ * recording titles never leave the phone.
  */
-class CatalogStore(context: Context) {
-    private val dir = File(context.applicationContext.filesDir, "catalog")
+class CatalogStore(context: Context, institutionId: String) {
+    private val dir = com.lectra.app.institution.InstitutionManager.catalogDir(context, institutionId)
 
     /** Blocking: call off the main thread. */
     fun load(accountKey: String): CatalogSnapshot {

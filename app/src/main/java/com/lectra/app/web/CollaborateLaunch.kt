@@ -16,28 +16,30 @@ object CollaborateLaunch {
 
     enum class PageKind { LEARN_LAUNCH, RECORDING_LIST, OTHER }
 
-    fun learnLaunchUrl(courseId: String): String {
+    /** Learn's page holding the course's Collaborate recordings, on [policy]'s Learn host. */
+    fun learnLaunchUrl(policy: BlackboardWebPolicy, courseId: String): String {
         require(courseId.matches(Regex("_[0-9]+_1")))
-        return "https://${LectureLinks.BLACKBOARD_HOST}/ultra/courses/$courseId$LEARN_SUFFIX"
+        return "https://${policy.learnHost}/ultra/courses/$courseId$LEARN_SUFFIX"
     }
 
-    fun kind(url: String?): PageKind {
+    fun kind(url: String?, policy: BlackboardWebPolicy): PageKind {
         val uri = url?.let { runCatching { URI(it) }.getOrNull() } ?: return PageKind.OTHER
         if (!uri.scheme.equals("https", true)) return PageKind.OTHER
+        val host = uri.host?.lowercase() ?: return PageKind.OTHER
         return when {
-            uri.host == LectureLinks.BLACKBOARD_HOST && uri.path?.endsWith(LEARN_SUFFIX) == true -> PageKind.LEARN_LAUNCH
-            uri.host == BlackboardWebPolicy.COLLABORATE_LTI_HOST && uri.path == LIST_PATH -> PageKind.RECORDING_LIST
+            host == policy.learnHost && uri.path?.endsWith(LEARN_SUFFIX) == true -> PageKind.LEARN_LAUNCH
+            host in policy.ltiHosts && uri.path == LIST_PATH -> PageKind.RECORDING_LIST
             else -> PageKind.OTHER
         }
     }
 
-    /** The course of a Learn launch page, or null. */
-    fun launchCourse(url: String?): String? = runCatching {
+    /** The course of a Learn launch page of [policy]'s institution, or null. */
+    fun launchCourse(url: String?, policy: BlackboardWebPolicy): String? = runCatching {
         val uri = URI(url)
-        if (uri.host != LectureLinks.BLACKBOARD_HOST) null else COURSE_IN_PATH.find(uri.path.orEmpty())?.groupValues?.get(1)
+        if (uri.host?.lowercase() != policy.learnHost) null else COURSE_IN_PATH.find(uri.path.orEmpty())?.groupValues?.get(1)
     }.getOrNull()
 
-    fun isRecordingList(url: String?): Boolean = kind(url) == PageKind.RECORDING_LIST
+    fun isRecordingList(url: String?, policy: BlackboardWebPolicy): Boolean = kind(url, policy) == PageKind.RECORDING_LIST
 
     /**
      * Promotes Learn's Collaborate iframe to the page once it exists. Safe to
@@ -50,19 +52,19 @@ object CollaborateLaunch {
   if (f && f.src) { window.__lectraPromoted = true; location.assign(f.src); return 'go'; }
   return 'wait'; })()"""
 
-    private const val PLAYER_HOST = "au.bbcollab.com"
     private val PLAYER_LOAD = Regex("^/collab/ui/session/playback/load/([a-fA-F0-9]{32})$")
 
-    /** Recording ID of a player address (`au.bbcollab.com/collab/ui/session/playback/load/<id>`), or null. Its token is never read. */
-    fun playerRecordingId(url: String?): String? = runCatching {
+    /** Recording ID of a player address (`<region>.bbcollab.com/collab/ui/session/playback/load/<id>`) of [policy]'s regions, or null. Its token is never read. */
+    fun playerRecordingId(url: String?, policy: BlackboardWebPolicy): String? = runCatching {
         val uri = URI(url)
-        if (!uri.scheme.equals("https", true) || uri.host != PLAYER_HOST) null else PLAYER_LOAD.find(uri.path.orEmpty())?.groupValues?.get(1)?.lowercase()
+        if (!uri.scheme.equals("https", true) || uri.host?.lowercase() !in policy.playerHosts) null
+        else PLAYER_LOAD.find(uri.path.orEmpty())?.groupValues?.get(1)?.lowercase()
     }.getOrNull()
 
-    /** Collaborate's player page (after its load address). */
-    fun isPlayerPage(url: String?): Boolean = runCatching {
+    /** Collaborate's player page (after its load address), in one of [policy]'s regions. */
+    fun isPlayerPage(url: String?, policy: BlackboardWebPolicy): Boolean = runCatching {
         val uri = URI(url)
-        uri.scheme.equals("https", true) && uri.host == PLAYER_HOST && uri.path.orEmpty().startsWith("/collab/ui/session/playback")
+        uri.scheme.equals("https", true) && uri.host?.lowercase() in policy.playerHosts && uri.path.orEmpty().startsWith("/collab/ui/session/playback")
     }.getOrDefault(false)
 
     /**

@@ -6,23 +6,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BlackboardWebPolicyTest {
+    private val policy = com.lectra.app.institution.TestInstitutions.PSB_POLICY
+
     @Test
     fun `allows only reviewed top-level hosts over https`() {
         assertEquals(
             BlackboardWebPolicy.Location.BLACKBOARD,
-            BlackboardWebPolicy.classify("https://psbacademyedu.blackboard.com/ultra/course"),
+            policy.classify("https://psbacademyedu.blackboard.com/ultra/course"),
         )
         assertEquals(
             BlackboardWebPolicy.Location.COLLABORATE,
-            BlackboardWebPolicy.classify("https://au.bbcollab.com/collab/ui/session/playback/load/id"),
+            policy.classify("https://au.bbcollab.com/collab/ui/session/playback/load/id"),
         )
         assertEquals(
             BlackboardWebPolicy.Location.COLLABORATE,
-            BlackboardWebPolicy.classify("https://au-lti.bbcollab.com/collab/ui/scheduler/recording"),
+            policy.classify("https://au-lti.bbcollab.com/collab/ui/scheduler/recording"),
         )
         assertEquals(
-            BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION,
-            BlackboardWebPolicy.classify("https://login.microsoftonline.com/common/oauth2/authorize"),
+            BlackboardWebPolicy.Location.SIGN_IN,
+            policy.classify("https://login.microsoftonline.com/common/oauth2/authorize"),
         )
     }
 
@@ -38,14 +40,14 @@ class BlackboardWebPolicyTest {
             "file:///data/local/file",
         )
         blocked.forEach { url ->
-            assertFalse(url, BlackboardWebPolicy.isAllowedTopLevelNavigation(url))
+            assertFalse(url, policy.isAllowedTopLevelNavigation(url))
         }
     }
 
     @Test
     fun `allows the exact institution and Microsoft hosts regardless of host case`() {
         assertTrue(
-            BlackboardWebPolicy.isAllowedTopLevelNavigation(
+            policy.isAllowedTopLevelNavigation(
                 "https://LOGIN.MICROSOFTONLINE.COM/common/",
             ),
         )
@@ -54,22 +56,22 @@ class BlackboardWebPolicyTest {
     @Test
     fun `recognizes authenticated Learn routes without inspecting query data`() {
         assertTrue(
-            BlackboardWebPolicy.isAuthenticatedLearnPage(
+            policy.isAuthenticatedLearnPage(
                 "https://psbacademyedu.blackboard.com/ultra/course?ignored=secret",
             ),
         )
         assertTrue(
-            BlackboardWebPolicy.isAuthenticatedLearnPage(
+            policy.isAuthenticatedLearnPage(
                 "https://psbacademyedu.blackboard.com/ultra/stream",
             ),
         )
         assertFalse(
-            BlackboardWebPolicy.isAuthenticatedLearnPage(
+            policy.isAuthenticatedLearnPage(
                 "https://psbacademyedu.blackboard.com/",
             ),
         )
         assertFalse(
-            BlackboardWebPolicy.isAuthenticatedLearnPage(
+            policy.isAuthenticatedLearnPage(
                 "https://psbacademyedu.blackboard.com.evil.example/ultra/course",
             ),
         )

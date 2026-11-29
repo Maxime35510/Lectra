@@ -5,12 +5,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.lectra.app.institution.Institution
 import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.web.WebSessions
 import com.lectra.app.web.CollaborateLaunch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -38,12 +38,14 @@ import kotlin.coroutines.resume
 object CollaboratePlayerSource {
     private const val TIMEOUT_MS = 90_000L
 
-    suspend fun request(context: Context, courseId: String, recordingId: String): DiscoveryResult {
+    suspend fun request(context: Context, institution: Institution, courseId: String, recordingId: String): DiscoveryResult {
+        // Only an institution with a written authorization has player media hosts at all.
+        if (InstitutionPolicies.forInstitution(institution) == null) return DiscoveryResult.Denied
         require(recordingId.matches(Regex("[a-fA-F0-9]{32}")))
         require(courseId.matches(Regex("_[0-9]+_1")))
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
-                val session = PlayerSession(context.applicationContext, courseId, recordingId.lowercase()) { result ->
+                val session = PlayerSession(context.applicationContext, institution, courseId, recordingId.lowercase()) { result ->
                     if (continuation.isActive) continuation.resume(result)
                 }
                 continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { session.close() } }
@@ -94,6 +96,7 @@ object CollaboratePlayerSource {
 @SuppressLint("SetJavaScriptEnabled")
 private class PlayerSession(
     private val context: Context,
+    private val institution: Institution,
     private val courseId: String,
     private val recordingId: String,
     private val onResult: (DiscoveryResult) -> Unit,
@@ -101,6 +104,7 @@ private class PlayerSession(
     private val handler = Handler(Looper.getMainLooper())
     private var view: WebView? = null
     private var done = false
+    private val policy = BlackboardWebPolicy(institution)
     private var lastLocation = BlackboardWebPolicy.Location.BLACKBOARD
     private var lastLearnAuthenticated = false
     private var clicks = 0
@@ -108,7 +112,7 @@ private class PlayerSession(
     private var rowChecked = false
 
     fun start(timeoutMs: Long) {
-        val web = WebView(context)
+        val web = WebSessions.create(context, institution)
         view = web
         web.measure(
             View.MeasureSpec.makeMeasureSpec(WIDTH, View.MeasureSpec.EXACTLY),
@@ -116,52 +120,49 @@ private class PlayerSession(
         )
         web.layout(0, 0, WIDTH, HEIGHT)
         web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             // Collaborate opens its player with window.open() after Watch now;
             // with a single window, that address loads in this same WebView.
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
-            safeBrowsingEnabled = true
-            mediaPlaybackRequiresUserGesture = true
             userAgentString = DESKTOP_USER_AGENT
         }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         // No file is ever accepted from a download prompt in this session.
         web.setDownloadListener { _, _, _, _, _ -> }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
-                val player = CollaborateLaunch.playerRecordingId(url)
+                val player = CollaborateLaunch.playerRecordingId(url, policy)
                 if (player != null && player != recordingId) {
                     // The player opened for another recording: never take its media.
                     finish(DiscoveryResult.NoAnswer)
                     return true
                 }
-                return !BlackboardWebPolicy.isAllowedTopLevelNavigation(url)
+                return !policy.isAllowedTopLevelNavigation(url)
             }
 
             override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                if (CollaborateLaunch.isPlayerPage(url)) view.evaluateJavascript(CollaboratePlayerSource.MEDIA_SCRIPT, null)
+                if (CollaborateLaunch.isPlayerPage(url, policy)) view.evaluateJavascript(CollaboratePlayerSource.MEDIA_SCRIPT, null)
             }
 
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (CollaborateLaunch.isPlayerPage(url)) view.evaluateJavascript(CollaboratePlayerSource.MEDIA_SCRIPT, null)
+                if (CollaborateLaunch.isPlayerPage(url, policy)) view.evaluateJavascript(CollaboratePlayerSource.MEDIA_SCRIPT, null)
+            }
+
+            // The renderer crashed or was killed for memory: never let it take Lectra down.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                handler.post { finish(DiscoveryResult.NoAnswer) }
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (done) return
-                lastLocation = BlackboardWebPolicy.classify(url)
-                lastLearnAuthenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
+                lastLocation = policy.classify(url)
+                lastLearnAuthenticated = policy.isAuthenticatedLearnPage(url)
             }
         }
         handler.postDelayed({ finish(if (signedOut()) DiscoveryResult.SignedOut else DiscoveryResult.NoAnswer) }, timeoutMs)
-        web.loadUrl(CollaborateLaunch.learnLaunchUrl(courseId))
+        web.loadUrl(CollaborateLaunch.learnLaunchUrl(policy, courseId))
         handler.postDelayed(::follow, POLL_MS)
     }
 
@@ -171,13 +172,13 @@ private class PlayerSession(
         if (done) return
         val url = web.url
         when {
-            CollaborateLaunch.isPlayerPage(url) -> {
-                if (CollaborateLaunch.playerRecordingId(url).let { it != null && it != recordingId }) return finish(DiscoveryResult.NoAnswer)
+            CollaborateLaunch.isPlayerPage(url, policy) -> {
+                if (CollaborateLaunch.playerRecordingId(url, policy).let { it != null && it != recordingId }) return finish(DiscoveryResult.NoAnswer)
                 web.evaluateJavascript(CollaboratePlayerSource.MEDIA_SCRIPT) { raw -> onMedia(raw) }
             }
-            CollaborateLaunch.kind(url) == CollaborateLaunch.PageKind.LEARN_LAUNCH ->
+            CollaborateLaunch.kind(url, policy) == CollaborateLaunch.PageKind.LEARN_LAUNCH ->
                 web.evaluateJavascript(CollaborateLaunch.PROMOTE_FRAME_SCRIPT, null)
-            CollaborateLaunch.isRecordingList(url) -> onList(web)
+            CollaborateLaunch.isRecordingList(url, policy) -> onList(web)
         }
         handler.postDelayed(::follow, POLL_MS)
     }
@@ -215,7 +216,7 @@ private class PlayerSession(
             value.startsWith("src:") -> {
                 val src = value.removePrefix("src:")
                 view?.evaluateJavascript(CollaboratePlayerSource.STOP_SCRIPT, null)
-                if (DownloadHosts.isPlayerMp4(src)) {
+                if (DownloadHosts.isPlayerMp4(src, institution)) {
                     finish(DiscoveryResult.Found(AuthorizedSource(src, DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK)))
                 } else {
                     finish(DiscoveryResult.Refused("Collaborate's player did not provide a plain recording file, so Lectra will not download it."))
@@ -225,7 +226,7 @@ private class PlayerSession(
     }
 
     private fun signedOut(): Boolean =
-        lastLocation == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
+        lastLocation == BlackboardWebPolicy.Location.SIGN_IN ||
             (lastLocation == BlackboardWebPolicy.Location.BLACKBOARD && !lastLearnAuthenticated)
 
     private fun finish(result: DiscoveryResult) {

@@ -70,9 +70,12 @@ class DriveActions(
 @Composable
 fun SettingsScreen(
     viewModel: SettingsViewModel,
+    /** Remembered institutions and the active one. */
+    institutions: com.lectra.app.institution.InstitutionRegistry,
     sessionState: BlackboardSessionState,
     onConnectBlackboard: () -> Unit,
-    onDisconnectBlackboard: () -> Unit,
+    /** The active institution was signed out from Settings. */
+    onBlackboardSignedOut: () -> Unit,
     drive: DriveUiState,
     driveActions: DriveActions,
 ) {
@@ -82,7 +85,6 @@ fun SettingsScreen(
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) viewModel.onFolderPicked(uri)
     }
-    var confirmDisconnect by remember { mutableStateOf(false) }
     var confirmDriveDisconnect by remember { mutableStateOf<String?>(null) }
     confirmDriveDisconnect?.let { email ->
         AlertDialog(
@@ -99,17 +101,6 @@ fun SettingsScreen(
         )
     }
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
-    val signedIn = sessionState == BlackboardSessionState.CONNECTED || sessionState == BlackboardSessionState.SAVED
-
-    if (confirmDisconnect) {
-        AlertDialog(
-            onDismissRequest = { confirmDisconnect = false },
-            title = { Text("Disconnect Blackboard?") },
-            text = { Text("You will need to sign in again to browse your courses. Your files and history are kept.") },
-            confirmButton = { TextButton(onClick = { confirmDisconnect = false; onDisconnectBlackboard() }) { Text("Disconnect") } },
-            dismissButton = { TextButton(onClick = { confirmDisconnect = false }) { Text("Cancel") } },
-        )
-    }
 
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings)) }) }) { padding ->
         Column(
@@ -123,15 +114,18 @@ fun SettingsScreen(
                 }
             }
 
+            com.lectra.app.ui.institution.InstitutionSection(
+                registry = institutions,
+                sessionState = sessionState,
+                onConnect = onConnectBlackboard,
+                onSignedOut = onBlackboardSignedOut,
+            )
+
             SectionHeader("Accounts")
             RowGroup {
-                ListRow("Blackboard", subtitle = sessionText(sessionState), icon = R.drawable.ic_school) {
-                    if (signedIn) TextButton(onClick = { confirmDisconnect = true }) { Text("Disconnect") }
-                    else TextButton(onClick = onConnectBlackboard) { Text("Connect") }
-                }
-                drive.accounts.accounts.forEach { account ->
+                drive.accounts.accounts.forEachIndexed { index, account ->
                     val active = account.email.equals(drive.accounts.active, ignoreCase = true)
-                    Divider()
+                    if (index > 0) Divider()
                     ListRow(
                         if (drive.simulated) "Google Drive (simulated)" else "Google Drive",
                         subtitle = com.lectra.app.util.EmailDisplay.wrappable(account.email) +
@@ -141,7 +135,7 @@ fun SettingsScreen(
                         onClick = if (active) null else ({ driveActions.setActive(account.email) }),
                     ) { TextButton(onClick = { confirmDriveDisconnect = account.email }) { Text("Disconnect") } }
                 }
-                Divider()
+                if (drive.accounts.accounts.isNotEmpty()) Divider()
                 ListRow(
                     if (drive.accounts.accounts.isEmpty()) "Connect Google Drive" else "Add another Google account",
                     subtitle = "Access only to the files Lectra creates or you pick",
@@ -151,7 +145,7 @@ fun SettingsScreen(
                 )
             }
 
-            PersonalUseSection()
+            PersonalUseSection(institutions.active)
 
             SectionHeader("Storage")
             RowGroup {
@@ -290,25 +284,16 @@ fun SettingsScreen(
 @Composable
 private fun Divider() = HorizontalDivider(Modifier.padding(start = 56.dp))
 
-private fun sessionText(state: BlackboardSessionState) = when (state) {
-    BlackboardSessionState.SAVED -> "Session saved"
-    BlackboardSessionState.CHECKING -> "Checking…"
-    BlackboardSessionState.AUTHENTICATING -> "Signing in…"
-    BlackboardSessionState.CONNECTED -> "Connected"
-    BlackboardSessionState.EXPIRED -> "Session expired"
-    BlackboardSessionState.ERROR -> "Could not be reached"
-    BlackboardSessionState.NOT_CHECKED, BlackboardSessionState.SIGNED_OUT -> "Not connected"
-}
-
 /**
  * Phase 7.6: the student's confirmations for the institution's personal-use
  * route, with a way to withdraw them (queued jobs of that route then stop
- * before downloading). Shown only for an institution that has such a policy.
+ * before downloading). Shown only when the active institution has such a
+ * policy of its own (never another institution's).
  */
 @Composable
-private fun PersonalUseSection() {
+private fun PersonalUseSection(institution: com.lectra.app.institution.Institution?) {
     val context = LocalContext.current
-    val policy = remember { com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST) } ?: return
+    val policy = remember(institution) { com.lectra.app.acquisition.InstitutionPolicies.forInstitution(institution) } ?: return
     val changes by com.lectra.app.acquisition.PersonalUseStore.changes.collectAsStateWithLifecycle()
     var summary by remember { mutableStateOf<Pair<Long?, Int>?>(null) }
     val scope = rememberCoroutineScope()

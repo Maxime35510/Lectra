@@ -16,16 +16,18 @@ class LectureLinkTest {
     private val collabBase = "https://au.bbcollab.com/collab/ui/session/playback/load/$recordingId"
 
     private fun problemOf(input: String): Problem? =
-        (LectureLinks.validate(input) as? Result.Invalid)?.problem
+        (LectureLinks.validate(input, psb) as? Result.Invalid)?.problem
 
-    private fun validOf(input: String): Result.Valid = LectureLinks.validate(input) as Result.Valid
+    private fun validOf(input: String): Result.Valid = LectureLinks.validate(input, psb) as Result.Valid
+
+    private val psb = com.lectra.app.institution.TestInstitutions.PSB.linkHosts
 
     // ---- Blackboard Learn ----
 
     @Test
     fun `accepts a normal Blackboard Ultra course link`() {
         val url = "https://psbacademyedu.blackboard.com/ultra/courses/_12345_1/outline"
-        assertEquals(Result.Valid(LectureLink.BlackboardLearn(url)), LectureLinks.validate(url))
+        assertEquals(Result.Valid(LectureLink.BlackboardLearn(url)), LectureLinks.validate(url, psb))
     }
 
     @Test

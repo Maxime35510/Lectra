@@ -25,6 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 data class BlackboardCatalogState(
+    /** The active institution: Courses shows only its catalog, read in its own WebView profile. */
+    val institution: com.lectra.app.institution.Institution? = null,
     /** Hashed key of the signed-in Blackboard account; null until the course list was read. */
     val accountKey: String? = null,
     val snapshot: CatalogSnapshot = CatalogSnapshot(),
@@ -70,31 +72,36 @@ data class BlackboardCatalogState(
 }
 
 /**
- * Courses tab: a local, per-account cache of the Blackboard catalog read
- * through Blackboard's own pages (no unofficial API), with NEW detection.
+ * Courses tab: a local, per-institution and per-account cache of the
+ * Blackboard catalog read through Blackboard's own pages (no unofficial API),
+ * with NEW detection. When the active institution changes, the catalog of the
+ * new one is shown; nothing of the previous institution's catalog is kept in
+ * the state.
  */
 class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(application) {
-    private val store = CatalogStore(application)
+    /** Store of the active institution; null while no institution is chosen. */
+    private var store: CatalogStore? = null
     private val _state = MutableStateFlow(BlackboardCatalogState())
     val state: StateFlow<BlackboardCatalogState> = _state.asStateFlow()
 
-    /** Completed once the saved catalog was read from disk (or found absent). */
-    private val cacheReady = CompletableDeferred<Unit>()
+    /** Completed once the saved catalog of the active institution was read from disk (or found absent). */
+    private var cacheReady = CompletableDeferred<Unit>()
     private var coursesAttemptAt: Long? = null
     private val moduleAttemptAt = mutableMapOf<String, Long>()
 
     init {
         viewModelScope.launch {
-            // Show the last account's cached catalog at once; a later read confirms the account.
-            val cached = withContext(Dispatchers.IO) {
-                store.deleteUnidentified()
-                store.lastAccount()?.let { Triple(it, store.load(it), store.loadExpanded(it)) }
+            com.lectra.app.institution.InstitutionManager.ensureLoaded(application)
+            com.lectra.app.institution.InstitutionManager.state.collect { registry ->
+                val active = registry?.active
+                val current = _state.value.institution
+                if (active?.id == current?.id) {
+                    // Same institution (renamed, platform recorded): keep its catalog.
+                    if (active != current) _state.update { it.copy(institution = active) }
+                } else {
+                    switchTo(active)
+                }
             }
-            if (cached != null && _state.value.accountKey == null) {
-                _state.update { it.copy(accountKey = cached.first, snapshot = cached.second, expanded = cached.third) }
-            }
-            CatalogPerf.event("saved catalog ready: ${_state.value.snapshot.courses.size} modules")
-            cacheReady.complete(Unit)
         }
         viewModelScope.launch(Dispatchers.IO) {
             val simulated = AcquisitionEnvironment.simulated(application)?.catalog(application)
@@ -104,21 +111,47 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             JobRepository.get(application).jobs.collect { jobs -> _state.update { it.copy(jobs = jobs) } }
         }
         viewModelScope.launch {
-            // Recomputed when the account changes or a confirmation is saved or withdrawn.
+            // Recomputed when the institution or account changes, or a confirmation is saved or withdrawn.
+            // Only the active institution's own written authorization can apply (never inherited).
             kotlinx.coroutines.flow.combine(
                 com.lectra.app.acquisition.PersonalUseStore.changes,
-                _state.map { it.accountKey }.distinctUntilChanged(),
-            ) { _, key -> key }.collect { key ->
+                _state.map { it.institution to it.accountKey }.distinctUntilChanged(),
+            ) { _, pair -> pair }.collect { (institution, key) ->
                 val access = withContext(Dispatchers.IO) {
                     com.lectra.app.acquisition.PersonalUseStore.access(
                         application,
-                        com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST),
+                        com.lectra.app.acquisition.InstitutionPolicies.forInstitution(institution),
                         key,
                     )
                 }
-                _state.update { it.copy(access = access) }
+                if (_state.value.institution?.id == institution?.id) _state.update { it.copy(access = access) }
             }
         }
+    }
+
+    /** Shows [institution]'s own saved catalog (last account) at once; a later read confirms the account. */
+    private suspend fun switchTo(institution: com.lectra.app.institution.Institution?) {
+        val ready = CompletableDeferred<Unit>()
+        cacheReady = ready
+        coursesAttemptAt = null
+        moduleAttemptAt.clear()
+        val app = getApplication<Application>()
+        val next = institution?.let { CatalogStore(app, it.id) }
+        store = next
+        _state.update {
+            BlackboardCatalogState(institution = institution, jobs = it.jobs, simulated = it.simulated)
+        }
+        val cached = next?.let { s ->
+            withContext(Dispatchers.IO) {
+                s.deleteUnidentified()
+                s.lastAccount()?.let { Triple(it, s.load(it), s.loadExpanded(it)) }
+            }
+        }
+        if (cached != null && store === next && _state.value.accountKey == null) {
+            _state.update { it.copy(accountKey = cached.first, snapshot = cached.second, expanded = cached.third) }
+        }
+        CatalogPerf.event("saved catalog ready: ${_state.value.snapshot.courses.size} modules")
+        ready.complete(Unit)
     }
 
     fun loadingCourses() {
@@ -159,13 +192,19 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
 
     fun saveScroll(index: Int, offset: Int) = _state.update { it.copy(scrollIndex = index, scrollOffset = offset) }
 
-    /** Course list read from "My Courses". [identity] (Blackboard user ID) separates accounts and is only hashed. */
-    fun coursesLoaded(courses: List<BlackboardCourse>, identity: String?) {
+    /**
+     * Course list read from "My Courses" of [institutionId]. [identity]
+     * (Blackboard user ID) separates accounts and is only hashed. A result for
+     * an institution that is no longer active is dropped.
+     */
+    fun coursesLoaded(institutionId: String, courses: List<BlackboardCourse>, identity: String?) {
         CatalogPerf.end("courses", "courses list read (${courses.size} modules)")
+        if (_state.value.institution?.id != institutionId) return
         val key = AccountKey.of(identity)
+        val target = store ?: return
         viewModelScope.launch {
             val current = _state.value
-            val stored = if (current.accountKey != key && AccountKey.isKnown(key)) withContext(Dispatchers.IO) { store.load(key) } else null
+            val stored = if (current.accountKey != key && AccountKey.isKnown(key)) withContext(Dispatchers.IO) { target.load(key) } else null
             val base = AccountKey.baseSnapshot(current.accountKey, current.snapshot, key) { stored ?: com.lectra.app.catalog.CatalogSnapshot() }
             val snapshot = NewRecordings.applyCourses(base, courses, System.currentTimeMillis())
             _state.update {
@@ -185,8 +224,9 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         _state.update { it.copy(loadingModule = courseId, webCourse = courseId, error = false) }
     }
 
-    fun recordingsLoaded(courseId: String, recordings: List<BlackboardRecording>) {
+    fun recordingsLoaded(institutionId: String, courseId: String, recordings: List<BlackboardRecording>) {
         CatalogPerf.end("module", "module read (${recordings.size} recordings)")
+        if (_state.value.institution?.id != institutionId) return
         _state.update {
             it.copy(
                 snapshot = NewRecordings.applyScan(it.snapshot, courseId, recordings, System.currentTimeMillis()),
@@ -274,6 +314,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
 
     private fun persistExpanded() {
         val s = _state.value
+        val store = store ?: return
         val key = s.accountKey ?: return
         val ids = s.expanded.filterNot(s::isSimulated).toSet()
         viewModelScope.launch(Dispatchers.IO) { runCatching { store.saveExpanded(key, ids) } }
@@ -281,6 +322,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
 
     private fun persist() {
         val s = _state.value
+        val store = store ?: return
         val key = s.accountKey ?: return
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {

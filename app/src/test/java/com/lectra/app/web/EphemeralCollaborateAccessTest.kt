@@ -11,14 +11,15 @@ class EphemeralCollaborateAccessTest {
     private val redacted =
         "https://au.bbcollab.com/collab/ui/session/playback/load/$recordingId"
     private val syntheticToken = "synthetic.header.signature"
+    private val psb = com.lectra.app.institution.TestInstitutions.PSB.linkHosts
 
     @Test
     fun `temporary token is held once outside display state`() {
         val holder = EphemeralCollaborateAccess()
-        assertTrue(holder.capture("$redacted?authToken=$syntheticToken"))
+        assertTrue(holder.capture("$redacted?authToken=$syntheticToken", psb))
         assertFalse(holder.toString().contains(syntheticToken))
 
-        val link = LectureLink.CollaborateRecording(LectureLinks.COLLABORATE_HOST, recordingId)
+        val link = LectureLink.CollaborateRecording("au.bbcollab.com", recordingId)
         assertEquals("$redacted?authToken=$syntheticToken", holder.consume(link))
         assertNull(holder.consume(link))
     }
@@ -26,10 +27,10 @@ class EphemeralCollaborateAccessTest {
     @Test
     fun `does not retain token-like data from unapproved links`() {
         val holder = EphemeralCollaborateAccess()
-        assertFalse(holder.capture("https://evil.example/?authToken=$syntheticToken"))
+        assertFalse(holder.capture("https://evil.example/?authToken=$syntheticToken", psb))
         assertNull(
             holder.consume(
-                LectureLink.CollaborateRecording(LectureLinks.COLLABORATE_HOST, recordingId),
+                LectureLink.CollaborateRecording("au.bbcollab.com", recordingId),
             ),
         )
     }

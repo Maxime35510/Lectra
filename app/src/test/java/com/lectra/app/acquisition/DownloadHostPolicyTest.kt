@@ -8,7 +8,8 @@ import org.junit.Test
 
 /** Synthetic URLs only: no real signature, token or recording path. */
 class DownloadHostPolicyTest {
-    private val collaborate = DownloadHosts.forRoute(DownloadRoute.PROVIDER_DOWNLOAD_ACTION)
+    private val psbInstitution = com.lectra.app.institution.TestInstitutions.PSB
+    private val collaborate = DownloadHosts.forRoute(DownloadRoute.PROVIDER_DOWNLOAD_ACTION, psbInstitution)
 
     @Test
     fun collaborateDownloadAllowsItsHostsAndRecordingCdn() {
@@ -41,12 +42,12 @@ class DownloadHostPolicyTest {
     @Test
     fun institutionRouteAllowsOnlyItsProfileHosts() {
         // PSB has no confirmed institution-published recording file: nothing is allowed.
-        val psb = DownloadHosts.forRoute(DownloadRoute.INSTITUTION_PUBLISHED_FILE)
+        val psb = DownloadHosts.forRoute(DownloadRoute.INSTITUTION_PUBLISHED_FILE, psbInstitution)
         assertFalse(psb.allows("https://psbacademyedu.blackboard.com/file.mp4"))
         assertFalse(psb.allows("https://ultra-au-prod-sms.cloudfront.cdn.bbcollab.com/content/a.mp4"))
 
         val profile = InstitutionDownloadProfile("example", setOf("media.example.test"))
-        val policy = DownloadHosts.forRoute(DownloadRoute.INSTITUTION_PUBLISHED_FILE, profile)
+        val policy = profile.policy
         assertTrue(policy.allows("https://media.example.test/lecture.mp4"))
         assertFalse(policy.allows("https://other.example.test/lecture.mp4"))
         assertFalse(policy.allows("https://media.example.test.evil.test/lecture.mp4"))

@@ -4,19 +4,20 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.lectra.app.institution.Institution
+import com.lectra.app.institution.InstitutionEvidence
 
 /**
- * Checks a stored Blackboard session once at launch, so Home shows the real
- * state. It loads Blackboard's own "My Courses" page in an off-screen WebView
- * with the same rules as the visible browser (host allowlist, HTTPS only, no
- * JavaScript bridge) and reads only the URL where navigation settles: an Ultra
- * route proves the session, a sign-in page means it expired. Nothing is read
- * from the page.
+ * Checks the active institution's stored Blackboard session (at launch and
+ * after a switch), so Home shows the real state. It loads the institution's
+ * own "My Courses" page in an off-screen WebView of the institution's profile,
+ * with the same rules as the visible browser (the institution's host
+ * allowlist, HTTPS only, no JavaScript bridge) and reads only the URL where
+ * navigation settles: an authenticated Learn route proves the session, a
+ * sign-in page means it expired. Nothing is read from the page.
  */
 class SessionProbe(private val session: BlackboardSessionViewModel) {
     private val handler = Handler(Looper.getMainLooper())
@@ -24,33 +25,40 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
     private var pendingSignedOut = Runnable {}
     private var reported = false
 
-    /** True when Blackboard cookies exist (their values are never read or exported). */
-    fun hasStoredSession(): Boolean =
-        runCatching { !CookieManager.getInstance().getCookie("https://${LectureLinks.BLACKBOARD_HOST}").isNullOrBlank() }.getOrDefault(false)
+    /** Institution being checked; reports for another (older) check are ignored. */
+    var institutionId: String? = null
+        private set
+    private var current: Institution? = null
+
+    /** True when [institution]'s profile holds Blackboard cookies (their values are never read or exported). */
+    fun hasStoredSession(institution: Institution, sharedOwner: String?): Boolean = WebSessions.hasStoredSession(institution, sharedOwner)
 
     @SuppressLint("SetJavaScriptEnabled")
-    fun start(context: Context) {
-        if (webView != null) return
+    fun start(context: Context, institution: Institution) {
+        if (webView != null) stop()
         reported = false
-        val view = WebView(context)
+        institutionId = institution.id
+        current = institution
+        val policy = BlackboardWebPolicy(institution)
+        val app = context.applicationContext
+        // Blackboard Ultra only routes to its pages with JavaScript.
+        val view = WebSessions.create(context, institution)
         webView = view
-        view.settings.apply {
-            // Blackboard Ultra only routes to its pages with JavaScript.
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            javaScriptCanOpenWindowsAutomatically = false
-            safeBrowsingEnabled = true
-        }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !BlackboardWebPolicy.isAllowedTopLevelNavigation(request.url.toString())
+                request.isForMainFrame && !policy.isAllowedTopLevelNavigation(request.url.toString())
+
+            // The renderer crashed or was killed for memory: the check ends without an answer.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                handler.post { finish(session::onProbeInconclusive) }
+                return true
+            }
 
             override fun onPageFinished(view: WebView, url: String) {
-                val location = BlackboardWebPolicy.classify(url)
-                val authenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
+                val location = policy.classify(url)
+                val platform = policy.authenticatedPlatform(url)
+                val authenticated = platform != null
+                if (platform != null) InstitutionEvidence.onAuthenticatedPage(app, institution, platform)
                 // Conclude on the page where navigation settles: Ultra first loads its
                 // page shell and only then redirects to sign-in when the session
                 // expired, and sign-in pages may be a step of a silent single sign-on.
@@ -62,7 +70,7 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
                         when {
                             authenticated -> session.onPageFinished(location, true)
                             location == BlackboardWebPolicy.Location.BLOCKED -> session.onError()
-                            location == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION -> session.onAuthenticationFailure()
+                            location == BlackboardWebPolicy.Location.SIGN_IN -> session.onAuthenticationFailure()
                             else -> session.onPageFinished(location, false)
                         }
                     }
@@ -72,7 +80,7 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
         }
         session.onNavigationStarted(BlackboardWebPolicy.Location.BLACKBOARD)
         handler.postDelayed({ finish(session::onProbeInconclusive) }, TIMEOUT_MS)
-        view.loadUrl(BlackboardWebPolicy.BLACKBOARD_COURSES)
+        view.loadUrl(policy.probeUrl)
     }
 
     /** Reports once, then releases the WebView outside the current callback. */
@@ -88,7 +96,7 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
         handler.removeCallbacksAndMessages(null)
         webView?.let {
             it.stopLoading()
-            CookieManager.getInstance().flush()
+            current?.let(WebSessions::flush)
             it.destroy()
         }
         webView = null

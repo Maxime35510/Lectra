@@ -1,41 +1,58 @@
 package com.lectra.app.web
 
+import com.lectra.app.institution.Institution
+import com.lectra.app.institution.LearnPlatform
 import java.net.URI
 
-/** Strict policy for top-level pages shown inside Lectra's WebView. */
-object BlackboardWebPolicy {
-    const val BLACKBOARD_HOME = "https://${LectureLinks.BLACKBOARD_HOST}/"
-    const val BLACKBOARD_COURSES = "https://${LectureLinks.BLACKBOARD_HOST}/ultra/course"
-    const val COLLABORATE_LTI_HOST = "au-lti.bbcollab.com"
+/**
+ * Strict policy for top-level pages shown inside Lectra's WebViews, built
+ * from one institution's profile: its Learn host, its reviewed (and
+ * student-approved) sign-in hosts and its Collaborate regions, all exact host
+ * names. Another institution's hosts are never allowed by this policy, so a
+ * WebView of one institution cannot be led to another institution's site.
+ * Subresources keep the browser's normal same-origin and CSP protections;
+ * this policy governs top-level navigation, redirects included.
+ */
+class BlackboardWebPolicy(val institution: Institution) {
+    val learnHost: String = institution.learnHost
+    private val signInHosts = institution.signInHosts.map { it.lowercase() }.toSet()
+    private val collaborateHosts = institution.regions.flatMap { listOf(it.playerHost, it.ltiHost) }.toSet()
 
-    /**
-     * Authentication hosts observed in the normal Microsoft Entra sign-in flow.
-     * This is intentionally an exact-host list: new hosts are added only after
-     * they are observed and reviewed. Subresources keep the browser's normal
-     * same-origin/CSP protections; this list governs top-level navigation.
-     */
-    private val microsoftAuthenticationHosts = setOf(
-        "login.microsoftonline.com",
-        "login.microsoft.com",
-        "device.login.microsoftonline.com",
-        "login.live.com",
-        "account.live.com",
-    )
+    /** Collaborate player hosts (recording playback pages). */
+    val playerHosts: Set<String> = institution.regions.map { it.playerHost }.toSet()
+
+    /** Collaborate LTI hosts (recordings list inside Learn). */
+    val ltiHosts: Set<String> = institution.regions.map { it.ltiHost }.toSet()
+
+    /** The institution's sign-in or home page (stable, token-free). */
+    val homeUrl: String = institution.homeUrl
+
+    /** "My Courses" of Learn Ultra: the catalog's and the session check's page. */
+    val coursesUrl: String = "https://$learnHost/ultra/course"
+
+    /** Page the session check loads: Ultra's My Courses, Original's portal, or the home page when not known yet. */
+    val probeUrl: String = when (institution.platform) {
+        LearnPlatform.ULTRA -> coursesUrl
+        LearnPlatform.ORIGINAL -> "https://$learnHost/webapps/portal/execute/defaultTab"
+        LearnPlatform.UNKNOWN -> "https://$learnHost/"
+    }
 
     enum class Location {
         BLACKBOARD,
         COLLABORATE,
-        MICROSOFT_AUTHENTICATION,
+
+        /** A sign-in page of the institution's identity provider. */
+        SIGN_IN,
         BLOCKED,
     }
 
     fun classify(url: String): Location {
         val uri = parseHttps(url) ?: return Location.BLOCKED
-        return when (uri.host.lowercase()) {
-            LectureLinks.BLACKBOARD_HOST -> Location.BLACKBOARD
-            LectureLinks.COLLABORATE_HOST -> Location.COLLABORATE
-            COLLABORATE_LTI_HOST -> Location.COLLABORATE
-            in microsoftAuthenticationHosts -> Location.MICROSOFT_AUTHENTICATION
+        val host = uri.host.lowercase()
+        return when {
+            host == learnHost -> Location.BLACKBOARD
+            host in collaborateHosts -> Location.COLLABORATE
+            host in signInHosts -> Location.SIGN_IN
             else -> Location.BLOCKED
         }
     }
@@ -43,30 +60,55 @@ object BlackboardWebPolicy {
     fun isAllowedTopLevelNavigation(url: String): Boolean = classify(url) != Location.BLOCKED
 
     /**
-     * Evidence that Blackboard Learn served an authenticated Ultra route.
-     * This deliberately uses only the reviewed host and path. It does not
-     * inspect cookies, DOM contents, query parameters, or redirect tokens.
+     * Evidence that Blackboard Learn served an authenticated page: an Ultra
+     * route (`/ultra`, tested), or, for an institution not known to use Ultra,
+     * an Original route of the portal (designed for, not tested). Only the
+     * host and path are used: no cookie, DOM, query or redirect token.
      */
-    fun isAuthenticatedLearnPage(url: String): Boolean {
-        val uri = parseHttps(url) ?: return false
-        if (!uri.host.equals(LectureLinks.BLACKBOARD_HOST, ignoreCase = true)) return false
+    fun isAuthenticatedLearnPage(url: String): Boolean = authenticatedPlatform(url) != null
+
+    /** The Learn experience an authenticated page shows, or null when the page is not one. */
+    fun authenticatedPlatform(url: String): LearnPlatform? {
+        val uri = parseHttps(url) ?: return null
+        if (!uri.host.equals(learnHost, ignoreCase = true)) return null
         val path = uri.path.orEmpty()
-        return path == "/ultra" || path.startsWith("/ultra/")
+        val ultra = path == "/ultra" || path.startsWith("/ultra/")
+        val original = ORIGINAL_AUTHENTICATED.any { path.startsWith(it) }
+        return when (institution.platform) {
+            LearnPlatform.ULTRA -> LearnPlatform.ULTRA.takeIf { ultra }
+            LearnPlatform.ORIGINAL -> LearnPlatform.ORIGINAL.takeIf { original }
+            LearnPlatform.UNKNOWN -> when {
+                ultra -> LearnPlatform.ULTRA
+                original -> LearnPlatform.ORIGINAL
+                else -> null
+            }
+        }
     }
 
-    private fun parseHttps(url: String): URI? = try {
-        val uri = URI(url)
-        if (
-            uri.scheme?.lowercase() != "https" ||
-            uri.host.isNullOrBlank() ||
-            uri.rawUserInfo != null ||
-            (uri.port != -1 && uri.port != 443)
-        ) {
+    /** True when [url] is on this institution's Learn host with exactly [path]. */
+    fun isLearnPath(url: String?, path: String): Boolean {
+        val uri = url?.let(::parseHttps) ?: return false
+        return uri.host.equals(learnHost, ignoreCase = true) && uri.path == path
+    }
+
+    companion object {
+        /** Learn Original pages shown only to a signed-in user (the sign-in page is `/webapps/login/`). */
+        private val ORIGINAL_AUTHENTICATED = listOf("/webapps/portal/", "/webapps/blackboard/")
+
+        internal fun parseHttps(url: String): URI? = try {
+            val uri = URI(url)
+            if (
+                uri.scheme?.lowercase() != "https" ||
+                uri.host.isNullOrBlank() ||
+                uri.rawUserInfo != null ||
+                (uri.port != -1 && uri.port != 443)
+            ) {
+                null
+            } else {
+                uri
+            }
+        } catch (_: Exception) {
             null
-        } else {
-            uri
         }
-    } catch (_: Exception) {
-        null
     }
 }

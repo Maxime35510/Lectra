@@ -57,8 +57,10 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.1–7.8 done, merged
   29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
   build 60 on the phone) · 8 Live Classes & Schedule (with the intelligent
-  calendar) · 9 Attendance Assistant · 10 Multi-University Support · 11 Google
-  Drive Production · 12 Reliability, Security and Public Release.
+  calendar) · 9 Attendance Assistant · 10 Multi-University Support (brought
+  forward by the owner on 29 Nov 2026, branch `phase-10-multi-institution`,
+  docs/MULTI_INSTITUTION.md) · 11 Google Drive Production · 12 Reliability,
+  Security and Public Release.
 - Work on a dedicated branch per phase; never merge a PR without the owner's
   approval.
 - Never claim that Blackboard or provider media detection/download works
@@ -166,9 +168,25 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
 
 ## Lecture sources and entry points
 
-- Allowed hosts: `psbacademyedu.blackboard.com` (Learn) and `au.bbcollab.com`
-  (Collaborate), exact match only. Other Collaborate regions are rejected until
-  confirmed. Other institutions come in Phase 10, one by one, after real tests.
+- Multi-institution (docs/MULTI_INSTITUTION.md): every Blackboard-dependent
+  part is resolved from an `institution/Institution` (Institution Manager,
+  `files/institutions/`). Never hard-code an institution's host again. Allowed
+  hosts are per institution, exact match: its Learn host, its sign-in hosts
+  (reviewed for a tested profile; approved one by one by the student for an
+  institution they added) and its Collaborate regions (`au` only, others
+  rejected until confirmed). Only PSB Academy is a tested profile
+  (`KnownInstitutions`); any other institution is shown "Not tested" and is
+  announced compatible only after real tests and the owner's approval.
+- Every WebView is created by `web/WebSessions.create` in its institution's
+  WebView profile (AndroidX WebKit `MULTI_PROFILE`; PSB keeps the Default
+  profile). Without profile support, only one institution stays signed in
+  and switching clears the shared storage. Never use `CookieManager.getInstance()`
+  or `WebStorage.getInstance()` directly. A background job uses its own
+  institution (`JobRecord.institutionId`), never the active one.
+- Institution authorizations (`InstitutionPolicies.forInstitution`) bind to a
+  tested profile's ID and host, never to a typed name or address; the PSB
+  rule is never inherited. A typed institution address keeps no query string
+  or temporary path (`InstitutionUrl`).
 - Collaborate playback links look like
   `https://au.bbcollab.com/collab/ui/session/playback/load/<32-hex recording ID>?authToken=<JWT>`.
   The `authToken` is a temporary credential (observed lifetime: 300 s).

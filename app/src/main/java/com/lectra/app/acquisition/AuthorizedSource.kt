@@ -110,7 +110,7 @@ class DownloadHostPolicy(exactHosts: Set<String>, suffixes: Set<String> = emptyS
 
 /**
  * The download hosts of one institution, for [DownloadRoute.INSTITUTION_PUBLISHED_FILE]
- * (later part of the Phase 10 institution profiles). Exact hosts only.
+ * (part of the institution profile). Exact hosts only.
  *
  * Collaborate hosts can never be listed: the download permission of a
  * Collaborate recording belongs to Collaborate's own setting (`canDownload`),
@@ -124,39 +124,47 @@ class InstitutionDownloadProfile(val institutionId: String, hosts: Set<String>) 
     val policy = DownloadHostPolicy(hosts)
 
     companion object {
-        /** PSB Academy: no institution-published direct recording file has been observed yet, so no host is allowed. */
-        val PSB_ACADEMY = InstitutionDownloadProfile("psb-academy", emptySet())
+        /**
+         * No institution has a confirmed institution-published recording file
+         * yet (PSB Academy included), so no host is allowed for any of them.
+         */
+        fun forInstitution(institution: com.lectra.app.institution.Institution): InstitutionDownloadProfile =
+            InstitutionDownloadProfile(institution.id, emptySet())
     }
 }
 
 object DownloadHosts {
-    /** Recording CDN of Collaborate (Australia), observed on 28 November 2026 (docs/PHASE_7.md §7.4). */
-    const val COLLABORATE_AU_CDN = "ultra-au-prod-sms.cloudfront.cdn.bbcollab.com"
-
     /**
-     * Collaborate's official download action: its own hosts, its recording
-     * CDN, and CloudFront distributions the offered link may redirect to.
-     * These hosts are only ever reached with a URL from that action
-     * ([CollaborateOffer]); the CDN also serves playback, which is never used.
+     * Collaborate's official download action, in [institution]'s Collaborate
+     * regions: the region's own hosts, its recording CDN, and CloudFront
+     * distributions the offered link may redirect to. These hosts are only
+     * ever reached with a URL from that action ([CollaborateOffer]); the CDN
+     * also serves playback, which is never used by this route.
      */
-    val COLLABORATE_DOWNLOAD = DownloadHostPolicy(
-        exactHosts = setOf("au.bbcollab.com", "au-lti.bbcollab.com", COLLABORATE_AU_CDN),
-        suffixes = setOf(".cloudfront.net"),
+    fun collaborateDownload(institution: com.lectra.app.institution.Institution): DownloadHostPolicy = DownloadHostPolicy(
+        exactHosts = institution.regions.flatMap { listOf(it.playerHost, it.ltiHost, it.mediaCdnHost) }.toSet(),
+        suffixes = if (institution.regions.isEmpty()) emptySet() else setOf(".cloudfront.net"),
     )
 
-    /** The player's recording media: Collaborate's recording CDN only, nothing else. */
-    val COLLABORATE_PLAYER_MEDIA = DownloadHostPolicy(exactHosts = setOf(COLLABORATE_AU_CDN))
+    /**
+     * The player's recording media: the recording CDN of [institution]'s
+     * Collaborate regions only, and only for an institution whose written
+     * authorization ([InstitutionPolicies]) exists; nothing for any other.
+     */
+    fun collaboratePlayerMedia(institution: com.lectra.app.institution.Institution): DownloadHostPolicy =
+        if (InstitutionPolicies.forInstitution(institution) == null) DownloadHostPolicy.NONE
+        else DownloadHostPolicy(exactHosts = institution.regions.map { it.mediaCdnHost }.toSet())
 
-    fun forRoute(route: DownloadRoute, institution: InstitutionDownloadProfile = InstitutionDownloadProfile.PSB_ACADEMY): DownloadHostPolicy =
+    fun forRoute(route: DownloadRoute, institution: com.lectra.app.institution.Institution): DownloadHostPolicy =
         when (route) {
-            DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> COLLABORATE_DOWNLOAD
-            DownloadRoute.INSTITUTION_PUBLISHED_FILE -> institution.policy
-            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> COLLABORATE_PLAYER_MEDIA
+            DownloadRoute.PROVIDER_DOWNLOAD_ACTION -> collaborateDownload(institution)
+            DownloadRoute.INSTITUTION_PUBLISHED_FILE -> InstitutionDownloadProfile.forInstitution(institution).policy
+            DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK -> collaboratePlayerMedia(institution)
         }
 
-    /** A plain MP4 on Collaborate's recording CDN: the only player media the institution route accepts. */
-    fun isPlayerMp4(src: String): Boolean =
-        COLLABORATE_PLAYER_MEDIA.allows(src) && runCatching { URI(src).path.orEmpty().lowercase().endsWith(".mp4") }.getOrDefault(false)
+    /** A plain MP4 on [institution]'s Collaborate recording CDN: the only player media the institution route accepts. */
+    fun isPlayerMp4(src: String, institution: com.lectra.app.institution.Institution): Boolean =
+        collaboratePlayerMedia(institution).allows(src) && runCatching { URI(src).path.orEmpty().lowercase().endsWith(".mp4") }.getOrDefault(false)
 
     /** Hosts whose files follow a provider's own download setting (Collaborate, any region). */
     fun isProviderControlled(host: String): Boolean {

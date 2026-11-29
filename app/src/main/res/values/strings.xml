@@ -19,15 +19,15 @@
     <string name="url_error_too_long">This URL is too long.</string>
     <string name="url_error_malformed">This is not a valid web address.</string>
     <string name="url_error_not_https">Only secure https:// links are accepted.</string>
-    <string name="url_error_wrong_host">Only links on %1$s or %2$s are supported.</string>
+    <string name="url_error_wrong_host">Only links of your institution\'s Blackboard (%1$s) or its Collaborate recordings are supported.</string>
+    <string name="url_error_no_institution">Choose your institution in Settings first.</string>
     <string name="url_error_collaborate_format">This Collaborate link is not a recording playback link.</string>
     <string name="url_error_credentials">Links containing a user name or password are not accepted.</string>
     <string name="url_error_port">Links with a custom port are not accepted.</string>
 
     <!-- Blackboard session -->
-    <string name="blackboard_browser_title">Blackboard</string>
     <string name="close_browser">Close Blackboard</string>
-    <string name="blackboard_navigation_blocked">Navigation was blocked because this domain is not approved for Blackboard or Microsoft sign-in.</string>
+    <string name="blackboard_navigation_blocked">Navigation was blocked: this page is not part of this institution\'s Blackboard or approved sign-in.</string>
     <string name="blackboard_load_error">The page could not be loaded. Check the connection or sign in again.</string>
     <string name="blackboard_tls_error">The page was blocked because its secure connection could not be verified.</string>
     <string name="blackboard_unsafe_page">Android Safe Browsing blocked this page.</string>

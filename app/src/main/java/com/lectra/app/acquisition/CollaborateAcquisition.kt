@@ -5,12 +5,12 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import com.lectra.app.institution.Institution
 import com.lectra.app.web.BlackboardWebPolicy
+import com.lectra.app.web.WebSessions
 import com.lectra.app.web.CollaborateLaunch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -36,17 +36,18 @@ enum class OfferKind(val menuLabel: Regex) {
  * It never reads the player's media requests, never alters `canDownload` and
  * never builds a URL itself: if Collaborate's current flag for the row is not
  * `true`, the answer is [DiscoveryResult.Denied] and nothing is clicked.
- * The WebView has no JavaScript bridge; navigation keeps the host allowlist.
+ * The WebView has no JavaScript bridge; it runs in the job's institution's
+ * WebView profile and keeps that institution's host allowlist.
  */
 object CollaborateOffer {
     private const val TIMEOUT_MS = 90_000L
 
-    suspend fun request(context: Context, courseId: String, recordingId: String, kind: OfferKind): DiscoveryResult {
+    suspend fun request(context: Context, institution: Institution, courseId: String, recordingId: String, kind: OfferKind): DiscoveryResult {
         require(recordingId.matches(Regex("[a-fA-F0-9]{32}")))
         require(courseId.matches(Regex("_[0-9]+_1")))
         return withContext(Dispatchers.Main) {
             suspendCancellableCoroutine { continuation ->
-                val session = OfferSession(context.applicationContext, courseId, recordingId, kind) { result ->
+                val session = OfferSession(context.applicationContext, institution, courseId, recordingId, kind) { result ->
                     if (continuation.isActive) continuation.resume(result)
                 }
                 continuation.invokeOnCancellation { Handler(Looper.getMainLooper()).post { session.close() } }
@@ -59,6 +60,7 @@ object CollaborateOffer {
 @SuppressLint("SetJavaScriptEnabled")
 private class OfferSession(
     private val context: Context,
+    private val institution: Institution,
     private val courseId: String,
     private val recordingId: String,
     private val kind: OfferKind,
@@ -68,13 +70,15 @@ private class OfferSession(
     private var view: WebView? = null
     private var actionArmed = false
     private var done = false
+    private val policy = BlackboardWebPolicy(institution)
+    private val downloadHosts = DownloadHosts.collaborateDownload(institution)
     private var lastLocation = BlackboardWebPolicy.Location.BLACKBOARD
     private var lastLearnAuthenticated = false
     private var listing = false
     private var attempts = 0
 
     fun start(timeoutMs: Long) {
-        val web = WebView(context)
+        val web = WebSessions.create(context, institution)
         view = web
         // Off-screen: give the page a desktop-sized layout so Collaborate renders its table and menu.
         web.measure(
@@ -82,42 +86,36 @@ private class OfferSession(
             View.MeasureSpec.makeMeasureSpec(HEIGHT, View.MeasureSpec.EXACTLY),
         )
         web.layout(0, 0, WIDTH, HEIGHT)
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = false
-            allowContentAccess = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-            javaScriptCanOpenWindowsAutomatically = false
-            safeBrowsingEnabled = true
-            mediaPlaybackRequiresUserGesture = true
-            // Collaborate hides its official download item on devices it classifies as mobile.
-            userAgentString = DESKTOP_USER_AGENT
-        }
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
+        // Collaborate hides its official download item on devices it classifies as mobile.
+        web.settings.userAgentString = DESKTOP_USER_AGENT
         web.setDownloadListener { url, _, _, _, _ -> offer(url) }
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
-                if (actionArmed && DownloadHosts.COLLABORATE_DOWNLOAD.allows(url) && !BlackboardWebPolicy.isAuthenticatedLearnPage(url) &&
-                    !CollaborateLaunch.isRecordingList(url)
+                if (actionArmed && downloadHosts.allows(url) && !policy.isAuthenticatedLearnPage(url) &&
+                    !CollaborateLaunch.isRecordingList(url, policy)
                 ) {
                     offer(url)
                     return true
                 }
-                return !BlackboardWebPolicy.isAllowedTopLevelNavigation(url)
+                return !policy.isAllowedTopLevelNavigation(url)
+            }
+
+            // The renderer crashed or was killed for memory: never let it take Lectra down.
+            override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean {
+                handler.post { finish(DiscoveryResult.NoAnswer) }
+                return true
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 if (done) return
-                lastLocation = BlackboardWebPolicy.classify(url)
-                lastLearnAuthenticated = BlackboardWebPolicy.isAuthenticatedLearnPage(url)
+                lastLocation = policy.classify(url)
+                lastLearnAuthenticated = policy.isAuthenticatedLearnPage(url)
             }
         }
         handler.postDelayed({ finish(if (signedOut()) DiscoveryResult.SignedOut else DiscoveryResult.NoAnswer) }, timeoutMs)
-        web.loadUrl(CollaborateLaunch.learnLaunchUrl(courseId))
+        web.loadUrl(CollaborateLaunch.learnLaunchUrl(policy, courseId))
         handler.postDelayed(::follow, 1_000)
     }
 
@@ -129,7 +127,7 @@ private class OfferSession(
     private fun follow() {
         val web = view ?: return
         if (done) return
-        when (CollaborateLaunch.kind(web.url)) {
+        when (CollaborateLaunch.kind(web.url, policy)) {
             CollaborateLaunch.PageKind.LEARN_LAUNCH -> web.evaluateJavascript(CollaborateLaunch.PROMOTE_FRAME_SCRIPT, null)
             CollaborateLaunch.PageKind.RECORDING_LIST -> if (!listing) {
                 listing = true
@@ -165,11 +163,11 @@ private class OfferSession(
 
     /** Navigation settled on a sign-in page, or on Learn outside Ultra (its sign-in route). */
     private fun signedOut(): Boolean =
-        lastLocation == BlackboardWebPolicy.Location.MICROSOFT_AUTHENTICATION ||
+        lastLocation == BlackboardWebPolicy.Location.SIGN_IN ||
             (lastLocation == BlackboardWebPolicy.Location.BLACKBOARD && !lastLearnAuthenticated)
 
     private fun offer(url: String) {
-        if (actionArmed && !done && DownloadHosts.COLLABORATE_DOWNLOAD.allows(url)) {
+        if (actionArmed && !done && downloadHosts.allows(url)) {
             finish(DiscoveryResult.Found(AuthorizedSource(url, DownloadRoute.PROVIDER_DOWNLOAD_ACTION)))
         }
     }

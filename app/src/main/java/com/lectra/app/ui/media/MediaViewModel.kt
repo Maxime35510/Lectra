@@ -348,6 +348,8 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun enqueueRecordings(
         recordings: List<BlackboardRecording>,
+        /** The active institution the recordings were listed for (Courses shows only its catalog). */
+        institution: com.lectra.app.institution.Institution?,
         accountKey: String?,
         outputs: OutputSelection,
         destination: StorageDestination,
@@ -360,6 +362,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val app = getApplication<Application>()
             try {
+                if (institution == null) throw MediaException("Choose your institution in Settings first.")
                 if (!AccountKey.isKnown(accountKey)) throw MediaException("Reconnect Blackboard to confirm your account.")
                 val wanted = listOfNotNull(
                     MediaOutput.VIDEO_MP4.takeIf { outputs.video },
@@ -375,7 +378,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                 // confirmations (Phase 7.6); read again here, after New lecture saved them.
                 val access = withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val store = com.lectra.app.acquisition.PersonalUseStore
-                    val policy = com.lectra.app.acquisition.InstitutionPolicies.forLearnHost(com.lectra.app.web.LectureLinks.BLACKBOARD_HOST)
+                    val policy = com.lectra.app.acquisition.InstitutionPolicies.forInstitution(institution)
                     if (policy != null) {
                         if (acceptConditions) store.acceptConditions(app, policy)
                         confirmModules.forEach { store.confirmModule(app, policy, accountKey!!, it) }
@@ -387,7 +390,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                 for (recording in recordings.distinctBy { it.id }) {
                     val route = com.lectra.app.acquisition.AcquisitionEligibility.of(recording, access).route
                     if (route == null) { skipped++; continue }
-                    val key = DuplicateCheck.recording(accountKey!!, recording.id)
+                    val key = DuplicateCheck.recording(institution.id, accountKey!!, recording.id)
                     when (DuplicateCheck.find(repo.jobs.value, key, wanted)) {
                         is DuplicateCheck.Result.InProgress -> { skipped++; continue }
                         is DuplicateCheck.Result.AlreadyDone -> if (recording.id !in allowAgain) { skipped++; continue }
@@ -410,6 +413,7 @@ class MediaViewModel(application: Application) : AndroidViewModel(application) {
                             destination = destination,
                             folderUri = s.preferences.folderUri,
                             durationUs = (AcquisitionRules.parseDurationMs(recording.duration) ?: 0L) * 1000,
+                            institutionId = institution.id,
                             accountKey = accountKey,
                             recordingId = recording.id,
                             allowModelDownload = true,

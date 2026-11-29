@@ -20,7 +20,11 @@ import kotlinx.coroutines.flow.update
  * State holder for the main screen. It only validates input and keeps UI
  * selections; it performs no I/O and never reports a result it did not obtain.
  */
-class MainViewModel(private val preferencesStore: PreferencesStore? = null) : ViewModel() {
+class MainViewModel(
+    private val preferencesStore: PreferencesStore? = null,
+    /** Hosts of the active institution (Learn and Collaborate); null while none is chosen. */
+    private val linkHosts: () -> com.lectra.app.institution.LinkHosts? = { null },
+) : ViewModel() {
 
     private val _state = MutableStateFlow(MainUiState())
     val state: StateFlow<MainUiState> = _state.asStateFlow()
@@ -28,7 +32,7 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
 
     fun onUrlChange(value: String) {
         val bounded = value.take(LectureLinks.MAX_URL_LENGTH + 1)
-        if (!ephemeralCollaborateAccess.capture(bounded)) {
+        if (!ephemeralCollaborateAccess.capture(bounded, linkHosts())) {
             ephemeralCollaborateAccess.clear()
         }
         // A pasted Collaborate link loses its authToken immediately, so the
@@ -46,7 +50,7 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
 
     /** Validates the field and returns a one-shot URL for the secured WebView. */
     fun onDetectLecture(): String? {
-        return when (val result = LectureLinks.validate(_state.value.urlInput)) {
+        return when (val result = LectureLinks.validate(_state.value.urlInput, linkHosts())) {
             is LectureLinks.Result.Invalid -> _state.update {
                 it.copy(urlProblem = result.problem, status = StatusMessage.IDLE)
             }.let { null }
@@ -81,10 +85,10 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
                     shareEventId = it.shareEventId + 1,
                 )
             } else {
-                if (!ephemeralCollaborateAccess.capture(link)) {
+                if (!ephemeralCollaborateAccess.capture(link, linkHosts())) {
                     ephemeralCollaborateAccess.clear()
                 }
-                val result = LectureLinks.validate(link)
+                val result = LectureLinks.validate(link, linkHosts())
                 val valid = result as? LectureLinks.Result.Valid
                 // Even a rejected link must not keep a token in the UI.
                 val redactedInvalid = if (valid == null) LectureLinks.stripSensitiveQuery(link) else null
@@ -137,7 +141,7 @@ class MainViewModel(private val preferencesStore: PreferencesStore? = null) : Vi
     }
 
     private fun strippedCollaborateLink(input: String): String? {
-        val result = LectureLinks.validate(input) as? LectureLinks.Result.Valid ?: return null
+        val result = LectureLinks.validate(input, linkHosts()) as? LectureLinks.Result.Valid ?: return null
         return if (result.link is LectureLink.CollaborateRecording && result.removedSensitiveData) {
             result.link.displayUrl
         } else {
