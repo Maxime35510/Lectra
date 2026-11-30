@@ -120,6 +120,15 @@ calendars and of PDF/Excel/Word/image timetables, deterministic extraction
 and local OCR first, preview and confirmation, never invented times) — see
 FEATURE_BACKLOG.md §D4 — and the Notification Center basics (§D6).
 
+The calendar is built in four milestones ([CALENDAR.md](CALENDAR.md)):
+1. Calendar foundation and PDF import — **implemented** (29–30 November
+   2026, branch `calendar-m1-pdf-import`, awaiting the owner's review);
+2. Excel, Word, OCR and generic document parsing;
+3. Blackboard calendar synchronization, class links and reminders;
+4. Scheduled recording acquisition.
+No assignment, deadline or examination management. The owner approved the
+fifth menu (Calendar) on 29 November 2026.
+
 Scheduled Collaborate sessions, available times, the Join session button,
 upcoming and currently accessible sessions, direct access, notifications
 before a class, when a session becomes accessible and when a new recording is

@@ -1,6 +1,24 @@
-# Project status — 29 November 2026
+# Project status — 30 November 2026
 
-## Current phase: multi-institution support (Phase 10, brought forward) — done and merged
+## Current work: Intelligent Student Calendar, milestone 1 (Phase 8) — implemented, awaiting the owner's review
+
+Started on 29 November 2026 at the owner's request, branch
+`calendar-m1-pdf-import`: Calendar foundation and PDF import only
+(milestones 2–4 are interfaces only). Details, decisions and evidence:
+[CALENDAR.md](CALENDAR.md).
+
+| Item | Status | Evidence |
+|---|---|---|
+| Calendar tab (fifth menu, approved by the owner), month grid, daily agenda, in-person / online indicators, event details, corrections, last update, offline | Implemented, tested on the phone | CALENDAR.md §3 |
+| PDF timetable import (local text extraction, no OCR, no dependency), preview, confirmation | Implemented, tested on the owner's real PSB timetable | 44 lectures (24 + 20), 37 in person, 7 online, 16 weeks, 3 activities, missing 902XY numbers reported |
+| Re-import, newer and incomplete timetables, duplicates | Implemented, tested (unit tests and phone, synthetic versions) | Same file: 47 unchanged; v2: 5 changed; incomplete: 4 kept, none removed |
+| Institution and account separation | Implemented, tested (unit tests and a fictitious institution on the phone) | Fictitious institution removed afterwards |
+| Excel, Word, OCR, Blackboard calendar, class links, reminders, recording automation | Planned (milestones 2–4) | Interfaces only |
+| Unit tests, lint, Debug and Release builds | Pass | 318 tests, 0 failures |
+
+The PR is not merged without the owner's approval.
+
+## Previous phase: multi-institution support (Phase 10, brought forward) — done and merged
 
 The owner asked on 29 November 2026 for multi-institution support before
 Phases 8 and 9, validated it for PSB Academy and the simulated environments,
@@ -83,7 +101,8 @@ approved future features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Local import, Share menu, captions → TXT, Whisper, Drive upload | Tested (Phases 4–7.1) | |
 | Automatic processing of new recordings | Partially implemented (rules only) | Not connected |
 | Multi-institution architecture | Implemented (Phase 10 brought forward), PSB tested, others fictitious only | MULTI_INSTITUTION.md |
-| Calendar, player, search, resources, notifications, attendance | Planned | FEATURE_BACKLOG D |
+| Intelligent calendar, milestone 1 (PDF timetables) | Implemented, tested on the phone (real PSB timetable) | [CALENDAR.md](CALENDAR.md) |
+| Calendar milestones 2–4, player, search, resources, notifications, attendance | Planned | FEATURE_BACKLOG D, CALENDAR.md |
 
 ## Blockers
 
@@ -132,6 +151,11 @@ Phase 7.7 also ran the real Google Drive Picker on the second account: the
 folder was saved for that account only; preferences restored afterwards.
 
 ## Next action
+
+Calendar milestone 1: the owner reviews the PR and tests the import on the
+phone; milestone 2 (Excel, Word, OCR) starts only after approval.
+
+Earlier items:
 
 0. Owner: sign in to Blackboard in Lectra Release (build 71) when it is
    used; the multi-institution regression test left one more `recording_1`

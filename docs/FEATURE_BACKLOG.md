@@ -121,7 +121,7 @@ download; **Study Package** (transcript, slides and related resources to give
 to an AI assistant). Also an authorized acquisition route for recordings an
 instructor uploads as course files.
 
-### D4. Intelligent Student Calendar — Planned (important)
+### D4. Intelligent Student Calendar — Partially implemented (milestone 1 of 4: PDF import, [CALENDAR.md](CALENDAR.md))
 
 The calendar must not depend only on Blackboard's built-in calendar: some
 institutions publish timetables as PDF, Excel, Word or images. A local
@@ -177,7 +177,9 @@ When data was downloaded and kept locally: catalog, video and audio playback,
 transcripts, documents, global search and calendar work offline; new
 information syncs when the connection returns. Files only on Google Drive
 need a local copy to work offline. Today: the cached catalog and local
-transcripts are readable offline. No complex personal library, no fifth menu.
+transcripts are readable offline, and the calendar since Calendar milestone 1.
+No complex personal library; the only fifth menu is Calendar (owner's
+approval, 29 November 2026).
 
 ### D10. Google Drive Production — Planned (Phase 11)
 

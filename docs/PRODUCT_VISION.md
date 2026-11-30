@@ -52,7 +52,8 @@ recorded in Blackboard Collaborate.
 - **Privacy**: course content stays on the phone and in the student's Drive;
   no analytics; no tokens or cookies leave the app.
 - **Modern, simple, professional interface**, entirely in English. Four main
-  menus only: **Home, Courses, Downloads, Settings**. No fifth menu.
+  menus only: **Home, Courses, Calendar, Downloads, Settings** (Calendar
+  added as the fifth menu by the owner on 29 November 2026). No other menu.
 - **Distribution**: signed APK on GitHub. Google Play is not a priority.
 - **Weaker phones** stay supported.
 - **Institutional authorizations and access controls are respected.** Lectra
@@ -85,7 +86,8 @@ needed from the user.
 - Social network features; automatic public sharing of recordings.
 - Features unrelated to Blackboard (general-purpose transcription app).
 - Complex Whisper settings; manual choice of threads or models.
-- A complex personal library or a fifth menu.
+- A complex personal library or a sixth menu.
+- Independent assignment, deadline or examination management in the calendar.
 
 Local import stays available as a complement, for course files the student
 obtained with permission (including from Android's Share menu).

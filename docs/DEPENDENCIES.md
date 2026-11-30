@@ -82,4 +82,6 @@ icon libraries are not needed.
 | FFmpeg / FFmpegKit forks | Upstream retired; large native code; LGPL/GPL. Only with a verified need. |
 | yt-dlp / youtubedl-android | Embeds Python; would need session cookies. Only with a verified need. |
 | Hilt, Navigation, Room | Not justified at the current size. |
+| Room (re-evaluated for the calendar, Nov 2026) | Needs the KSP plugin and schema migrations for a few hundred records read whole; the calendar uses atomic JSON files like the rest of Lectra (docs/CALENDAR.md). |
+| PdfBox-Android, `androidx.pdf` | Several MB or Android 15+ only for text; the calendar's PDF text extraction is pure Kotlin (no dependency added). OCR libraries wait for Calendar milestone 2. |
 | Analytics / crash reporting SDKs | Privacy. |
