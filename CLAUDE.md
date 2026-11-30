@@ -35,9 +35,12 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   PRs how work was produced; keep decisions, evidence and limits in the docs.
   The portfolio shows the owner steering agents, architecture, security,
   tests, documentation and CI/CD.
-- PSB-first: keep the multi-institution architecture working, but spend no
-  time on universal compatibility (other universities, providers, Excel/Word/
-  OCR timetables) unless a real PSB need appears.
+- PSB-first = PSB Academy is the reference institution for development and
+  real tests; Lectra no longer actively seeks compatibility with every
+  university (other providers, Excel/Word/OCR timetables) unless a real PSB
+  need appears. **The multi-institution support is kept in full**: never
+  remove, hide or modify its interface, the first-launch institution choice
+  or the institution management in Settings (portfolio value).
 
 ## Development environment constraints
 

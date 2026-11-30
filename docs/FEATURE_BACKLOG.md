@@ -2,7 +2,8 @@
 
 Approved by the owner on 27 November 2026; **PSB-first direction** since
 30 November 2026 (PRODUCT_VISION.md): items serve PSB Academy first, and
-universal-compatibility work is deferred unless a real PSB need appears.
+universal-compatibility work is deferred unless a real PSB need appears. The
+existing multi-institution support (§C) is kept in full and unchanged.
 Every item below is part of the
 product vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) but is **not** developed
 until its phase is approved ([ROADMAP.md](ROADMAP.md)). Items are never built
@@ -69,6 +70,12 @@ Institution rules for other institutions come with Phase 10, one by one,
 with evidence and the owner's approval.
 
 ## C. Multi-institution architecture (Phase 10) — Implemented (brought forward on 29 November 2026; PSB tested, other institutions fictitious only; see [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md))
+
+Kept in full and unchanged under the PSB-first direction (owner, 30 November
+2026): interface, first-launch choice, Settings › Institution, isolation.
+Nothing of it is removed, hidden or modified; it is part of the portfolio.
+New features are developed and tested against PSB Academy, the reference
+institution.
 
 Lectra must not be tied to PSB Academy permanently.
 

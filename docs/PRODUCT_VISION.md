@@ -37,13 +37,27 @@ recorded in Blackboard Collaborate.
   `au.bbcollab.com`) is the institution Lectra is built for. Every feature is
   designed, tuned and tested for PSB's Blackboard, its Collaborate recordings
   and its timetables.
-- The **multi-institution architecture** (Phase 10: institution profiles,
-  isolated sessions, caches and accounts) **is kept** as it is: it stays a
-  sound design and keeps PSB's data cleanly separated. **No more time is
-  spent on universal compatibility** (other universities, other video
-  providers, other timetable formats) unless a real PSB need appears. Other
-  institutions remain *Not tested*; fictitious ones are used only to check
-  isolation.
+- The **multi-institution support** (Phase 10) **is kept in full and
+  unchanged**: interface, first-launch choice of institution, Institution
+  Manager and institution management in Settings, isolated sessions, caches,
+  calendars and accounts. Nothing of it is removed, hidden or modified.
+- **No more time is spent actively guaranteeing universal compatibility**
+  (other universities, other video providers, other timetable formats)
+  unless a real PSB need appears. Other institutions remain usable and are
+  shown *Not tested*; fictitious ones are used to check isolation.
+
+**What PSB-first means (owner's clarification, 30 November 2026).** The
+multi-institution support already built (Phase 10) is **kept in full and
+unchanged**: its interface, the choice of institution at first launch
+(*PSB Academy — Tested institution* / *Other institution*), the Institution
+Manager and the management of institutions in Settings (add, change, edit,
+connect, disconnect, remove), the isolated sessions, catalogs, calendars and
+WebView profiles. Nothing of it is removed, hidden or modified; it is an
+important technical part of the portfolio. PSB-first only means that **PSB
+Academy is the reference institution for development and real tests**, and
+that Lectra **no longer actively seeks to guarantee compatibility with every
+university**: other institutions stay usable through that support and are
+shown *Not tested*.
 - Phones less powerful than the owner's (HONOR 600 Pro, Snapdragon 8 Elite,
   12 GB) must remain supported.
 
@@ -107,9 +121,10 @@ needed from the user.
 - Complex Whisper settings; manual choice of threads or models.
 - A complex personal library or a sixth menu.
 - Independent assignment, deadline or examination management in the calendar.
-- Work on universal compatibility (other universities, other video
+- Active work on universal compatibility (other universities, other video
   providers, Excel/Word/image timetables, general OCR) unless a real PSB need
-  appears (30 November 2026).
+  appears (30 November 2026). This does **not** exclude the existing
+  multi-institution support, which is kept in full.
 - Qwickly Attendance features: postponed, nothing developed until the owner
   decides otherwise (30 November 2026).
 

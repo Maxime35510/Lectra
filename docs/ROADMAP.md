@@ -4,8 +4,11 @@ Approved by the owner on 26 November 2026, updated on 27 November 2026 with
 the definitive vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) and on
 30 November 2026 with the **PSB-first direction**: Lectra is built for PSB Academy students (Coventry University programmes) and as a portfolio of
 professional AI-assisted software engineering, with no commercial ambition.
-The multi-institution architecture is kept; universal compatibility is no
-longer pursued.
+The multi-institution support (Phase 10: interface, first-launch choice,
+institution management in Settings, isolation) is **kept in full and
+unchanged**; PSB Academy is the reference institution for development and
+real tests, and compatibility with every university is no longer actively
+pursued.
 
 **Order from 30 November 2026:** finish the PSB calendar (Phase 8) → the
 Notification Center (next major phase) → the rest, each after the owner's
