@@ -236,3 +236,16 @@ class CalendarHardeningTest {
         assertFalse(plan.parsed.needsZoneConfirmation)
     }
 }
+
+class MonthPagesTest {
+    @Test
+    fun monthPagesRoundTrip() {
+        val months = listOf(java.time.YearMonth.of(2000, 1), java.time.YearMonth.of(2026, 11), java.time.YearMonth.of(2027, 1), java.time.YearMonth.of(2099, 12))
+        for (m in months) assertEquals(m, com.lectra.app.ui.calendar.monthOf(com.lectra.app.ui.calendar.pageOf(m)))
+        // Next page is next month, across a year boundary.
+        val dec = com.lectra.app.ui.calendar.pageOf(java.time.YearMonth.of(2026, 12))
+        assertEquals(java.time.YearMonth.of(2027, 1), com.lectra.app.ui.calendar.monthOf(dec + 1))
+        // Out of range months are clamped, never a crash.
+        assertEquals(0, com.lectra.app.ui.calendar.pageOf(java.time.YearMonth.of(1990, 5)))
+    }
+}

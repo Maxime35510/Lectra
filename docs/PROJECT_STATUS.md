@@ -15,10 +15,17 @@ Started on 29 November 2026 at the owner's request, branch
 | Institution and account separation | Implemented, tested (unit tests and a fictitious institution on the phone) | Fictitious institution removed afterwards |
 | Excel, Word, OCR, Blackboard calendar, class links, reminders, recording automation | Planned (milestones 2–4) | Interfaces only |
 | Pre-merge review: extractor limits, time budget and cancellation, interrupted-save recovery, serialized saves, time-zone confirmation, lectures vs activities | Implemented, tested (unit tests and phone) | CALENDAR.md §2–3 |
+| Month swipe (left = next, right = previous), arrows kept, Today always shown, no conflict with vertical scrolling, light and dark | Implemented, tested on the phone | CALENDAR.md §3 |
 | Import time of the real PDF on the phone | Measured | 268 ms first, 137 ms repeat, background thread, +6.4 MB heap |
 | Unit tests, lint, Debug and Release builds | Pass | 331 tests, 0 failures |
 
 The PR is not merged without the owner's approval.
+
+**Direction since 30 November 2026: PSB-first** (PRODUCT_VISION.md). Next,
+each after the owner's approval: finish the PSB calendar (Blackboard
+calendar sync, course/timetable association, Join class, Save recording when
+available, timetable updates), then the Notification Center. Excel, Word, OCR
+and other universities' formats are deferred; Qwickly is postponed.
 
 ## Previous phase: multi-institution support (Phase 10, brought forward) — done and merged
 

@@ -1,14 +1,18 @@
 # Intelligent Student Calendar
 
 Part of Phase 8 (Live Classes & Schedule), FEATURE_BACKLOG §D4. Requested by
-the owner on 29 November 2026, split into four milestones:
+the owner on 29 November 2026. Since 30 November 2026 the calendar is
+**PSB-first** (PRODUCT_VISION.md):
 
-| Milestone | Content | Status |
+| Step | Content | Status |
 |---|---|---|
-| **1** | Calendar foundation and PDF import | **Implemented, tested on the owner's phone** (branch `calendar-m1-pdf-import`) |
-| 2 | Excel, Word, OCR and generic document parsing | Planned (interfaces only) |
-| 3 | Blackboard calendar synchronization, class links and reminders | Planned (interfaces only) |
-| 4 | Scheduled recording acquisition | Planned (interfaces only) |
+| **1** | Calendar foundation and PSB PDF timetable import | **Implemented, tested on the owner's phone** (PR #11) |
+| Next | Blackboard calendar synchronization | Planned (interface only) |
+| Next | Course and timetable association | Planned (event IDs and `EventLinks` ready) |
+| Next | Join class (official link only) | Planned (interface only) |
+| Next | Save recording when available | Planned (interface only) |
+| Next | Timetable update handling | Planned (re-import and change detection exist) |
+| Deferred | Excel, Word, OCR and other universities' formats | Deferred unless a real PSB need appears (interfaces kept) |
 
 Out of scope at every milestone: independent assignment, deadline or
 examination management. Google Calendar sync and Android widgets are
@@ -37,8 +41,14 @@ optional future improvements.
   provenance (file, page, *updated* date), *Join class* and *Recording* marked
   *Coming soon*. **Correct details** (title, date, times, location,
   lecturer, in person/online) with validation and **Restore**.
+- **Month navigation**: swipe left for the next month, right for the
+  previous one (a `HorizontalPager` that follows the finger and settles on a
+  month; only horizontal drags are taken, so the page still scrolls
+  vertically); the arrows and **Today** (always in the top bar) animate the
+  same pager. Every month has six rows, so the height never jumps while
+  swiping.
 - **Last timetable update** line (*Timetable updated 25 Nov 2026 · imported
-  …*), **Remove timetable** (asks first), **Today**.
+  …*), **Remove timetable** (asks first).
 - **Offline**: everything is local; the calendar shows the same with
   airplane mode on.
 
@@ -314,6 +324,11 @@ corrupted and foreign files, owner key validation.
 | Persistence | Pass | Calendar kept across the app update, force-stop and restart |
 | Light and dark themes | Pass | Month, agenda and details in both; Lectra theme restored to *System* |
 | Owner data kept | Pass | MD5 before/after: 27 jobs, Google accounts, agreements, personal-revision confirmations identical; registry content identical. Changed files came from the owner's own use on 29 Nov 22:44–22:45 (catalog refresh, one cancelled job, measured speeds), not from the tests |
+
+| Month swipe (30 Nov) | Pass | Swipe left: Nov → Dec → Jan 2027; swipe right back; six quick swipes Nov → May 2027; arrows (next, previous ×2) and Today return to November 2026; the pager and the title stay in step |
+| Swipe vs vertical scroll (30 Nov) | Pass | A mostly vertical drag started on the grid scrolls the page as far as a pure vertical scroll and keeps the month |
+| Smoothness (Lectra Debug, 120 Hz) | Measured | 455 frames over the swipe tests: median 6 ms, 90th percentile 18 ms, 5 % slow frames (Debug build, no R8; Release not measured on the phone) |
+| Month swipe in dark theme | Pass | Theme restored to *System* afterwards; the PSB calendar file unchanged (same MD5) |
 
 Fixed during the phone tests: *Coming soon* badge squeezed next to a long
 line, start time touching the title, *Join class* label wrapping, the import

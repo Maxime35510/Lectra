@@ -2,6 +2,12 @@ package com.lectra.app.ui.calendar
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -121,7 +127,8 @@ fun CalendarScreen(viewModel: CalendarViewModel) {
                 title = { Text("Calendar") },
                 actions = {
                     if (data != null && data.activeEvents.isNotEmpty()) {
-                        if (state.selected != LocalDate.now()) TextButton(onClick = viewModel::today) { Text("Today") }
+                        // Today is always offered: it jumps back to the current month and selects today.
+                        TextButton(onClick = viewModel::today, enabled = state.selected != LocalDate.now() || state.month != YearMonth.now()) { Text("Today") }
                         IconButton(onClick = { picker.launch(TIMETABLE_TYPES) }) {
                             Icon(painterResource(R.drawable.ic_upload_file), contentDescription = "Import timetable")
                         }
@@ -259,6 +266,22 @@ private fun CalendarContent(
     }
 }
 
+/** Months reachable by swiping: January 2000 to December 2099 (page index = months since 2000). */
+private val FIRST_MONTH: YearMonth = YearMonth.of(2000, 1)
+private const val MONTH_PAGES = 100 * 12
+
+internal fun pageOf(month: YearMonth): Int =
+    ((month.year - FIRST_MONTH.year) * 12 + month.monthValue - 1).coerceIn(0, MONTH_PAGES - 1)
+
+internal fun monthOf(page: Int): YearMonth = FIRST_MONTH.plusMonths(page.toLong())
+
+/**
+ * Month grid with horizontal swipe: swipe left for the next month, right for
+ * the previous one. The pager follows the finger and settles on a month; it
+ * only takes horizontal drags, so the screen still scrolls vertically. The
+ * arrows and Today animate the same pager.
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MonthGrid(
     month: YearMonth,
@@ -269,16 +292,33 @@ private fun MonthGrid(
     onMonth: (YearMonth) -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val pager = rememberPagerState(initialPage = pageOf(month)) { MONTH_PAGES }
+    val scope = rememberCoroutineScope()
+    // Arrows, Today or a selected day in another month: move the pager smoothly.
+    LaunchedEffect(month) {
+        val target = pageOf(month)
+        if (pager.currentPage != target && !pager.isScrollInProgress) pager.animateScrollToPage(target)
+    }
+    // A swipe that settles on another month: that month becomes the shown one.
+    LaunchedEffect(pager) {
+        snapshotFlow { pager.settledPage }.collect { page -> onMonth(monthOf(page)) }
+    }
+    // The title follows the page under the finger, before the swipe settles.
+    val shown = monthOf(pager.currentPage)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { onMonth(month.minusMonths(1)) }) { Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Previous month") }
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage - 1) } }) {
+                Icon(painterResource(R.drawable.ic_chevron_left), contentDescription = "Previous month")
+            }
             Text(
-                month.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + month.year,
+                shown.month.getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " " + shown.year,
                 style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = { onMonth(month.plusMonths(1)) }) { Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next month") }
+            IconButton(onClick = { scope.launch { pager.animateScrollToPage(pager.currentPage + 1) } }) {
+                Icon(painterResource(R.drawable.ic_chevron_right), contentDescription = "Next month")
+            }
         }
         Row(Modifier.fillMaxWidth()) {
             DayOfWeek.entries.forEach { d ->
@@ -291,17 +331,35 @@ private fun MonthGrid(
                 )
             }
         }
-        val first = month.atDay(1)
-        val offset = first.dayOfWeek.value - 1
-        val cells = offset + month.lengthOfMonth()
-        val rows = (cells + 6) / 7
-        val today = LocalDate.now()
-        for (row in 0 until rows) {
+        HorizontalPager(
+            state = pager,
+            beyondViewportPageCount = 1,
+            key = { it },
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            MonthDays(monthOf(page), selected, byDate, notes, onSelect)
+        }
+    }
+}
+
+/** The days of one month, always six rows so that every month has the same height while swiping. */
+@Composable
+private fun MonthDays(
+    month: YearMonth,
+    selected: LocalDate,
+    byDate: Map<LocalDate, List<CalendarEvent>>,
+    notes: Map<LocalDate, List<DayNote>>,
+    onSelect: (LocalDate) -> Unit,
+) {
+    val offset = month.atDay(1).dayOfWeek.value - 1
+    val today = LocalDate.now()
+    Column {
+        for (row in 0 until 6) {
             Row(Modifier.fillMaxWidth()) {
                 for (col in 0 until 7) {
                     val index = row * 7 + col - offset
                     if (index < 0 || index >= month.lengthOfMonth()) {
-                        Spacer(Modifier.weight(1f))
+                        Box(Modifier.weight(1f).aspectRatio(1f))
                     } else {
                         val date = month.atDay(index + 1)
                         DayCell(

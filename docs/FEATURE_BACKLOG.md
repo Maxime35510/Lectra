@@ -1,6 +1,9 @@
 # Lectra feature backlog
 
-Approved by the owner on 27 November 2026. Every item below is part of the
+Approved by the owner on 27 November 2026; **PSB-first direction** since
+30 November 2026 (PRODUCT_VISION.md): items serve PSB Academy first, and
+universal-compatibility work is deferred unless a real PSB need appears.
+Every item below is part of the
 product vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) but is **not** developed
 until its phase is approved ([ROADMAP.md](ROADMAP.md)). Items are never built
 simultaneously. Statuses use the vocabulary of PRODUCT_VISION.md:
@@ -121,11 +124,18 @@ download; **Study Package** (transcript, slides and related resources to give
 to an AI assistant). Also an authorized acquisition route for recordings an
 instructor uploads as course files.
 
-### D4. Intelligent Student Calendar — Partially implemented (milestone 1 of 4: PDF import, [CALENDAR.md](CALENDAR.md))
+### D4. Intelligent Student Calendar (PSB) — Partially implemented (PSB PDF timetable import, [CALENDAR.md](CALENDAR.md))
 
-The calendar must not depend only on Blackboard's built-in calendar: some
-institutions publish timetables as PDF, Excel, Word or images. A local
-document analysis engine will:
+Done (PR #11): PSB PDF timetable import on the phone, month and day views,
+corrections, re-imports and updates, offline. **Next for PSB**, in this
+order and each after the owner's approval: Blackboard calendar
+synchronization; course and timetable association; Join class (official
+link only); Save recording when available; timetable update handling.
+**Deferred** unless a real PSB need appears: Excel, Word, image/OCR
+timetables and other universities' formats.
+
+Original scope, kept for reference (the calendar must not depend only on
+Blackboard's built-in calendar):
 
 - read Blackboard calendars;
 - extract text and tables from PDFs; read Excel tables and Word documents;
@@ -148,7 +158,7 @@ access; notifications before the start and when a session becomes
 accessible; upcoming classes on Home. *Join available* does not mean the
 class or the recording has started.
 
-### D6. Blackboard Notification Center — Planned
+### D6. Blackboard Notification Center — Planned (next major phase after the PSB calendar)
 
 Independently configurable notifications: New recording, New announcement,
 New course material, New assignment, Assignment deadline, New grade,
@@ -156,7 +166,7 @@ Schedule change, Class starting, Attendance reminder, Processing completed.
 Respect Android background limits; never promise instant detection when it
 cannot be guaranteed.
 
-### D7. Qwickly Attendance — Planned (Phase 9)
+### D7. Qwickly Attendance — Postponed (30 November 2026: nothing is developed for now)
 
 Customisable reminders; different times per module; opening Qwickly
 directly; detection of an open attendance session if an authorized interface
