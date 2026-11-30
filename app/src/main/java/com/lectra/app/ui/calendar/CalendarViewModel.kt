@@ -12,6 +12,11 @@ import com.lectra.app.calendar.document.ImportedDocument
 import com.lectra.app.calendar.importing.ImportPlan
 import com.lectra.app.calendar.importing.ImportPlanner
 import com.lectra.app.calendar.model.CalendarData
+import com.lectra.app.calendar.model.CalendarEvent
+import com.lectra.app.calendar.model.ClassUrl
+import com.lectra.app.calendar.model.ModuleLink
+import com.lectra.app.liveclass.ClassLinks
+import com.lectra.app.liveclass.CalendarChanges
 import com.lectra.app.calendar.model.Corrections
 import com.lectra.app.calendar.parse.ParseContext
 import com.lectra.app.calendar.parse.TimetableFormatException
@@ -205,14 +210,21 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         if (preview.plan.parsed.needsZoneConfirmation) return
         val current = _state.value.data ?: return
         val target = store ?: return
+        val revisionId = ImportPlanner.nextRevisionId(current)
         viewModelScope.launch {
             val updated = withContext(Dispatchers.Default) {
-                ImportPlanner.apply(current, preview.plan, ImportPlanner.nextRevisionId(current), System.currentTimeMillis())
+                ImportPlanner.apply(current, preview.plan, revisionId, System.currentTimeMillis())
             }
             val saved = withContext(storeDispatcher) { runCatching { target.save(updated) }.isSuccess }
             if (!saved) {
                 _state.update { it.copy(message = "The timetable could not be saved. Check the free space on your phone.") }
                 return@launch
+            }
+            CalendarChanges.notifyChanged()
+            val plan0 = preview.plan
+            // A newer timetable that changed classes is recorded in the Notification Center.
+            if (!plan0.isFirstImport && !plan0.upToDate && (plan0.added.isNotEmpty() || plan0.changed.isNotEmpty() || plan0.removed.isNotEmpty())) {
+                CalendarChanges.timetableChanged(getApplication(), institution, revisionId, plan0.added.size, plan0.changed.size, plan0.removed.size)
             }
             val first = preview.plan.parsed.events.minOfOrNull { it.details.date }
             val today = LocalDate.now()
@@ -244,6 +256,63 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             if (runCatching { target.save(updated) }.isFailure) {
                 _state.update { it.copy(message = "Your correction could not be saved. Check the free space on your phone.") }
             }
+            CalendarChanges.notifyChanged()
+        }
+    }
+
+    /**
+     * Links the module of [event] to the Blackboard course [courseId] of the
+     * student's own catalog (null unlinks it). Every class of the module
+     * follows; a newer timetable keeps the link.
+     */
+    fun linkCourse(event: CalendarEvent, courseId: String?, courseName: String?) {
+        val code = event.details.moduleCode
+        update { data ->
+            if (code == null) {
+                data.copy(events = data.events.map { if (it.id == event.id) it.copy(links = it.links.copy(courseId = courseId)) else it })
+            } else {
+                val current = data.moduleLink(code) ?: ModuleLink(code)
+                data.withModuleLink(current.copy(courseId = courseId, courseName = courseName?.take(200), updatedAt = System.currentTimeMillis()))
+            }
+        }
+    }
+
+    /**
+     * Saves the class address the student typed for [event]'s module (or for
+     * the class alone when it has no module code). Returns the validation
+     * message when the address is refused; nothing is saved then.
+     */
+    fun setClassLink(event: CalendarEvent, input: String?): String? {
+        val url = if (input.isNullOrBlank()) {
+            null
+        } else {
+            when (val r = ClassLinks.validate(input)) {
+                is ClassLinks.Result.Invalid -> return r.message
+                is ClassLinks.Result.Valid -> ClassUrl(r.url, ClassUrl.Origin.ENTERED_BY_STUDENT)
+            }
+        }
+        val code = event.details.moduleCode
+        update { data ->
+            if (code == null) {
+                data.copy(events = data.events.map { if (it.id == event.id) it.copy(links = it.links.copy(classUrl = url)) else it })
+            } else {
+                val current = data.moduleLink(code) ?: ModuleLink(code)
+                data.withModuleLink(current.copy(classUrl = url, updatedAt = System.currentTimeMillis()))
+            }
+        }
+        return null
+    }
+
+    private fun update(change: (CalendarData) -> CalendarData) {
+        val current = _state.value.data ?: return
+        val target = store ?: return
+        val updated = change(current)
+        _state.update { it.copy(data = updated) }
+        viewModelScope.launch(storeDispatcher) {
+            if (runCatching { target.save(updated) }.isFailure) {
+                _state.update { it.copy(message = "Your change could not be saved. Check the free space on your phone.") }
+            }
+            CalendarChanges.notifyChanged()
         }
     }
 
@@ -253,6 +322,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         val target = store ?: return
         viewModelScope.launch {
             withContext(storeDispatcher) { target.delete(current.owner) }
+            CalendarChanges.notifyChanged()
             _state.update { it.copy(data = CalendarData(current.institutionId, current.owner), message = "Timetable removed from this phone.") }
         }
     }

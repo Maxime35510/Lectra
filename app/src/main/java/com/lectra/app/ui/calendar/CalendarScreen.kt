@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -104,7 +105,16 @@ internal val TIMETABLE_TYPES = arrayOf("application/pdf")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CalendarScreen(viewModel: CalendarViewModel) {
+fun CalendarScreen(
+    viewModel: CalendarViewModel,
+    institution: com.lectra.app.institution.Institution,
+    courses: List<com.lectra.app.model.BlackboardCourse>,
+    observations: Map<String, com.lectra.app.liveclass.SessionObservation>,
+    joinActions: com.lectra.app.ui.liveclass.JoinActions,
+    /** A class to show (from a notification), consumed once shown. */
+    openEventId: String? = null,
+    onEventOpened: () -> Unit = {},
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri -> if (uri != null) viewModel.importDocument(uri) }
     val snackbar = remember { SnackbarHostState() }
@@ -119,6 +129,14 @@ fun CalendarScreen(viewModel: CalendarViewModel) {
     var detailsFor by rememberSaveable { mutableStateOf<String?>(null) }
     var editFor by rememberSaveable { mutableStateOf<String?>(null) }
     val data = state.data
+    LaunchedEffect(openEventId, data) {
+        val target = openEventId ?: return@LaunchedEffect
+        val event = data?.events?.firstOrNull { it.id == target } ?: return@LaunchedEffect
+        viewModel.select(event.details.date)
+        detailsFor = event.id
+        onEventOpened()
+    }
+    val now = com.lectra.app.ui.liveclass.rememberNow()
     val failed = state.import as? ImportState.Failed
 
     Scaffold(
@@ -160,6 +178,21 @@ fun CalendarScreen(viewModel: CalendarViewModel) {
                 onMonth = viewModel::showMonth,
                 onOpen = { detailsFor = it.id },
                 padding = padding,
+                header = com.lectra.app.liveclass.LiveClasses.nextClass(data, now)?.let { next ->
+                    {
+                        com.lectra.app.ui.liveclass.NextClassCard(
+                            event = next,
+                            data = data,
+                            institution = institution,
+                            suggestion = com.lectra.app.liveclass.CourseMatcher.suggest(next.details.moduleCode, next.details.moduleName, courses)
+                                .takeIf { data.courseIdFor(next) == null },
+                            observation = data.courseIdFor(next)?.let(observations::get),
+                            now = now,
+                            actions = joinActions,
+                            onOpen = { viewModel.select(next.details.date); detailsFor = next.id },
+                        )
+                    }
+                },
             )
         }
     }
@@ -184,7 +217,18 @@ fun CalendarScreen(viewModel: CalendarViewModel) {
     val detailsEvent = detailsFor?.let { id -> data?.events?.firstOrNull { it.id == id } }
     if (detailsEvent != null && data != null) {
         ModalBottomSheet(onDismissRequest = { detailsFor = null }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-            EventDetailsSheet(detailsEvent, data, onEdit = { editFor = detailsEvent.id })
+            EventDetailsSheet(detailsEvent, data, onEdit = { editFor = detailsEvent.id }) {
+                com.lectra.app.ui.liveclass.JoinClassSection(
+                    event = detailsEvent,
+                    data = data,
+                    institution = institution,
+                    courses = courses,
+                    observation = data.courseIdFor(detailsEvent)?.let(observations::get),
+                    actions = joinActions,
+                    onLinkCourse = { course -> viewModel.linkCourse(detailsEvent, course?.id, course?.name) },
+                    onSetClassLink = { input -> viewModel.setClassLink(detailsEvent, input) },
+                )
+            }
         }
     }
     val editEvent = editFor?.let { id -> data?.events?.firstOrNull { it.id == id } }
@@ -234,6 +278,7 @@ private fun CalendarContent(
     onMonth: (YearMonth) -> Unit,
     onOpen: (CalendarEvent) -> Unit,
     padding: PaddingValues,
+    header: (@Composable () -> Unit)? = null,
 ) {
     val byDate = remember(data) { data.activeEvents.groupBy { it.details.date } }
     val notesByDate = remember(data) { data.notes.groupBy { it.date } }
@@ -244,6 +289,7 @@ private fun CalendarContent(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        header?.let { item(key = "next-class") { it() } }
         item {
             MonthGrid(month, selected, byDate, notesByDate, onSelect, onMonth)
         }
@@ -531,10 +577,13 @@ internal val DAY_MONTH_YEAR: DateTimeFormatter = DateTimeFormatter.ofPattern("d 
 internal fun formatTime(time: LocalTime): String = time.format(TIME)
 
 @Composable
-private fun EventDetailsSheet(event: CalendarEvent, data: CalendarData, onEdit: () -> Unit) {
+private fun EventDetailsSheet(event: CalendarEvent, data: CalendarData, onEdit: () -> Unit, joinSection: @Composable () -> Unit) {
     val d = event.details
     val revision = data.revisions.firstOrNull { it.id == event.lastChangedRevision }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
         Text(d.title, style = MaterialTheme.typography.headlineSmall)
         Text(subtitle(d), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         HorizontalDivider()
@@ -561,7 +610,8 @@ private fun EventDetailsSheet(event: CalendarEvent, data: CalendarData, onEdit: 
         }
         event.missingSinceRevision?.let { HintText("This class was not in the latest timetable you imported. It was kept because that timetable looked incomplete or did not cover this date.") }
         HorizontalDivider()
-        FutureRow("Join class", "No class link in the timetable")
+        joinSection()
+        HorizontalDivider()
         FutureRow("Recording", "Not linked to a recording")
         HorizontalDivider()
         HintText(

@@ -89,8 +89,13 @@ fun HomeScreen(
     actions: HomeActions,
     /** Learn host of the active institution, for the link error message. */
     learnHost: String? = null,
+    /** Unread entries of the Notification Center (the bell's badge). */
+    unreadNotifications: Int = 0,
+    onOpenNotifications: () -> Unit = {},
+    /** The next class card, when the calendar has one. */
+    nextClass: (@Composable () -> Unit)? = null,
 ) = androidx.compose.runtime.CompositionLocalProvider(LocalLearnHost provides learnHost) {
-    HomeContent(main, session, live, interruptedJobs, queuedJobs, recentTranscripts, newRecordings, drive, actions)
+    HomeContent(main, session, live, interruptedJobs, queuedJobs, recentTranscripts, newRecordings, drive, actions, unreadNotifications, onOpenNotifications, nextClass)
 }
 
 /** Learn host of the active institution (null while none is chosen). */
@@ -108,6 +113,9 @@ private fun HomeContent(
     newRecordings: List<BlackboardRecording>,
     drive: DriveUiState,
     actions: HomeActions,
+    unreadNotifications: Int,
+    onOpenNotifications: () -> Unit,
+    nextClass: (@Composable () -> Unit)?,
 ) {
     val signedIn = session == BlackboardSessionState.CONNECTED || session == BlackboardSessionState.SAVED
     var showSources by rememberSaveable { mutableStateOf(false) }
@@ -147,12 +155,15 @@ private fun HomeContent(
 
     Scaffold(
         topBar = {
-            TopAppBar(title = {
-                Column {
-                    Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
-                    Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            })
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
+                        Text(stringResource(R.string.tagline), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                },
+                actions = { NotificationBell(unreadNotifications, onOpenNotifications) },
+            )
         },
     ) { padding ->
         LazyColumn(
@@ -161,6 +172,7 @@ private fun HomeContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { ConnectionStatus(session, drive, actions.onConnect, actions.onConnectDrive) }
+            nextClass?.let { card -> item(key = "next-class") { card() } }
             item {
                 Button(onClick = { showSources = true }, modifier = Modifier.fillMaxWidth().height(56.dp)) {
                     Icon(painterResource(R.drawable.ic_add), null, Modifier.size(20.dp))
@@ -320,4 +332,17 @@ private fun urlProblemText(problem: LectureLinks.Problem): String = when (proble
     LectureLinks.Problem.HAS_CREDENTIALS -> stringResource(R.string.url_error_credentials)
     LectureLinks.Problem.CUSTOM_PORT -> stringResource(R.string.url_error_port)
     LectureLinks.Problem.UNSUPPORTED_COLLABORATE_LINK -> stringResource(R.string.url_error_collaborate_format)
+}
+
+/** The discreet bell of Home: opens the Notification Center; the badge counts unread entries. */
+@Composable
+private fun NotificationBell(unread: Int, onClick: () -> Unit) {
+    val description = if (unread == 0) "Notifications" else "Notifications, $unread unread"
+    androidx.compose.material3.IconButton(onClick = onClick) {
+        androidx.compose.material3.BadgedBox(
+            badge = { if (unread > 0) androidx.compose.material3.Badge { Text(if (unread > 99) "99+" else unread.toString()) } },
+        ) {
+            Icon(painterResource(R.drawable.ic_notifications), contentDescription = description)
+        }
+    }
 }

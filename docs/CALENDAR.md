@@ -8,8 +8,8 @@ the owner on 29 November 2026. Since 30 November 2026 the calendar is
 |---|---|---|
 | **1** | Calendar foundation and PSB PDF timetable import | **Implemented, tested on the owner's phone** (PR #11) |
 | Next | Blackboard calendar synchronization | Planned (interface only) |
-| Next | Course and timetable association | Planned (event IDs and `EventLinks` ready) |
-| Next | Join class (official link only) | Planned (interface only) |
+| v1 | Course and timetable association | **Implemented** (Lectra v1, [PHASE_V1.md](PHASE_V1.md)): module ↔ Blackboard course, suggested from the catalog, confirmed by the student |
+| v1 | Join class (official link only) | **Implemented** (Lectra v1, [PHASE_V1.md](PHASE_V1.md)) |
 | Next | Save recording when available | Planned (interface only) |
 | Next | Timetable update handling | Planned (re-import and change detection exist) |
 | Deferred | Excel, Word, OCR and other universities' formats | Deferred unless a real PSB need appears (interfaces kept) |
@@ -143,7 +143,10 @@ and runs on the JVM in unit tests.
 ### Prepared for later milestones (interfaces only, no behaviour)
 
 `OcrEngine` (2), `BlackboardCalendarSource`, `ClassLinkResolver`,
-`ClassReminderScheduler` (3), `RecordingMatcher` (4); `EventLinks` (course
+`ClassReminderScheduler` (3), `RecordingMatcher` (4) — since Lectra v1 the
+reminders and the join target are implemented by `notifications/ClassReminders`
+and `liveclass/LiveClasses` (PHASE_V1.md), and module links are stored in
+`CalendarData.moduleLinks`; `EventLinks` (course
 ID, class URL with its origin *official* / *entered by the student*,
 recording ID) is stored with each event and empty today. The UI marks *Join
 class* and *Recording* as *Coming soon*.

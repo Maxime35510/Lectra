@@ -495,10 +495,8 @@ class ProcessingService : Service() {
     }
 
     private suspend fun notifyFinished() {
-        if (canNotify(this@ProcessingService)) {
-            val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
-            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
-        }
+        val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
+        ProcessingNotifications.finished(this@ProcessingService, ProcessingJobs.state.value, sound)
     }
 
     /** Smoothed remaining time of the current step, restarted for every new step. */
@@ -601,10 +599,8 @@ class ProcessingService : Service() {
         latest = latest.copy(running = false, outcome = outcome, message = message, results = results, stageRemainingMs = null, totalRemainingMs = null)
         val final = latest
         ProcessingJobs.update { final }
-        if (canNotify(this@ProcessingService)) {
-            val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
-            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
-        }
+        val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
+        ProcessingNotifications.finished(this@ProcessingService, ProcessingJobs.state.value, sound)
     }
 
     private fun processingType() = if (Build.VERSION.SDK_INT >= 35) {

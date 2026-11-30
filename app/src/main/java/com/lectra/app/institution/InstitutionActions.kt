@@ -143,6 +143,9 @@ class InstitutionActions(context: Context) {
         withContext(Dispatchers.IO) {
             InstitutionManager.update(app) { r -> r.remove(institution.id).let { it.copy(pendingProfileDeletions = it.pendingProfileDeletions + pending) } }
         }
+        // Its Notification Center entries go with it; its reminders and checks are planned again (none left).
+        com.lectra.app.notifications.Notifier.forgetInstitution(app, institution.id)
+        runCatching { com.lectra.app.notifications.ClassReminders.reschedule(app) }
     }
 
     /** At start, before any WebView: deletes the profiles of removed institutions that were in use. */

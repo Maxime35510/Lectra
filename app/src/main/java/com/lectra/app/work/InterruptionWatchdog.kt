@@ -53,9 +53,25 @@ class InterruptionReceiver : BroadcastReceiver() {
         Thread {
             try {
                 val checkpoint = runCatching { MediaPipeline(app).resumableJobs().firstOrNull() }.getOrNull()
-                if (checkpoint != null && ProcessingService.canNotify(app)) {
-                    ProcessingNotifications.createChannels(app)
-                    ProcessingNotifications.showInterrupted(app, checkpoint)
+                if (checkpoint != null) {
+                    // Recorded in the Notification Center once per job and checkpoint, shown when allowed.
+                    val shown = kotlinx.coroutines.runBlocking {
+                        com.lectra.app.notifications.Notifier.post(
+                            app,
+                            com.lectra.app.notifications.NotificationRequest(
+                                key = com.lectra.app.notifications.NotificationKeys.of("interrupted", checkpoint.jobId, checkpoint.transcriptNextSample, checkpoint.completed),
+                                category = com.lectra.app.notifications.NotificationCategory.PROCESSING_FAILED,
+                                title = "Processing interrupted",
+                                text = ProcessingNotifications.interruptedText(checkpoint.title, checkpoint.transcriptProgress),
+                                target = com.lectra.app.notifications.TargetKind.DOWNLOADS,
+                            ),
+                            show = false,
+                        )
+                    }
+                    if (shown && ProcessingService.canNotify(app)) {
+                        ProcessingNotifications.createChannels(app)
+                        ProcessingNotifications.showInterrupted(app, checkpoint)
+                    }
                 }
             } finally {
                 pending.finish()

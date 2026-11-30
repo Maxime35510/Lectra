@@ -131,6 +131,29 @@ fun BlackboardCatalogScreen(
     onUseRecording: (BlackboardRecording) -> Unit,
     onProcessSelection: (List<BlackboardRecording>) -> Unit,
     onBrowserVisibleChange: (Boolean) -> Unit,
+    /** "Next class: …" of a module, from the student's calendar (Join class), or null. */
+    nextClass: (BlackboardCourse) -> String? = { null },
+    onOpenNextClass: (BlackboardCourse) -> Unit = {},
+) = androidx.compose.runtime.CompositionLocalProvider(LocalNextClass provides NextClassLookup(nextClass, onOpenNextClass)) {
+    CatalogScreenContent(institution, viewModel, sessionViewModel, onConnect, onUseRecording, onProcessSelection, onBrowserVisibleChange)
+}
+
+/** The calendar's next class of each module, for the module cards. */
+private class NextClassLookup(val line: (BlackboardCourse) -> String?, val open: (BlackboardCourse) -> Unit)
+
+private val LocalNextClass = androidx.compose.runtime.staticCompositionLocalOf { NextClassLookup({ null }, {}) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+private fun CatalogScreenContent(
+    institution: Institution,
+    viewModel: BlackboardCatalogViewModel,
+    sessionViewModel: BlackboardSessionViewModel,
+    onConnect: () -> Unit,
+    onUseRecording: (BlackboardRecording) -> Unit,
+    onProcessSelection: (List<BlackboardRecording>) -> Unit,
+    onBrowserVisibleChange: (Boolean) -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val policy = remember(institution) { BlackboardWebPolicy(institution) }
@@ -656,6 +679,17 @@ private fun ModuleCard(
                     )
                     if (newCount > 0) StatusChip("$newCount NEW", ChipTone.ACCENT)
                 }
+                val nextClass = LocalNextClass.current
+                nextClass.line(course)?.let { line ->
+                    Row(
+                        Modifier.clickable { nextClass.open(course) },
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             if (state.loadingModule == course.id) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -812,25 +846,9 @@ private fun readRecordings(
 ) {
     val courseId = read.courseId
     val courseName = model.state.value.course(courseId)?.name.orEmpty()
-    view.evaluateJavascript(RECORDINGS_SCRIPT) { raw ->
+    view.evaluateJavascript(com.lectra.app.catalog.RecordingsList.SCRIPT) { raw ->
         if (work.module !== read) return@evaluateJavascript
-        runCatching {
-            val array = resultArray(raw)
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                BlackboardRecording(
-                    id = item.getString("id"),
-                    courseId = courseId,
-                    courseName = courseName,
-                    title = item.getString("title"),
-                    date = item.optString("date"),
-                    duration = item.optString("duration"),
-                    captions = RecordingAccess.captions(item.optFlag("subtitles"), item.optBoolean("noCaptionsText")),
-                    authorizedDownload = RecordingAccess.download(item.optFlag("canDownload")),
-                    sourcePath = "/ultra/courses/$courseId${CollaborateLaunch.LEARN_SUFFIX}",
-                )
-            }
-        }.onSuccess { recordings ->
+        runCatching { com.lectra.app.catalog.RecordingsList.parse(raw, courseId, courseName) }.onSuccess { recordings ->
             // Collaborate renders its table after its own fetch: an empty list is
             // accepted only after several reads (ModulePageRead.MAX_EMPTY_READS).
             if (read.onListRead(recordings.size)) {
@@ -959,30 +977,4 @@ private val ACCOUNT_SCRIPT = """
       return (typeof id === 'string' && /^_[0-9]+_[0-9]+${'$'}/.test(id)) ? id : ''; })()
 """.trimIndent()
 
-/**
- * Reads the recordings table Collaborate rendered. Besides the visible text,
- * it reads three booleans from the row's own data, which Collaborate already
- * sent to the student's page: `canDownload` (the instructor's "Allow recording
- * downloads" setting) and whether uploaded, embedded or automatic subtitles
- * exist. No link, token or other field is read. A flag that is missing stays
- * null, so Lectra shows the download as unknown rather than guessing.
- */
-private val RECORDINGS_SCRIPT = """
-    (() => JSON.stringify([...document.querySelectorAll('tr.recording-row-all-recordings')].map(row => {
-      const button = row.querySelector('button[id^="recording-"][id${'$'}="-launch-dropdown-toggle"]');
-      const id = (button?.id || '').replace(/^recording-/, '').replace(/-launch-dropdown-toggle${'$'}/, '');
-      const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
-      const date = text.match(/Date:\s*(.*?)\s*Duration:/)?.[1] || '';
-      const duration = text.match(/Duration:\s*([0-9:]+)/)?.[1] || '';
-      let canDownload = null, subtitles = null;
-      try {
-        const scope = window.angular && angular.element(row).scope();
-        const rec = scope && (scope.recording || scope.row);
-        if (rec && rec.id === id) {
-          if (typeof rec.canDownload === 'boolean') canDownload = rec.canDownload;
-          subtitles = !!(rec.userSubtitles || rec.embeddedSubtitles || rec.asrSubtitles);
-        }
-      } catch (e) { }
-      return { id, title: (button?.innerText || '').trim(), date, duration, noCaptionsText: /No captions/i.test(text), canDownload, subtitles };
-    }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id))))()
-""".trimIndent()
+

@@ -1,0 +1,170 @@
+package com.lectra.app.notifications
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.security.MessageDigest
+
+/** What a notification opens in Lectra. */
+enum class TargetKind { HOME, CALENDAR_EVENT, COURSES, DOWNLOADS, SIGN_IN }
+
+/** One entry of the Notification Center (stored on the phone only). */
+data class NotificationEntry(
+    /** Stable key of the event notified (see [NotificationKeys]): the same event is never notified twice. */
+    val id: String,
+    val category: NotificationCategory,
+    val title: String,
+    val text: String,
+    val createdAt: Long,
+    val read: Boolean = false,
+    /** Institution the entry belongs to; null for entries that belong to none (local files). */
+    val institutionId: String? = null,
+    val target: TargetKind = TargetKind.HOME,
+    /** Calendar event ID, job ID or course ID, depending on [target]. Never a URL. */
+    val targetRef: String? = null,
+)
+
+/** The Notification Center's content: entries, and the keys already delivered (kept when entries are cleared). */
+data class NotificationLog(
+    val entries: List<NotificationEntry> = emptyList(),
+    val delivered: Map<String, Long> = emptyMap(),
+) {
+    fun unreadCount(institutionId: String?): Int = visible(institutionId).count { !it.read }
+
+    /** Entries of [institutionId] and entries of no institution, newest first. */
+    fun visible(institutionId: String?): List<NotificationEntry> =
+        entries.filter { it.institutionId == null || it.institutionId == institutionId }.sortedByDescending { it.createdAt }
+
+    fun wasDelivered(id: String): Boolean = id in delivered
+
+    /**
+     * Adds [entry] unless its key was delivered before (returns null then):
+     * no duplicate, even after the student cleared the center. Old entries
+     * and keys are pruned.
+     */
+    fun add(entry: NotificationEntry, now: Long): NotificationLog? {
+        if (wasDelivered(entry.id)) return null
+        return copy(entries = listOf(entry) + entries, delivered = delivered + (entry.id to now)).pruned(now)
+    }
+
+    fun markRead(id: String): NotificationLog = copy(entries = entries.map { if (it.id == id) it.copy(read = true) else it })
+
+    fun markAllRead(institutionId: String?): NotificationLog =
+        copy(entries = entries.map { if (it.institutionId == null || it.institutionId == institutionId) it.copy(read = true) else it })
+
+    /** Removes the visible entries; their keys stay delivered, so nothing comes back. */
+    fun clear(institutionId: String?): NotificationLog =
+        copy(entries = entries.filterNot { it.institutionId == null || it.institutionId == institutionId })
+
+    /** Forgets an institution that was removed. */
+    fun forgetInstitution(institutionId: String): NotificationLog = copy(entries = entries.filterNot { it.institutionId == institutionId })
+
+    fun pruned(now: Long): NotificationLog = copy(
+        entries = entries.filter { now - it.createdAt <= MAX_AGE_MS }.sortedByDescending { it.createdAt }.take(MAX_ENTRIES),
+        delivered = delivered.filterValues { now - it <= MAX_AGE_MS }.entries.sortedByDescending { it.value }.take(MAX_KEYS).associate { it.key to it.value },
+    )
+
+    companion object {
+        const val MAX_ENTRIES = 200
+        const val MAX_KEYS = 2000
+        const val MAX_AGE_MS = 60L * 24 * 60 * 60 * 1000
+    }
+}
+
+/** Stable, opaque keys: a hash of what was notified, never the content itself. */
+object NotificationKeys {
+    fun of(vararg parts: Any?): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(parts.joinToString("|").toByteArray(Charsets.UTF_8))
+        return digest.take(12).joinToString("") { "%02x".format(it) }
+    }
+
+    /** Android notification ID for a key: stable, never the processing notifications' (1001, 1002). */
+    fun androidId(key: String): Int = 10_000 + (key.hashCode() and 0x3fffffff) % 1_000_000_000
+}
+
+/** JSON encoding of the center (one file). Malformed entries are skipped. */
+object NotificationCodec {
+    private const val SCHEMA = 1
+
+    fun encode(log: NotificationLog): JSONObject = JSONObject().apply {
+        put("schema", SCHEMA)
+        put("entries", JSONArray().apply {
+            log.entries.forEach { e ->
+                put(JSONObject().apply {
+                    put("id", e.id)
+                    put("category", e.category.name)
+                    put("title", e.title)
+                    put("text", e.text)
+                    put("createdAt", e.createdAt)
+                    put("read", e.read)
+                    e.institutionId?.let { put("institutionId", it) }
+                    put("target", e.target.name)
+                    e.targetRef?.let { put("targetRef", it) }
+                })
+            }
+        })
+        put("delivered", JSONObject().apply { log.delivered.forEach { (k, v) -> put(k, v) } })
+    }
+
+    fun decode(json: JSONObject): NotificationLog {
+        if (json.optInt("schema") != SCHEMA) return NotificationLog()
+        val entries = json.optJSONArray("entries")?.let { a ->
+            (0 until a.length()).mapNotNull { i ->
+                runCatching {
+                    val o = a.getJSONObject(i)
+                    NotificationEntry(
+                        id = o.getString("id").also { require(it.matches(KEY)) },
+                        category = NotificationCategory.valueOf(o.getString("category")),
+                        title = o.getString("title").take(200),
+                        text = o.getString("text").take(1000),
+                        createdAt = o.getLong("createdAt"),
+                        read = o.optBoolean("read"),
+                        institutionId = if (o.has("institutionId")) o.getString("institutionId") else null,
+                        target = TargetKind.valueOf(o.getString("target")),
+                        targetRef = if (o.has("targetRef")) o.getString("targetRef").takeIf { it.matches(REF) } else null,
+                    )
+                }.getOrNull()
+            }
+        }.orEmpty()
+        val delivered = json.optJSONObject("delivered")?.let { o ->
+            o.keys().asSequence().filter { it.matches(KEY) }.associateWith { o.optLong(it) }
+        }.orEmpty()
+        return NotificationLog(entries, delivered)
+    }
+
+    private val KEY = Regex("[0-9a-f]{24}")
+    private val REF = Regex("[A-Za-z0-9_-]{1,64}")
+}
+
+/**
+ * The Notification Center's file (`files/notifications/center.json`,
+ * app-private, excluded from backups). One lock: workers and screens never
+ * interleave their writes; atomic replace like the rest of Lectra.
+ */
+class NotificationCenterFile(private val file: File) {
+    fun load(): NotificationLog = synchronized(LOCK) {
+        if (!file.isFile || file.length() > MAX_FILE_BYTES) return NotificationLog()
+        runCatching { NotificationCodec.decode(JSONObject(file.readText(Charsets.UTF_8))) }.getOrDefault(NotificationLog())
+    }
+
+    /** Reads, changes and saves under the lock. Returns the saved log. */
+    fun update(change: (NotificationLog) -> NotificationLog?): NotificationLog? = synchronized(LOCK) {
+        val updated = change(load()) ?: return null
+        file.parentFile?.mkdirs()
+        val tmp = File(file.parentFile, file.name + ".tmp")
+        tmp.outputStream().use { out ->
+            out.write(NotificationCodec.encode(updated).toString().toByteArray(Charsets.UTF_8))
+            out.fd.sync()
+        }
+        if (!tmp.renameTo(file)) {
+            file.delete()
+            tmp.renameTo(file)
+        }
+        updated
+    }
+
+    private companion object {
+        val LOCK = Any()
+        const val MAX_FILE_BYTES = 4L * 1024 * 1024
+    }
+}

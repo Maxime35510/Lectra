@@ -126,6 +126,8 @@ dependencies {
     // WebView profiles: one cookie jar and storage per institution (docs/MULTI_INSTITUTION.md).
     implementation(libs.androidx.webkit)
     implementation(libs.play.services.auth)
+    // Class reminders and battery-friendly background checks (docs/PHASE_V1.md).
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
     // Real org.json on the JVM (android.jar only has stubs) for the simulated-Drive tests.

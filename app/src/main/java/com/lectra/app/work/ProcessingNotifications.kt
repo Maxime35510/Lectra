@@ -116,7 +116,51 @@ object ProcessingNotifications {
             .build()
     }
 
-    fun showFinished(context: Context, state: JobState, sound: Boolean = false) {
+    /**
+     * End of a job: recorded in the Notification Center (completed, or failed
+     * and needing the student), then shown by Android when its category is on
+     * and notifications are allowed. The same run is never recorded twice.
+     */
+    suspend fun finished(context: Context, state: JobState, sound: Boolean) {
+        val category = finishedCategory(state)
+        val (title, text) = finishedText(state)
+        val settings = com.lectra.app.notifications.NotificationSettingsStore(context).current()
+        if (category != null) {
+            com.lectra.app.notifications.Notifier.post(
+                context,
+                com.lectra.app.notifications.NotificationRequest(
+                    key = com.lectra.app.notifications.NotificationKeys.of("job", state.jobId, state.startedAtMs, state.outcome, state.uploadStatus),
+                    category = category,
+                    title = title,
+                    text = text,
+                    target = com.lectra.app.notifications.TargetKind.DOWNLOADS,
+                    targetRef = state.jobId?.takeIf { it.length <= 64 },
+                ),
+                // Shown below with its actions, on the existing results channels.
+                show = false,
+            )
+        }
+        // Waiting for Wi-Fi and cancellations follow the "Processing completed" switch.
+        val shownCategory = category ?: com.lectra.app.notifications.NotificationCategory.PROCESSING_COMPLETED
+        if (settings.isOn(shownCategory) && com.lectra.app.notifications.Notifier.canNotify(context)) showFinished(context, state, sound)
+    }
+
+    /** Notification Center category of a finished job, or null for one that needs no entry (cancelled, waiting for Wi-Fi). Unit-tested. */
+    fun finishedCategory(state: JobState): com.lectra.app.notifications.NotificationCategory? {
+        val upload = state.uploadStatus
+        return when {
+            state.driveReady -> com.lectra.app.notifications.NotificationCategory.PROCESSING_COMPLETED
+            upload == JobStatus.WAITING_FOR_WIFI || upload == JobStatus.CANCELLED -> null
+            upload == JobStatus.AUTH_REQUIRED || upload == JobStatus.UPLOAD_INTERRUPTED || upload == JobStatus.UPLOAD_FAILED ->
+                com.lectra.app.notifications.NotificationCategory.PROCESSING_FAILED
+            state.outcome == JobOutcome.COMPLETED -> com.lectra.app.notifications.NotificationCategory.PROCESSING_COMPLETED
+            state.outcome == JobOutcome.CANCELLED -> null
+            else -> com.lectra.app.notifications.NotificationCategory.PROCESSING_FAILED
+        }
+    }
+
+    /** Title and text of the final notification (unit-tested). */
+    fun finishedText(state: JobState): Pair<String, String> {
         val transcript = state.results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
         val title: String
         val text: String
@@ -165,6 +209,13 @@ object ProcessingNotifications {
             }
             }
         }
+        return title to text
+    }
+
+    fun showFinished(context: Context, state: JobState, sound: Boolean = false) {
+        val transcript = state.results.firstOrNull { it.output == MediaOutput.TRANSCRIPT_TXT }
+        val (title, text) = finishedText(state)
+        val upload = state.uploadStatus
         val builder = NotificationCompat.Builder(context, if (sound) CHANNEL_RESULT_SOUND else CHANNEL_RESULT)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)

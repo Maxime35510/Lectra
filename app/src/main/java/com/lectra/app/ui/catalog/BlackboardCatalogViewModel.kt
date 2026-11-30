@@ -227,6 +227,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     fun recordingsLoaded(institutionId: String, courseId: String, recordings: List<BlackboardRecording>) {
         CatalogPerf.end("module", "module read (${recordings.size} recordings)")
         if (_state.value.institution?.id != institutionId) return
+        val before = _state.value.snapshot.newIds
         _state.update {
             it.copy(
                 snapshot = NewRecordings.applyScan(it.snapshot, courseId, recordings, System.currentTimeMillis()),
@@ -235,6 +236,15 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             )
         }
         persist()
+        // Recordings that appeared since the module was last read: recorded in the Notification
+        // Center (the student is looking at Courses, so no Android alert). Same key as the
+        // background check, so a recording is never notified twice.
+        val appeared = recordings.filter { it.id in _state.value.snapshot.newIds && it.id !in before }
+        if (appeared.isNotEmpty() && AccountKey.isKnown(_state.value.accountKey)) {
+            viewModelScope.launch {
+                appeared.forEach { r -> com.lectra.app.notifications.NewRecordingNotices.post(getApplication(), institutionId, r, show = false) }
+            }
+        }
     }
 
     fun error() {

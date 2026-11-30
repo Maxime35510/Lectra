@@ -15,6 +15,7 @@ import com.lectra.app.calendar.model.EventKind
 import com.lectra.app.calendar.model.EventLinks
 import com.lectra.app.calendar.model.EventStatus
 import com.lectra.app.calendar.model.ImportRevision
+import com.lectra.app.calendar.model.ModuleLink
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -135,6 +136,8 @@ object CalendarCodec {
         put("events", JSONArray().apply { data.events.forEach { put(event(it)) } })
         put("notes", JSONArray().apply { data.notes.forEach { put(note(it)) } })
         put("revisions", JSONArray().apply { data.revisions.forEach { put(revision(it)) } })
+        // Added for Join class; older builds ignore the key (same schema, additive).
+        if (data.moduleLinks.isNotEmpty()) put("moduleLinks", JSONArray().apply { data.moduleLinks.forEach { put(moduleLink(it)) } })
     }
 
     fun decode(json: JSONObject): CalendarData? {
@@ -146,6 +149,8 @@ object CalendarCodec {
             events = json.optJSONArray("events").objects().mapNotNull { runCatching { event(it) }.getOrNull() },
             notes = json.optJSONArray("notes").objects().mapNotNull { runCatching { note(it) }.getOrNull() },
             revisions = json.optJSONArray("revisions").objects().mapNotNull { runCatching { revision(it) }.getOrNull() },
+            moduleLinks = json.optJSONArray("moduleLinks").objects().mapNotNull { runCatching { moduleLink(it) }.getOrNull() }
+                .filterNot { it.isEmpty }.distinctBy { it.moduleCode },
         )
     }
 
@@ -263,6 +268,27 @@ object CalendarCodec {
             links = links,
         )
     }
+
+    private fun moduleLink(m: ModuleLink) = JSONObject().apply {
+        put("moduleCode", m.moduleCode)
+        m.courseId?.let { put("courseId", it) }
+        m.courseName?.let { put("courseName", it) }
+        m.classUrl?.let { put("classUrl", it.url); put("classUrlOrigin", it.origin.name) }
+        put("updatedAt", m.updatedAt)
+    }
+
+    /** Values written by Lectra are validated again on reading: a file is never trusted blindly. */
+    private fun moduleLink(o: JSONObject) = ModuleLink(
+        moduleCode = o.getString("moduleCode").also { require(it.length in 1..32) },
+        courseId = o.str("courseId")?.takeIf { it.matches(COURSE_ID) },
+        courseName = o.str("courseName")?.take(200),
+        classUrl = o.str("classUrl")?.let { url ->
+            com.lectra.app.liveclass.ClassLinks.normalize(url)?.let { ClassUrl(it, ClassUrl.Origin.valueOf(o.getString("classUrlOrigin"))) }
+        },
+        updatedAt = o.optLong("updatedAt"),
+    )
+
+    private val COURSE_ID = Regex("_[0-9]{1,12}_1")
 
     private fun note(n: DayNote) = JSONObject().apply {
         put("date", n.date.toString())

@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.lectra.app.ui.drive.DriveViewModel
 import com.lectra.app.ui.settings.DriveActions
 import android.net.Uri
+import androidx.core.net.toUri
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
@@ -144,6 +145,9 @@ class MainActivity : ComponentActivity() {
     /** Incremented when a file arrives from Android's Share menu: opens New lecture. */
     private val sharedFileRequests = MutableStateFlow(0)
 
+    /** A notification the student tapped (Join class, a class, Downloads...), handled once. */
+    private val notificationRequests = MutableStateFlow<NotificationOpen?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
@@ -156,6 +160,16 @@ class MainActivity : ComponentActivity() {
             handleShareIntent(intent)
             handleOpenDownloads(intent)
             handleShareTranscript(intent)
+            handleNotification(intent)
+        }
+        // Notification Center, channels and class reminders (local files only, off the main thread).
+        lifecycleScope.launch {
+            com.lectra.app.notifications.Notifier.refresh(applicationContext)
+            com.lectra.app.notifications.Notifier.createChannels(applicationContext)
+            // Planned again at start and whenever a calendar changes (import, correction, link).
+            com.lectra.app.liveclass.CalendarChanges.version.collect {
+                runCatching { com.lectra.app.notifications.ClassReminders.reschedule(applicationContext) }
+            }
         }
         // Show Home as connected or not according to the active institution's real session,
         // checked again whenever another institution becomes active. Started just after the
@@ -280,6 +294,48 @@ class MainActivity : ComponentActivity() {
                 BackHandler(enabled = browserUrl == null && tab != AppTab.HOME) { tab = AppTab.HOME }
 
                 val openBrowser = { url: String -> browserUrl = url }
+                val joinActions = com.lectra.app.ui.liveclass.JoinActions(openInLectra = openBrowser, openExternal = ::openExternal)
+                var centerOpen by rememberSaveable { mutableStateOf(false) }
+                var openEventId by rememberSaveable { mutableStateOf<String?>(null) }
+                val notificationLog by com.lectra.app.notifications.Notifier.log.collectAsStateWithLifecycle()
+                val (notificationsAllowed, allowNotifications) = com.lectra.app.ui.notifications.rememberNotificationPermission()
+                val courses = catalog.snapshot.courses
+                val now = com.lectra.app.ui.liveclass.rememberNow()
+                // A target of the Notification Center or of a tapped notification.
+                val openTarget = { target: com.lectra.app.notifications.TargetKind, ref: String?, join: Boolean ->
+                    centerOpen = false
+                    when (target) {
+                        com.lectra.app.notifications.TargetKind.HOME -> tab = AppTab.HOME
+                        com.lectra.app.notifications.TargetKind.COURSES -> tab = AppTab.COURSES
+                        com.lectra.app.notifications.TargetKind.DOWNLOADS -> tab = AppTab.DOWNLOADS
+                        com.lectra.app.notifications.TargetKind.SIGN_IN -> openBrowser(active.homeUrl)
+                        com.lectra.app.notifications.TargetKind.CALENDAR_EVENT -> {
+                            tab = AppTab.CALENDAR
+                            val data = calendar.data
+                            val event = ref?.let { id -> data?.activeEvents?.firstOrNull { it.id == id } }
+                            // "Join class" from a reminder: only a real target, resolved again now.
+                            val joinTarget = if (join && event != null && data != null) {
+                                com.lectra.app.liveclass.LiveClasses.joinTarget(event, data, active)
+                            } else {
+                                null
+                            }
+                            when (joinTarget) {
+                                is com.lectra.app.liveclass.JoinTarget.ClassLink ->
+                                    if (joinTarget.opensInLectra) openBrowser(joinTarget.url) else openExternal(joinTarget.url)
+                                is com.lectra.app.liveclass.JoinTarget.BlackboardCourse -> openBrowser(joinTarget.url)
+                                else -> openEventId = ref
+                            }
+                        }
+                    }
+                }
+                val tapped by notificationRequests.collectAsStateWithLifecycle()
+                LaunchedEffect(tapped, calendar.data != null) {
+                    val request = tapped ?: return@LaunchedEffect
+                    // A class from a notification waits until the calendar is loaded.
+                    if (request.target == com.lectra.app.notifications.TargetKind.CALENDAR_EVENT && calendar.data == null) return@LaunchedEffect
+                    notificationRequests.value = null
+                    openTarget(request.target, request.ref, request.join)
+                }
                 val signedOut = {
                     sessionProbe.stop()
                     sessionViewModel.onSignedOut()
@@ -379,6 +435,22 @@ class MainActivity : ComponentActivity() {
                     )
                     return@LectraTheme
                 }
+                if (centerOpen) {
+                    com.lectra.app.ui.notifications.NotificationCenterScreen(
+                        entries = notificationLog.visible(active.id),
+                        notificationsAllowed = notificationsAllowed,
+                        onOpen = { entry ->
+                            lifecycleScope.launch { com.lectra.app.notifications.Notifier.markRead(applicationContext, entry.id) }
+                            openTarget(entry.target, entry.targetRef, false)
+                        },
+                        onMarkAllRead = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.markAllRead(applicationContext, active.id) } },
+                        onClear = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.clear(applicationContext, active.id) } },
+                        onAllowNotifications = allowNotifications,
+                        onSettings = { centerOpen = false; tab = AppTab.SETTINGS },
+                        onClose = { centerOpen = false },
+                    )
+                    return@LectraTheme
+                }
                 (calendar.import as? com.lectra.app.ui.calendar.ImportState.Preview)?.let { preview ->
                     com.lectra.app.ui.calendar.ImportPreviewScreen(
                         plan = preview.plan,
@@ -442,6 +514,25 @@ class MainActivity : ComponentActivity() {
                                         onOpenTranscript = openTranscript,
                                         onConnectDrive = { driveViewModel.connect(launchGoogle) },
                                     ),
+                                    unreadNotifications = notificationLog.unreadCount(active.id),
+                                    onOpenNotifications = { centerOpen = true },
+                                    nextClass = calendar.data?.let { data ->
+                                        com.lectra.app.liveclass.LiveClasses.nextClass(data, now)?.let { next ->
+                                            {
+                                                com.lectra.app.ui.liveclass.NextClassCard(
+                                                    event = next,
+                                                    data = data,
+                                                    institution = active,
+                                                    suggestion = com.lectra.app.liveclass.CourseMatcher.suggest(next.details.moduleCode, next.details.moduleName, courses)
+                                                        .takeIf { data.courseIdFor(next) == null },
+                                                    observation = null,
+                                                    now = now,
+                                                    actions = joinActions,
+                                                    onOpen = { tab = AppTab.CALENDAR; openEventId = next.id },
+                                                )
+                                            }
+                                        }
+                                    },
                                 )
                                 // A new institution gets a new hidden WebView in its own profile.
                                 AppTab.COURSES -> androidx.compose.runtime.key(active.id) {
@@ -466,9 +557,21 @@ class MainActivity : ComponentActivity() {
                                         }
                                     },
                                     onBrowserVisibleChange = { playerVisible = it },
+                                    nextClass = { course -> nextClassOf(calendar.data, course, now)?.let { com.lectra.app.ui.liveclass.nextClassLine(it, now) } },
+                                    onOpenNextClass = { course ->
+                                        nextClassOf(calendar.data, course, now)?.let { tab = AppTab.CALENDAR; openEventId = it.id }
+                                    },
                                   )
                                 }
-                                AppTab.CALENDAR -> com.lectra.app.ui.calendar.CalendarScreen(calendarViewModel)
+                                AppTab.CALENDAR -> com.lectra.app.ui.calendar.CalendarScreen(
+                                    viewModel = calendarViewModel,
+                                    institution = active,
+                                    courses = courses,
+                                    observations = emptyMap(),
+                                    joinActions = joinActions,
+                                    openEventId = openEventId,
+                                    onEventOpened = { openEventId = null },
+                                )
                                 AppTab.DOWNLOADS -> DownloadsScreen(
                                     downloadsViewModel,
                                     onOpenTranscript = openTranscript,
@@ -518,6 +621,31 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
         handleOpenDownloads(intent)
         handleShareTranscript(intent)
+        handleNotification(intent)
+    }
+
+    /** A tap on one of Lectra's notifications: its target is read from Lectra's own extras and validated. */
+    private fun handleNotification(intent: Intent?) {
+        val id = intent?.getStringExtra(EXTRA_NOTIFICATION_ID) ?: return
+        val target = com.lectra.app.notifications.TargetKind.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_NOTIFICATION_TARGET) }
+        val ref = intent.getStringExtra(EXTRA_NOTIFICATION_REF)?.takeIf { it.length <= 64 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
+        val join = intent.getBooleanExtra(EXTRA_NOTIFICATION_JOIN, false)
+        listOf(EXTRA_NOTIFICATION_ID, EXTRA_NOTIFICATION_TARGET, EXTRA_NOTIFICATION_REF, EXTRA_NOTIFICATION_JOIN).forEach(intent::removeExtra)
+        if (target == null || id.length > 64) return
+        // MainActivity is exported: only a notification Lectra really delivered is acted on.
+        lifecycleScope.launch {
+            val log = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.lectra.app.notifications.Notifier.load(applicationContext) }
+            if (!log.wasDelivered(id)) return@launch
+            com.lectra.app.notifications.Notifier.markRead(applicationContext, id)
+            notificationRequests.value = NotificationOpen(target, ref, join)
+        }
+    }
+
+    /** Opens a class address in the student's browser (https only; validated again). */
+    private fun openExternal(url: String) {
+        val safe = com.lectra.app.liveclass.ClassLinks.normalize(url) ?: return
+        runCatching { startActivity(Intent(Intent.ACTION_VIEW, safe.toUri()).addCategory(Intent.CATEGORY_BROWSABLE)) }
+            .onFailure { Toast.makeText(this, "No browser can open this link.", Toast.LENGTH_LONG).show() }
     }
 
     override fun onStart() {
@@ -623,11 +751,31 @@ class MainActivity : ComponentActivity() {
 
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
         const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
+        const val EXTRA_NOTIFICATION_ID = "com.lectra.app.extra.NOTIFICATION_ID"
+        const val EXTRA_NOTIFICATION_TARGET = "com.lectra.app.extra.NOTIFICATION_TARGET"
+        const val EXTRA_NOTIFICATION_REF = "com.lectra.app.extra.NOTIFICATION_REF"
+        const val EXTRA_NOTIFICATION_JOIN = "com.lectra.app.extra.NOTIFICATION_JOIN"
     }
 }
+
+/** What a tapped notification asks to show. */
+private data class NotificationOpen(val target: com.lectra.app.notifications.TargetKind, val ref: String?, val join: Boolean)
 
 /** Whether the Responsible Use Agreement was read from storage yet. */
 private sealed interface AgreementGate {
     data object Loading : AgreementGate
     data class Loaded(val acceptance: com.lectra.app.settings.AgreementAcceptance?) : AgreementGate
 }
+
+/**
+ * The next class of a Courses module: classes linked to it by the student,
+ * else those of the timetable module whose code the course name carries (the
+ * same suggestion the calendar shows).
+ */
+private fun nextClassOf(data: com.lectra.app.calendar.model.CalendarData?, course: com.lectra.app.model.BlackboardCourse, now: java.time.Instant) =
+    data?.let { d ->
+        com.lectra.app.liveclass.LiveClasses.upcoming(d, now).firstOrNull { event ->
+            val linked = d.courseIdFor(event)
+            linked == course.id || (linked == null && event.details.moduleCode?.let { com.lectra.app.liveclass.CourseMatcher.hasCode(course.name, it) } == true)
+        }
+    }
