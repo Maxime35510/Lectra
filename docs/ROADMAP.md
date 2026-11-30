@@ -128,9 +128,9 @@ readable lists and settings, status bar in both themes, faster cold start
 
 Includes the **PSB calendar** (FEATURE_BACKLOG.md §D4, [CALENDAR.md](CALENDAR.md)):
 
-1. Calendar foundation and PSB PDF timetable import — **implemented**
-   (29–30 November 2026, PR #11: security review, month swipe and Today
-   added; awaiting the owner's final approval before merging).
+1. Calendar foundation and PSB PDF timetable import — **done**
+   (29–30 November 2026, PR #11 merged on 30 November 2026 as `7fc18ad`;
+   Lectra Release build 87 on the owner's phone).
 2. Next, to finish the PSB calendar (each step after the owner's approval):
    Blackboard calendar synchronization; association of courses and
    timetable classes; **Join class** (official class link only); **Save

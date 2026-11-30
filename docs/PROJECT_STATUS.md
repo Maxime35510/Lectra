@@ -1,11 +1,27 @@
 # Project status — 30 November 2026
 
-## Current work: Intelligent Student Calendar, milestone 1 (Phase 8) — implemented, awaiting the owner's review
+## Current work: Intelligent Student Calendar, milestone 1 (Phase 8) — done and merged
 
-Started on 29 November 2026 at the owner's request, branch
-`calendar-m1-pdf-import`: Calendar foundation and PDF import only
-(milestones 2–4 are interfaces only). Details, decisions and evidence:
-[CALENDAR.md](CALENDAR.md).
+Started on 29 November 2026 at the owner's request: Calendar foundation and
+PSB PDF timetable import. The owner validated it and approved the merge:
+**PR #11 was merged on 30 November 2026** (merge commit `7fc18ad`).
+Details, decisions and evidence: [CALENDAR.md](CALENDAR.md).
+
+### Release after the merge (30 November 2026)
+
+| Check | Result | Evidence |
+|---|---|---|
+| Default branch clean, CI | Pass | Working tree clean at `7fc18ad`; post-merge CI run #87 green (lint, unit tests, debug and signed release APK); the last PR commit's CI was green before the merge |
+| Signed release APK | Pass | `lectra-0.1.0-build87-7fc18ad-release.apk`, versionCode 87, SHA-256 `b111e4b7…0522ac` (matches `SHA256SUMS.txt`), certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
+| Update on the phone | Pass | `adb install -r` over Lectra Release (71 → 87), not uninstalled; first install date kept (25 Nov 2026); cold start 211 ms |
+| Data, accounts, preferences, history (Release) | Pass, compared on screen before and after | Home straight away (agreement not asked again, accepted 29 Nov 2026); PSB Academy active, *Tested institution*; Google Drive owner-account (default) and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off (as before the update); theme *System*; Downloads history identical (1 job); five tabs |
+| Calendar in Release | Pass | The owner's PSB timetable imported in Lectra Release from the phone (44 lectures, 37 in person, 7 online, 3 activities, 16 weeks, Asia/Singapore); month and day views shown |
+| Month swipe in Release | Pass | Nov → Dec → Jan 2027 → Dec by swipes, Today back to Nov 2026, six quick swipes to May 2027; 381 frames, median 5 ms, 90th percentile 9 ms, 1.6 % slow frames |
+| Lectra Debug calendar | Intact | 47 events identical one by one; one more import revision recorded at 13:07 (an up-to-date re-import confirmed in the app, not by the tests) |
+| Blackboard session (Release) | Unchanged: *Not connected* before and after | Sign in again in the app when Release is used |
+
+The PSB PDF copy pushed to `Download/LectraCalendarTest/` for the picker was
+deleted afterwards. The repository stays private.
 
 | Item | Status | Evidence |
 |---|---|---|
@@ -19,13 +35,12 @@ Started on 29 November 2026 at the owner's request, branch
 | Import time of the real PDF on the phone | Measured | 268 ms first, 137 ms repeat, background thread, +6.4 MB heap |
 | Unit tests, lint, Debug and Release builds | Pass | 331 tests, 0 failures |
 
-The PR is not merged without the owner's approval.
-
 **Direction since 30 November 2026: PSB-first** (PRODUCT_VISION.md). Next,
 each after the owner's approval: finish the PSB calendar (Blackboard
 calendar sync, course/timetable association, Join class, Save recording when
 available, timetable updates), then the Notification Center. Excel, Word, OCR
-and other universities' formats are deferred; Qwickly is postponed.
+and other universities' formats are deferred; Qwickly is postponed. The
+multi-institution support is kept in full.
 
 ## Previous phase: multi-institution support (Phase 10, brought forward) — done and merged
 

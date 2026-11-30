@@ -6,7 +6,7 @@ the owner on 29 November 2026. Since 30 November 2026 the calendar is
 
 | Step | Content | Status |
 |---|---|---|
-| **1** | Calendar foundation and PSB PDF timetable import | **Implemented, tested on the owner's phone** (PR #11) |
+| **1** | Calendar foundation and PSB PDF timetable import | **Done**: PR #11 merged on 30 November 2026 (`7fc18ad`), tested in Lectra Debug and Release build 87 |
 | Next | Blackboard calendar synchronization | Planned (interface only) |
 | v1 | Course and timetable association | **Implemented** (Lectra v1, [PHASE_V1.md](PHASE_V1.md)): module ↔ Blackboard course, suggested from the catalog, confirmed by the student |
 | v1 | Join class (official link only) | **Implemented** (Lectra v1, [PHASE_V1.md](PHASE_V1.md)) |

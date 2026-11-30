@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0 (Lectra Release build 71). Phases 1 to 7 and Phase 10 (multi-institution support, brought forward) are complete. Phase 8 has started with Calendar milestone 1 (PDF timetable import), awaiting the owner's review.**
+**Version 0.1.0 (Lectra Release build 87). Phases 1 to 7 and Phase 10 (multi-institution support, brought forward) are complete. Phase 8 has started: Calendar milestone 1 (PSB PDF timetable import) is merged (PR #11). Lectra is PSB-first and openly built with AI agents (docs/PRODUCT_VISION.md).**
 Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
