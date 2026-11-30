@@ -23,6 +23,7 @@ Material 3, organised by feature under `com.lectra.app`:
 | `storage`, `settings`, `util` | MediaStore output, DataStore, sanitising | as needed |
 | `institution` | Institution profiles, registry, Institution Manager, migration, Settings actions (docs/MULTI_INSTITUTION.md) | 10 |
 | `detection` | `VideoProviders`: one adapter per video provider (Collaborate only; Panopto, Kaltura, Microsoft Stream planned) | 10 |
+| `calendar` | Intelligent calendar: document extraction (own PDF text extractor), layout and table recognition, timetable parsers (PSB first), normalization, validation, duplicate and update detection, import revisions, JSON storage per institution and account ([CALENDAR.md](CALENDAR.md)) | 8 (milestone 1) |
 
 Packages are created only when their phase needs them.
 

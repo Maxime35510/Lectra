@@ -1,7 +1,18 @@
 # Lectra roadmap
 
 Approved by the owner on 26 November 2026, updated on 27 November 2026 with
-the definitive vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)). Work strictly
+the definitive vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) and on
+30 November 2026 with the **PSB-first direction**: Lectra is built for PSB Academy students (Coventry University programmes) and as a portfolio of
+professional AI-assisted software engineering, with no commercial ambition.
+The multi-institution support (Phase 10: interface, first-launch choice,
+institution management in Settings, isolation) is **kept in full and
+unchanged**; PSB Academy is the reference institution for development and
+real tests, and compatibility with every university is no longer actively
+pursued.
+
+**Order from 30 November 2026:** finish the PSB calendar (Phase 8) → the
+Notification Center (next major phase) → the rest, each after the owner's
+approval. Qwickly Attendance (Phase 9) is postponed. Work strictly
 phase by phase: a phase starts only after the owner approves it, and ends with
 its acceptance criteria reported as pass/fail with evidence (executed vs
 assumed). Approved features without a phase yet are kept in
@@ -115,10 +126,21 @@ readable lists and settings, status bar in both themes, faster cold start
 
 ## Phase 8: Live Classes & Schedule
 
-Includes the **Intelligent Student Calendar** (local analysis of Blackboard
-calendars and of PDF/Excel/Word/image timetables, deterministic extraction
-and local OCR first, preview and confirmation, never invented times) — see
-FEATURE_BACKLOG.md §D4 — and the Notification Center basics (§D6).
+Includes the **PSB calendar** (FEATURE_BACKLOG.md §D4, [CALENDAR.md](CALENDAR.md)):
+
+1. Calendar foundation and PSB PDF timetable import — **implemented**
+   (29–30 November 2026, PR #11: security review, month swipe and Today
+   added; awaiting the owner's final approval before merging).
+2. Next, to finish the PSB calendar (each step after the owner's approval):
+   Blackboard calendar synchronization; association of courses and
+   timetable classes; **Join class** (official class link only); **Save
+   recording when available** (through the existing Recording Engine rules);
+   timetable update handling.
+
+Excel, Word, general OCR and other universities' timetable formats are
+**deferred** unless a real PSB need appears. No assignment, deadline or
+examination management. The owner approved the fifth menu (Calendar) on
+29 November 2026.
 
 Scheduled Collaborate sessions, available times, the Join session button,
 upcoming and currently accessible sessions, direct access, notifications
@@ -128,7 +150,10 @@ published, configurable reminders, battery-friendly background checks.
 distinguish **Scheduled**, **Join available** and **Recording active** (only
 when really observable). Never invent a status.
 
-## Phase 9: Attendance Assistant
+## Phase 9: Attendance Assistant — postponed (30 November 2026)
+
+**Postponed by the owner: nothing about Qwickly is developed until the owner
+decides otherwise.** The study below is kept for reference.
 
 PSB uses Qwickly Attendance. Help students who are really present not to
 forget their check-in: customisable reminders tied to class times, opening
@@ -188,6 +213,11 @@ guide; privacy policy; GitHub Releases with signed APK and checksum; update
 detection and installation with user confirmation; alpha with a few PSB
 students, student beta, first stable public release. The development
 repository is not made public without the owner's authorization.
+
+## Next major phase after the calendar: Notification Center
+
+FEATURE_BACKLOG.md §D6, for PSB's Blackboard. Starts only after the PSB
+calendar is finished and the owner approves it.
 
 ## Later phases (order to be approved)
 

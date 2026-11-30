@@ -4,7 +4,8 @@
 **The student companion for Blackboard.**
 
 First approved by the owner on 26 November 2026; updated with the owner's
-definitive vision on 27 November 2026. This file is the reference for every
+definitive vision on 27 November 2026 and with the **PSB-first direction** on
+30 November 2026. This file is the reference for every
 development session (Claude Code, Codex). Change it only with the owner's
 approval. Detailed future features are in
 [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md); the phases are in
@@ -13,8 +14,11 @@ approval. Detailed future features are in
 
 ## Mission
 
-Lectra is a free Android app, exclusively specialised in Blackboard, for
-students all over the world. Its first job is to turn long university
+Lectra is a free Android app specialised in Blackboard, built **first and
+foremost for PSB Academy students (Coventry University programmes)** and as
+the owner's **personal portfolio**. It has **no commercial ambition**: the
+goal is an exceptional app for PSB rather than an average app for every
+university. Its first job is to turn long university
 recordings (often two to three hours) into files a student can revise with:
 **video, audio and a timestamped transcript**, saved on the phone and/or in
 the student's own Google Drive, ready to give to ChatGPT, Claude, Gemini or
@@ -27,19 +31,33 @@ notifications, all locally on the phone.
 Origin: revision needs at PSB Academy (Singapore), where lectures are
 recorded in Blackboard Collaborate.
 
-## Users and institutions
+## Users and institutions (PSB-first, 30 November 2026)
 
-- Students whose institution uses Blackboard (Learn Ultra or Original, with
-  Collaborate or another video provider embedded in Blackboard).
-- **PSB Academy** is the first and reference institution
-  (`psbacademyedu.blackboard.com`, Collaborate on `au.bbcollab.com`): the only
-  one really tested today.
-- Lectra is designed as if hundreds of institutions had to be supported
-  (institution profiles, isolated sessions, caches and accounts, provider
-  adapters), but an institution is announced as compatible only after real
-  tests. NTU may become the second test institution with the participation and
-  consent of the owner's brother. Fictitious institutions are used to test
-  configuration, isolation and switching.
+- **PSB Academy** (`psbacademyedu.blackboard.com`, Collaborate on
+  `au.bbcollab.com`) is the institution Lectra is built for. Every feature is
+  designed, tuned and tested for PSB's Blackboard, its Collaborate recordings
+  and its timetables.
+- The **multi-institution support** (Phase 10) **is kept in full and
+  unchanged**: interface, first-launch choice of institution, Institution
+  Manager and institution management in Settings, isolated sessions, caches,
+  calendars and accounts. Nothing of it is removed, hidden or modified.
+- **No more time is spent actively guaranteeing universal compatibility**
+  (other universities, other video providers, other timetable formats)
+  unless a real PSB need appears. Other institutions remain usable and are
+  shown *Not tested*; fictitious ones are used to check isolation.
+
+**What PSB-first means (owner's clarification, 30 November 2026).** The
+multi-institution support already built (Phase 10) is **kept in full and
+unchanged**: its interface, the choice of institution at first launch
+(*PSB Academy — Tested institution* / *Other institution*), the Institution
+Manager and the management of institutions in Settings (add, change, edit,
+connect, disconnect, remove), the isolated sessions, catalogs, calendars and
+WebView profiles. Nothing of it is removed, hidden or modified; it is an
+important technical part of the portfolio. PSB-first only means that **PSB
+Academy is the reference institution for development and real tests**, and
+that Lectra **no longer actively seeks to guarantee compatibility with every
+university**: other institutions stay usable through that support and are
+shown *Not tested*.
 - Phones less powerful than the owner's (HONOR 600 Pro, Snapdragon 8 Elite,
   12 GB) must remain supported.
 
@@ -51,8 +69,9 @@ recorded in Blackboard Collaborate.
 - **Local AI**: Whisper on the phone; no external transcription service.
 - **Privacy**: course content stays on the phone and in the student's Drive;
   no analytics; no tokens or cookies leave the app.
-- **Modern, simple, professional interface**, entirely in English. Four main
-  menus only: **Home, Courses, Downloads, Settings**. No fifth menu.
+- **Modern, simple, professional interface**, entirely in English. Five main
+  menus only: **Home, Courses, Calendar, Downloads, Settings** (Calendar
+  added as the fifth menu by the owner on 29 November 2026). No other menu.
 - **Distribution**: signed APK on GitHub. Google Play is not a priority.
 - **Weaker phones** stay supported.
 - **Institutional authorizations and access controls are respected.** Lectra
@@ -63,6 +82,21 @@ recorded in Blackboard Collaborate.
   availability of a file is not the same as permission to download it.
 - **Never simulate success.** Unfinished features are visibly marked.
 - No tool that helps attendance fraud.
+
+## How Lectra is built: professional AI-assisted software engineering
+
+Lectra is openly built with AI agents, and this is part of what the project
+demonstrates. The owner is the product owner and tester and steers the work;
+ChatGPT acts as architect and product adviser; Claude Code (and sometimes
+Codex) implement. Nothing about this is hidden: commits carry the agent's
+co-author line, pull requests say how they were produced, and the documents
+record decisions, evidence and limits.
+
+The portfolio shows the owner's ability to direct AI agents professionally:
+phase-by-phase scoping and approval, architecture decisions, security and
+privacy rules, automated tests and real-device validation, documentation,
+and CI/CD with signed builds. Vibe coding is acknowledged, but every change
+goes through the same engineering discipline.
 
 ## The main user flow (target)
 
@@ -85,7 +119,14 @@ needed from the user.
 - Social network features; automatic public sharing of recordings.
 - Features unrelated to Blackboard (general-purpose transcription app).
 - Complex Whisper settings; manual choice of threads or models.
-- A complex personal library or a fifth menu.
+- A complex personal library or a sixth menu.
+- Independent assignment, deadline or examination management in the calendar.
+- Active work on universal compatibility (other universities, other video
+  providers, Excel/Word/image timetables, general OCR) unless a real PSB need
+  appears (30 November 2026). This does **not** exclude the existing
+  multi-institution support, which is kept in full.
+- Qwickly Attendance features: postponed, nothing developed until the owner
+  decides otherwise (30 November 2026).
 
 Local import stays available as a complement, for course files the student
 obtained with permission (including from Android's Share menu).

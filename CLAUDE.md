@@ -1,7 +1,9 @@
 # CLAUDE.md — Lectra
 
-Lectra is a free Android app exclusively for Blackboard, for students
-worldwide ("The student companion for Blackboard"). It first turns long
+Lectra is a free Android app for Blackboard, built **PSB-first** (owner,
+30 Nov 2026): first and foremost for PSB Academy students (Coventry University programmes) and as the owner's portfolio; no commercial ambition; an
+exceptional app for PSB rather than an average one for every university
+("The student companion for Blackboard"). It first turns long
 Blackboard lecture recordings into video, audio and timestamped transcripts,
 stored on the phone and/or Google Drive, for revision with the student's own
 AI assistant; later it helps follow courses (resources, calendar, live
@@ -28,6 +30,17 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   documentation, file names and commit messages in **English**. The app UI is
   in **English**.
 - Explain significant technical decisions briefly; the owner is learning.
+- Lectra is **professional AI-assisted software engineering**, openly: never
+  hide that agents write code. Keep the co-author lines in commits and say in
+  PRs how work was produced; keep decisions, evidence and limits in the docs.
+  The portfolio shows the owner steering agents, architecture, security,
+  tests, documentation and CI/CD.
+- PSB-first = PSB Academy is the reference institution for development and
+  real tests; Lectra no longer actively seeks compatibility with every
+  university (other providers, Excel/Word/OCR timetables) unless a real PSB
+  need appears. **The multi-institution support is kept in full**: never
+  remove, hide or modify its interface, the first-launch institution choice
+  or the institution management in Settings (portfolio value).
 
 ## Development environment constraints
 
@@ -56,8 +69,12 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   Blackboard session, Collaborate diagnostics, media pipeline, Whisper, UX and
   downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.1–7.8 done, merged
   29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
-  build 60 at that merge) · 8 Live Classes & Schedule (with the intelligent
-  calendar) · 9 Attendance Assistant · 10 Multi-University Support (brought
+  build 60 at that merge) · 8 Live Classes & Schedule (PSB calendar: PDF
+  import implemented, PR #11, docs/CALENDAR.md; next, each after approval:
+  Blackboard calendar sync, course/timetable association, Join class, Save
+  recording when available, timetable updates; Excel/Word/OCR deferred) ·
+  next major phase: Notification Center · 9 Attendance Assistant (Qwickly
+  postponed: develop nothing about it) · 10 Multi-University Support (brought
   forward by the owner, done and merged 29 Nov 2026 in PR #8, Release build
   71 on the phone, docs/MULTI_INSTITUTION.md) · 11 Google Drive Production · 12 Reliability,
   Security and Public Release.
@@ -130,6 +147,16 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   credits in Settings › About. The Blackboard session check starts after the
   first frame (cold start 489 → 369 ms). Lists show `RecordingTitles` short
   names; bar icons follow Lectra's theme.
+- Calendar milestone 1 (docs/CALENDAR.md): Calendar is the fifth tab
+  (owner's approval). Timetables are read on the phone by `calendar/`
+  (own PDF text extractor, no OCR when a text layer exists, no dependency);
+  PSB's weekly grid is the parser (others only for a real PSB need). Never invent a
+  time, session number, class URL or recording; holidays and breaks are day
+  notes; classes missing from a newer timetable are removed only when it is
+  complete and the student confirms. Storage: JSON per institution and
+  Blackboard account (`files/institutions/<id>/calendar/`). The owner's
+  timetable is never committed: tests use `SyntheticTimetablePdf`, and
+  `RealTimetableTest` runs only with `LECTRA_REAL_TIMETABLE` set locally.
 - Never simulate success: no fake detection, transcription, upload or
   progress. Unimplemented features are visibly marked as such in the UI.
 - Do not require Android developer registration or OAuth production

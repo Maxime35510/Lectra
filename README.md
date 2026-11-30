@@ -9,7 +9,7 @@ personal, authorized study only and respects institutional access controls.
 
 ## Status
 
-**Version 0.1.0 (Lectra Release build 71). Phases 1 to 7 and Phase 10 (multi-institution support, brought forward) are complete. The next phase awaits the owner's approval.**
+**Version 0.1.0 (Lectra Release build 71). Phases 1 to 7 and Phase 10 (multi-institution support, brought forward) are complete. Phase 8 has started with Calendar milestone 1 (PDF timetable import), awaiting the owner's review.**
 Current state, bugs and blockers: [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md).
 
 Confirmed lecture provider: **Blackboard Collaborate** (`au.bbcollab.com`),
@@ -23,7 +23,8 @@ tests.
 | Blackboard and Collaborate link input and validation, Share-menu reception | Implemented |
 | Removal of Collaborate access tokens from pasted links | Implemented |
 | Output checkboxes (Video MP4, Audio M4A, Transcript TXT) and destination, remembered | Implemented (Phase 5) |
-| Bottom navigation (Home, Courses, Downloads, Settings), System/Light/Dark theme | Implemented (Phase 5.5) |
+| Bottom navigation (Home, Courses, Calendar, Downloads, Settings), System/Light/Dark theme | Implemented (Phase 5.5; Calendar added in Calendar milestone 1) |
+| Calendar: PDF timetable import on the phone (preview, confirmation, re-import without duplicates, newer versions), month and day views, in person / online, corrections, offline | Implemented, tested with the owner's PSB timetable (Calendar milestone 1, [docs/CALENDAR.md](docs/CALENDAR.md)); Excel, Word, photos, Blackboard calendar, reminders: planned |
 | Home dashboard with Add lecture, in-app transcript viewer (search, copy, share) | Implemented (Phase 5.5) |
 | Home adapted to the Blackboard session (checked at launch) | Implemented (Phase 5.5) |
 | Downloads: persistent queue and history, ETA, reorder, cancel, resume, retry, open, share, delete outputs | Implemented (Phase 5.5) |

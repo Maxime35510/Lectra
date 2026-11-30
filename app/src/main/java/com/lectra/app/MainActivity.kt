@@ -90,17 +90,18 @@ import com.lectra.app.media.MediaOutput
 import com.lectra.app.work.ProcessingJobs
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** The four sections of the bottom navigation bar. */
+/** The five sections of the bottom navigation bar (Calendar added by the owner in Calendar milestone 1). */
 enum class AppTab(val label: String, val icon: Int) {
     HOME("Home", R.drawable.ic_home),
     COURSES("Courses", R.drawable.ic_school),
+    CALENDAR("Calendar", R.drawable.ic_calendar),
     DOWNLOADS("Downloads", R.drawable.ic_download),
     SETTINGS("Settings", R.drawable.ic_settings),
 }
 
 /**
- * Single activity with a bottom navigation bar. Navigation stays local: four
- * tabs and one full-screen browser do not justify a navigation library.
+ * Single activity with a bottom navigation bar. Navigation stays local: five
+ * tabs and a few full-screen pages do not justify a navigation library.
  */
 class MainActivity : ComponentActivity() {
 
@@ -119,6 +120,7 @@ class MainActivity : ComponentActivity() {
     private val downloadsViewModel: DownloadsViewModel by viewModels()
     private val settingsViewModel: SettingsViewModel by viewModels()
     private val driveViewModel: DriveViewModel by viewModels()
+    private val calendarViewModel: com.lectra.app.ui.calendar.CalendarViewModel by viewModels()
 
     /** Restarts uploads waiting for Wi-Fi as soon as the phone is on an unmetered network (while Lectra is open). */
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
@@ -215,6 +217,9 @@ class MainActivity : ComponentActivity() {
                 val downloads by downloadsViewModel.state.collectAsStateWithLifecycle()
                 val catalog by catalogViewModel.state.collectAsStateWithLifecycle()
                 val drive by driveViewModel.state.collectAsStateWithLifecycle()
+                val calendar by calendarViewModel.state.collectAsStateWithLifecycle()
+                // The calendar of the active institution and Blackboard account (or the last identified one).
+                LaunchedEffect(active.id, catalog.accountKey) { calendarViewModel.bind(active, catalog.accountKey) }
                 // Google's own screens (account choice, consent, Drive Picker).
                 val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
                     if (result.resultCode == RESULT_OK) driveViewModel.onResult(result.data) else driveViewModel.onCancelled()
@@ -374,6 +379,16 @@ class MainActivity : ComponentActivity() {
                     )
                     return@LectraTheme
                 }
+                (calendar.import as? com.lectra.app.ui.calendar.ImportState.Preview)?.let { preview ->
+                    com.lectra.app.ui.calendar.ImportPreviewScreen(
+                        plan = preview.plan,
+                        onCorrect = calendarViewModel::correctInPreview,
+                        onChooseZone = calendarViewModel::chooseZone,
+                        onConfirm = calendarViewModel::confirmImport,
+                        onCancel = calendarViewModel::cancelImport,
+                    )
+                    return@LectraTheme
+                }
                 val openTranscript = { job: JobRecord -> transcriptJobId = job.id }
 
                 Scaffold(
@@ -453,6 +468,7 @@ class MainActivity : ComponentActivity() {
                                     onBrowserVisibleChange = { playerVisible = it },
                                   )
                                 }
+                                AppTab.CALENDAR -> com.lectra.app.ui.calendar.CalendarScreen(calendarViewModel)
                                 AppTab.DOWNLOADS -> DownloadsScreen(
                                     downloadsViewModel,
                                     onOpenTranscript = openTranscript,

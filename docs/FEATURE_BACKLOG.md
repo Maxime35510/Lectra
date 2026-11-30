@@ -1,6 +1,10 @@
 # Lectra feature backlog
 
-Approved by the owner on 27 November 2026. Every item below is part of the
+Approved by the owner on 27 November 2026; **PSB-first direction** since
+30 November 2026 (PRODUCT_VISION.md): items serve PSB Academy first, and
+universal-compatibility work is deferred unless a real PSB need appears. The
+existing multi-institution support (§C) is kept in full and unchanged.
+Every item below is part of the
 product vision ([PRODUCT_VISION.md](PRODUCT_VISION.md)) but is **not** developed
 until its phase is approved ([ROADMAP.md](ROADMAP.md)). Items are never built
 simultaneously. Statuses use the vocabulary of PRODUCT_VISION.md:
@@ -67,6 +71,12 @@ with evidence and the owner's approval.
 
 ## C. Multi-institution architecture (Phase 10) — Implemented (brought forward on 29 November 2026; PSB tested, other institutions fictitious only; see [MULTI_INSTITUTION.md](MULTI_INSTITUTION.md))
 
+Kept in full and unchanged under the PSB-first direction (owner, 30 November
+2026): interface, first-launch choice, Settings › Institution, isolation.
+Nothing of it is removed, hidden or modified; it is part of the portfolio.
+New features are developed and tested against PSB Academy, the reference
+institution.
+
 Lectra must not be tied to PSB Academy permanently.
 
 **First launch**: "PSB Academy — Tested institution" or "Other institution".
@@ -121,11 +131,18 @@ download; **Study Package** (transcript, slides and related resources to give
 to an AI assistant). Also an authorized acquisition route for recordings an
 instructor uploads as course files.
 
-### D4. Intelligent Student Calendar — Planned (important)
+### D4. Intelligent Student Calendar (PSB) — Partially implemented (PSB PDF timetable import, [CALENDAR.md](CALENDAR.md))
 
-The calendar must not depend only on Blackboard's built-in calendar: some
-institutions publish timetables as PDF, Excel, Word or images. A local
-document analysis engine will:
+Done (PR #11): PSB PDF timetable import on the phone, month and day views,
+corrections, re-imports and updates, offline. **Next for PSB**, in this
+order and each after the owner's approval: Blackboard calendar
+synchronization; course and timetable association; Join class (official
+link only); Save recording when available; timetable update handling.
+**Deferred** unless a real PSB need appears: Excel, Word, image/OCR
+timetables and other universities' formats.
+
+Original scope, kept for reference (the calendar must not depend only on
+Blackboard's built-in calendar):
 
 - read Blackboard calendars;
 - extract text and tables from PDFs; read Excel tables and Word documents;
@@ -148,7 +165,7 @@ access; notifications before the start and when a session becomes
 accessible; upcoming classes on Home. *Join available* does not mean the
 class or the recording has started.
 
-### D6. Blackboard Notification Center — Planned
+### D6. Blackboard Notification Center — Planned (next major phase after the PSB calendar)
 
 Independently configurable notifications: New recording, New announcement,
 New course material, New assignment, Assignment deadline, New grade,
@@ -156,7 +173,7 @@ Schedule change, Class starting, Attendance reminder, Processing completed.
 Respect Android background limits; never promise instant detection when it
 cannot be guaranteed.
 
-### D7. Qwickly Attendance — Planned (Phase 9)
+### D7. Qwickly Attendance — Postponed (30 November 2026: nothing is developed for now)
 
 Customisable reminders; different times per module; opening Qwickly
 directly; detection of an open attendance session if an authorized interface
@@ -177,7 +194,9 @@ When data was downloaded and kept locally: catalog, video and audio playback,
 transcripts, documents, global search and calendar work offline; new
 information syncs when the connection returns. Files only on Google Drive
 need a local copy to work offline. Today: the cached catalog and local
-transcripts are readable offline. No complex personal library, no fifth menu.
+transcripts are readable offline, and the calendar since Calendar milestone 1.
+No complex personal library; the only fifth menu is Calendar (owner's
+approval, 29 November 2026).
 
 ### D10. Google Drive Production — Planned (Phase 11)
 
