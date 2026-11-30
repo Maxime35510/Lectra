@@ -49,6 +49,10 @@ data class ImportPlan(
     val hasChanges: Boolean get() = added.isNotEmpty() || changed.isNotEmpty() || removed.isNotEmpty() || corrections.isNotEmpty()
     val upToDate: Boolean get() = !hasChanges && kept.isEmpty()
 
+    /** Re-plans with another time zone, keeping the corrections made in the preview. */
+    fun withZone(existing: CalendarData, zone: java.time.ZoneId): ImportPlan =
+        ImportPlanner.plan(existing, parsed.withZone(zone), document).copy(corrections = corrections)
+
     fun withCorrection(key: String, correction: Corrections): ImportPlan =
         copy(corrections = if (correction.isEmpty) corrections - key else corrections + (key to correction))
 }

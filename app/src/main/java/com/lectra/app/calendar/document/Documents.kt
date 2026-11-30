@@ -50,8 +50,13 @@ class ImportedDocument(
     val sizeBytes: Int get() = bytes.size
 
     companion object {
-        /** Timetables are small (the PSB one is 272 KB); anything larger is refused before it is parsed. */
-        const val MAX_BYTES = 20 * 1024 * 1024
+        /**
+         * Timetables are small (the PSB one is 272 KB); anything larger is
+         * refused before it is parsed. Bounds peak memory (file, its text
+         * view and decoded streams) to well under 100 MB.
+         */
+        const val MAX_BYTES = 10 * 1024 * 1024
+        const val MAX_SIZE_LABEL = "10 MB"
 
         fun sanitizeName(raw: String?): String {
             val cleaned = raw.orEmpty().filter { !it.isISOControl() && it != '/' && it != '\\' }.trim()
@@ -62,7 +67,7 @@ class ImportedDocument(
 
 /** Why a document could not be read. Messages are shown to the student as they are. */
 class DocumentException(val reason: Reason, message: String) : Exception(message) {
-    enum class Reason { TOO_LARGE, EMPTY, NOT_SUPPORTED_YET, INVALID, ENCRYPTED, NO_TEXT, LIMIT }
+    enum class Reason { TOO_LARGE, EMPTY, NOT_SUPPORTED_YET, INVALID, ENCRYPTED, NO_TEXT, LIMIT, CANCELLED }
 }
 
 /** How the text of a document was obtained. */
@@ -108,7 +113,41 @@ data class ExtractedDocument(
 /** Turns a document into positioned text. One implementation per document family. */
 interface DocumentExtractor {
     val kind: DocumentKind
-    fun extract(document: ImportedDocument): ExtractedDocument
+    fun extract(document: ImportedDocument, budget: ImportBudget = ImportBudget()): ExtractedDocument
+}
+
+/**
+ * Time and cancellation budget of one import. Long loops call [check]: a
+ * document that takes too long, or an import the student cancelled, stops
+ * with a typed error instead of running on in the background.
+ */
+class ImportBudget(
+    private val timeoutMillis: Long = DEFAULT_TIMEOUT_MILLIS,
+    private val cancelled: () -> Boolean = { false },
+    private val clock: () -> Long = System::nanoTime,
+) {
+    private val start = clock()
+    private var calls = 0
+
+    fun check() {
+        // Cheap enough for inner loops: the clock is read every 256 calls.
+        if (++calls and 0xFF != 0) return
+        if (cancelled()) throw DocumentException(DocumentException.Reason.CANCELLED, "Import cancelled.")
+        if ((clock() - start) / 1_000_000 > timeoutMillis) {
+            throw DocumentException(DocumentException.Reason.LIMIT, "This file takes too long to read. It may be damaged or not a timetable.")
+        }
+    }
+
+    /** Checks now, whatever the call count. */
+    fun checkNow() {
+        calls = 0xFF
+        check()
+    }
+
+    companion object {
+        /** The real PSB timetable is read in well under a second on the owner's phone. */
+        const val DEFAULT_TIMEOUT_MILLIS = 20_000L
+    }
 }
 
 /**
@@ -119,10 +158,10 @@ interface DocumentExtractor {
 object DocumentExtractors {
     private val extractors: List<DocumentExtractor> = listOf(com.lectra.app.calendar.document.pdf.PdfTextExtractor())
 
-    fun extract(document: ImportedDocument): ExtractedDocument {
+    fun extract(document: ImportedDocument, budget: ImportBudget = ImportBudget()): ExtractedDocument {
         if (document.sizeBytes == 0) throw DocumentException(DocumentException.Reason.EMPTY, "This file is empty.")
         if (document.sizeBytes > ImportedDocument.MAX_BYTES) {
-            throw DocumentException(DocumentException.Reason.TOO_LARGE, "This file is too large for a timetable (more than 20 MB).")
+            throw DocumentException(DocumentException.Reason.TOO_LARGE, "This file is too large for a timetable (more than ${ImportedDocument.MAX_SIZE_LABEL}).")
         }
         val extractor = extractors.firstOrNull { it.kind == document.kind } ?: throw DocumentException(
             DocumentException.Reason.NOT_SUPPORTED_YET,
@@ -133,7 +172,7 @@ object DocumentExtractors {
             },
         )
         return try {
-            extractor.extract(document)
+            extractor.extract(document, budget)
         } catch (e: DocumentException) {
             throw e
         } catch (_: RuntimeException) {
@@ -141,6 +180,9 @@ object DocumentExtractors {
             throw DocumentException(DocumentException.Reason.INVALID, "This PDF could not be read. It may be damaged.")
         } catch (_: StackOverflowError) {
             throw DocumentException(DocumentException.Reason.LIMIT, "This PDF is too complex to read safely.")
+        } catch (_: OutOfMemoryError) {
+            // Last line of defence: every allocation is already bounded by the limits above.
+            throw DocumentException(DocumentException.Reason.LIMIT, "This PDF is too large to read safely on this phone.")
         }
     }
 }

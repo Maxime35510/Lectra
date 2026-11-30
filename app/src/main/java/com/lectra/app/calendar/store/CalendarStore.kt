@@ -35,46 +35,77 @@ import java.time.ZoneId
  */
 class CalendarStore(private val root: File) {
 
-    /** Blocking: call off the main thread. */
+    /**
+     * Blocking: call off the main thread. Recovers from an interrupted save:
+     * a leftover temporary file is ignored while the saved file exists, and
+     * used only when the saved file is missing (the rename fallback below).
+     */
     fun load(institutionId: String, owner: String): CalendarData {
-        val file = file(owner)
-        if (!file.isFile) return CalendarData(institutionId, owner)
-        return runCatching { CalendarCodec.decode(JSONObject(file.readText(Charsets.UTF_8))) }.getOrNull()
-            ?.takeIf { it.institutionId == institutionId }
-            ?.copy(owner = owner)
-            ?: CalendarData(institutionId, owner)
+        synchronized(LOCK) {
+            val file = file(owner)
+            val tmp = tmpFile(file)
+            val stored = read(file, institutionId)
+            if (stored != null) return stored.copy(owner = owner)
+            if (!file.exists() && tmp.isFile) {
+                val recovered = read(tmp, institutionId)
+                if (recovered != null) {
+                    tmp.renameTo(file)
+                    return recovered.copy(owner = owner)
+                }
+            }
+            return CalendarData(institutionId, owner)
+        }
     }
 
-    /** Blocking. Atomic replace. */
-    fun save(data: CalendarData) {
+    private fun read(file: File, institutionId: String): CalendarData? {
+        if (!file.isFile || file.length() > MAX_FILE_BYTES) return null
+        return runCatching { CalendarCodec.decode(JSONObject(file.readText(Charsets.UTF_8))) }.getOrNull()
+            ?.takeIf { it.institutionId == institutionId }
+    }
+
+    /**
+     * Blocking. Atomic replace: the new content is written to a temporary
+     * file and synced to disk, then renamed over the saved file (atomic on
+     * the same file system), so an interruption leaves either the old or the
+     * new calendar, never half of one. Saves are serialized.
+     */
+    fun save(data: CalendarData) = synchronized(LOCK) {
         root.mkdirs()
         val file = file(data.owner)
-        val tmp = File(root, file.name + ".tmp")
+        val tmp = tmpFile(file)
         tmp.outputStream().use { out ->
             out.write(CalendarCodec.encode(data).toString().toByteArray(Charsets.UTF_8))
             out.fd.sync()
         }
         if (!tmp.renameTo(file)) {
+            // Some file systems refuse to rename over an existing file. Until the second rename,
+            // only the temporary file exists, and load() recovers it.
             file.delete()
-            tmp.renameTo(file)
+            if (!tmp.renameTo(file)) throw java.io.IOException("Calendar not saved")
         }
     }
 
-    fun delete(owner: String) {
-        file(owner).delete()
+    fun delete(owner: String) = synchronized(LOCK) {
+        val file = file(owner)
+        file.delete()
+        tmpFile(file).delete()
     }
+
+    private fun tmpFile(file: File) = File(root, file.name + ".tmp")
 
     /**
      * The calendar to show for [owner]: its own file, or the local calendar
      * imported before any Blackboard account was identified (moved to it).
      */
     fun loadAdopting(institutionId: String, owner: String): CalendarData {
-        if (owner != LOCAL_OWNER && !file(owner).isFile && file(LOCAL_OWNER).isFile) {
-            val local = load(institutionId, LOCAL_OWNER)
-            save(local.copy(owner = owner))
-            delete(LOCAL_OWNER)
+        synchronized(LOCK) {
+            if (owner != LOCAL_OWNER && !file(owner).isFile && file(LOCAL_OWNER).isFile) {
+                val local = load(institutionId, LOCAL_OWNER)
+                save(local.copy(owner = owner))
+                delete(LOCAL_OWNER)
+            }
+            return load(institutionId, owner)
         }
-        return load(institutionId, owner)
     }
 
     private fun file(owner: String): File {
@@ -84,6 +115,12 @@ class CalendarStore(private val root: File) {
 
     companion object {
         const val LOCAL_OWNER = "local"
+
+        /** A calendar file is a few hundred KB at most; anything far larger is not read. */
+        private const val MAX_FILE_BYTES = 8L * 1024 * 1024
+
+        /** One lock for every calendar file of the app: saves never interleave. */
+        private val LOCK = Any()
         private val OWNER = Regex("[a-z0-9]{1,32}")
     }
 }

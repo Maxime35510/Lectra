@@ -14,7 +14,9 @@ Started on 29 November 2026 at the owner's request, branch
 | Re-import, newer and incomplete timetables, duplicates | Implemented, tested (unit tests and phone, synthetic versions) | Same file: 47 unchanged; v2: 5 changed; incomplete: 4 kept, none removed |
 | Institution and account separation | Implemented, tested (unit tests and a fictitious institution on the phone) | Fictitious institution removed afterwards |
 | Excel, Word, OCR, Blackboard calendar, class links, reminders, recording automation | Planned (milestones 2–4) | Interfaces only |
-| Unit tests, lint, Debug and Release builds | Pass | 318 tests, 0 failures |
+| Pre-merge review: extractor limits, time budget and cancellation, interrupted-save recovery, serialized saves, time-zone confirmation, lectures vs activities | Implemented, tested (unit tests and phone) | CALENDAR.md §2–3 |
+| Import time of the real PDF on the phone | Measured | 268 ms first, 137 ms repeat, background thread, +6.4 MB heap |
+| Unit tests, lint, Debug and Release builds | Pass | 331 tests, 0 failures |
 
 The PR is not merged without the owner's approval.
 

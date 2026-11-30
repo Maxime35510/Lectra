@@ -289,3 +289,16 @@ internal class PdfLexer(private val data: ByteArray, start: Int = 0, private val
         fun isNumberStart(c: Int) = isDigit(c) || c == '+'.code || c == '-'.code || c == '.'.code
     }
 }
+
+/**
+ * Runs [block] and turns a damaged part of a file into null, so the rest is
+ * still read. Limits and cancellation are never hidden: they stop the import.
+ */
+internal inline fun <T> tolerant(block: () -> T): T? = try {
+    block()
+} catch (e: DocumentException) {
+    if (e.reason == DocumentException.Reason.LIMIT || e.reason == DocumentException.Reason.CANCELLED) throw e
+    null
+} catch (_: RuntimeException) {
+    null
+}

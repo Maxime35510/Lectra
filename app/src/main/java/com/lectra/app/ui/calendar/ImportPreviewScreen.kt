@@ -44,6 +44,12 @@ import com.lectra.app.ui.components.HintText
 import com.lectra.app.ui.components.SectionCard
 import com.lectra.app.ui.components.SectionHeader
 import com.lectra.app.ui.components.StatusChip
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -56,11 +62,13 @@ import java.util.Locale
 fun ImportPreviewScreen(
     plan: ImportPlan,
     onCorrect: (String, Corrections) -> Unit,
+    onChooseZone: (ZoneId) -> Unit,
     onConfirm: () -> Unit,
     onCancel: () -> Unit,
 ) {
     BackHandler(onBack = onCancel)
     var editKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var zoneDialog by rememberSaveable { mutableStateOf(false) }
     val parsed = plan.parsed
     val lectures = parsed.events.filter { it.details.kind == EventKind.LECTURE }
     val others = parsed.events.filter { !it.details.kind.isModuleClass }
@@ -81,11 +89,12 @@ fun ImportPreviewScreen(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     OutlinedButton(onClick = onCancel) { Text("Cancel") }
-                    Button(onClick = onConfirm, enabled = parsed.events.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                    Button(onClick = onConfirm, enabled = parsed.events.isNotEmpty() && !parsed.needsZoneConfirmation, modifier = Modifier.weight(1f)) {
                         Text(
                             maxLines = 1,
                             text =
                             when {
+                                parsed.needsZoneConfirmation -> "Confirm the time zone"
                                 plan.upToDate -> "Done"
                                 plan.isFirstImport -> "Import ${plan.added.size} classes"
                                 else -> "Apply changes"
@@ -112,8 +121,8 @@ fun ImportPreviewScreen(
                         if (start != null && end != null) {
                             HintText(start.format(DAY_MONTH_YEAR) + " – " + end.format(DAY_MONTH_YEAR) + " · ${parsed.weeks} weeks")
                         }
-                        HintText(if (parsed.zoneAssumed) "Times read in this phone's time zone (${parsed.zone.id})" else "Times in ${parsed.zone.id}")
                     }
+                    ZoneRow(parsed.zone, parsed.needsZoneConfirmation, parsed.zoneChosen, onConfirm = { onChooseZone(parsed.zone) }, onChange = { zoneDialog = true })
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Count("${lectures.size} lectures", "${lectures.count { it.details.delivery == Delivery.IN_PERSON }} in person · ${lectures.count { it.details.delivery == Delivery.ONLINE }} online")
                         lectures.groupBy { it.details.moduleCode }.forEach { (code, list) ->
@@ -166,13 +175,34 @@ fun ImportPreviewScreen(
                 }
             }
             if (plan.added.isNotEmpty()) {
-                item { SectionHeader(if (plan.isFirstImport) "Classes" else "New") }
-                items(plan.added, key = { "added-" + it.key }) { event ->
-                    PreviewRow(event, plan.corrections[event.key], null) { editKey = event.key }
+                // Lectures (and other module classes) apart from workshops and student activities.
+                val (moduleClasses, extras) = plan.added.partition { it.details.kind.isModuleClass }
+                if (moduleClasses.isNotEmpty()) {
+                    item { SectionHeader((if (plan.isFirstImport) "Lectures and classes" else "New classes") + " (${moduleClasses.size})") }
+                    items(moduleClasses, key = { "added-" + it.key }) { event ->
+                        PreviewRow(event, plan.corrections[event.key], null) { editKey = event.key }
+                    }
+                }
+                if (extras.isNotEmpty()) {
+                    item { SectionHeader((if (plan.isFirstImport) "Workshops and student activities" else "New workshops and activities") + " (${extras.size})") }
+                    items(extras, key = { "added-" + it.key }) { event ->
+                        PreviewRow(event, plan.corrections[event.key], null) { editKey = event.key }
+                    }
                 }
             }
             item { HintText("Tap a class to correct it before importing. Nothing is saved until you confirm.") }
         }
+    }
+
+    if (zoneDialog) {
+        ZoneDialog(
+            current = parsed.zone,
+            onDismiss = { zoneDialog = false },
+            onChoose = { zone ->
+                zoneDialog = false
+                onChooseZone(zone)
+            },
+        )
     }
 
     val editing = editKey?.let { key -> plan.parsed.events.firstOrNull { it.key == key } }
@@ -191,6 +221,58 @@ fun ImportPreviewScreen(
 }
 
 private val LONG_DATE = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
+
+/** Time zone of the timetable: shown always, confirmable when assumed, changeable by the student. */
+@Composable
+private fun ZoneRow(zone: ZoneId, needsConfirmation: Boolean, chosen: Boolean, onConfirm: () -> Unit, onChange: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Time zone: " + zone.id, style = MaterialTheme.typography.bodyMedium)
+        HintText(
+            when {
+                needsConfirmation -> "Your institution's time zone is not known: this is your phone's. Confirm it or choose another."
+                chosen -> "Chosen by you."
+                else -> "Your institution's time zone."
+            },
+            if (needsConfirmation) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (needsConfirmation) Button(onClick = onConfirm) { Text("Confirm") }
+            OutlinedButton(onClick = onChange) { Text("Change") }
+        }
+    }
+}
+
+/** Choice of a time zone: the phone's, a common one, or any IANA zone ID typed and validated. */
+@Composable
+private fun ZoneDialog(current: ZoneId, onDismiss: () -> Unit, onChoose: (ZoneId) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current.id) }
+    val parsed = runCatching { ZoneId.of(text.trim()) }.getOrNull()?.takeIf { text.trim().contains('/') || text.trim() == "UTC" }
+    val suggestions = listOf(ZoneId.systemDefault().id, "Asia/Singapore", "Europe/London", "UTC").distinct()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Time zone") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                HintText("The class times printed on the timetable are read in this time zone.")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    suggestions.forEach { id ->
+                        FilterChip(selected = text == id, onClick = { text = id }, label = { Text(if (id == ZoneId.systemDefault().id) "$id (phone)" else id) })
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(40) },
+                    label = { Text("Zone, e.g. Asia/Singapore") },
+                    singleLine = true,
+                    isError = parsed == null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = { TextButton(enabled = parsed != null, onClick = { parsed?.let(onChoose) }) { Text("Use") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
 
 private fun uncertain(event: ParsedEvent) = event.confidence.filterValues { it == Confidence.LOW || it == Confidence.MISSING }.keys
 

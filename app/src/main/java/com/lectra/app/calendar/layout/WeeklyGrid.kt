@@ -76,6 +76,13 @@ object WeeklyGrid {
     fun blocks(page: ExtractedPage): List<Block> {
         val headers = headerLines(page)
         if (headers.isEmpty()) return emptyList()
+        // A page holds a few weeks; hundreds of weekday rows is not a timetable (and would cost time).
+        if (headers.size > MAX_WEEKS_PER_PAGE) {
+            throw com.lectra.app.calendar.document.DocumentException(
+                com.lectra.app.calendar.document.DocumentException.Reason.LIMIT,
+                "This document has too many weekday rows to be a timetable.",
+            )
+        }
         return headers.mapIndexed { index, header ->
             val headerY = header.first().y
             val bottomY = headers.getOrNull(index + 1)?.first()?.y ?: (notesTop(page, headerY) ?: page.height)
@@ -158,4 +165,6 @@ object WeeklyGrid {
     }
 
     fun LocalDate.matches(weekday: DayOfWeek): Boolean = dayOfWeek == weekday
+
+    const val MAX_WEEKS_PER_PAGE = 60
 }

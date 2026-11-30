@@ -140,24 +140,123 @@ class* and *Recording* as *Coming soon*.
 
 ### Security and limits
 
-Input is untrusted: 20 MB cap before parsing, kind from magic bytes, page,
-object, nesting, string, array, decoded-stream (32 MB each, 96 MB total),
-operation and run budgets; encrypted PDFs refused; no JavaScript, action,
-link, form or attachment is interpreted; malformed files raise a typed error
-shown as *This PDF could not be read*. Nothing leaves the phone; no new
-permission (the system file picker grants access to the chosen file only).
+Input is untrusted. Limits, all enforced before or during parsing:
+
+| Limit | Value | On breach |
+|---|---|---|
+| File size (read from the picker in 64 KB chunks, stopped as soon as it is exceeded) | 10 MB | *too large for a timetable* |
+| Kind | From the first bytes (`%PDF-`), never from the name or MIME type | *not a PDF timetable* / *not supported yet* |
+| Time | 20 s per import (`ImportBudget`, checked in every long loop) | *takes too long to read* |
+| Cancellation | Cancel or leaving the institution stops the parser at its next check | Import silently dropped |
+| Objects | 500 000; counts read from the file are never used to size an allocation | *too complex* |
+| Pages | 200 | *too many pages* |
+| Decompression (Flate bombs) | 16 MB per stream, 64 MB per file | *too complex* |
+| Nesting, strings, arrays, dictionaries | depth 64, 1 MB, 200 000 items, 4 096 entries | *too complex* |
+| Content operations, text runs | 2 000 000, 100 000 | *too complex* |
+| Weekday rows per page | 60 | *too many weekday rows* |
+| Reference cycles | Page tree visited once, references followed 32 hops at most, an object being resolved is never re-entered | Part ignored |
+
+A damaged part of a file (a bad object, an unsupported image filter) is
+skipped and the rest is read; a limit or a cancellation is never hidden by
+that tolerance. Any other failure, including `StackOverflowError` and, as a
+last resort, `OutOfMemoryError`, becomes a typed error shown as a plain
+message: a malformed PDF cannot crash Lectra. Parsing runs on
+`Dispatchers.Default`; reading the file and saving on `Dispatchers.IO`; the
+main thread only shows the result. Peak memory stays a few times the file
+size (file bytes, one Latin-1 text view for keyword search, decoded streams
+within the limits above). Encrypted PDFs are refused; no JavaScript, action,
+link, form, attachment or embedded file is interpreted. Nothing leaves the
+phone; no new permission (the system file picker grants access to the chosen
+file only).
+
 The owner's timetable and personal documents are not in Git: tests use
 synthetic PDFs generated in code (`SyntheticTimetablePdf`, fictitious
 modules, people and rooms) and a local-only test reads the real file when
 `LECTRA_REAL_TIMETABLE` is set on the developer's PC.
 
+### Supported PDF features
+
+| Supported | Not supported (refused or skipped, never guessed) |
+|---|---|
+| PDF 1.0–2.0 text layers; classic cross-reference tables and compressed ones (cross-reference streams, object streams), damaged tables (objects found by scanning) | Encrypted or password-protected PDFs (refused) |
+| Filters: FlateDecode, ASCIIHexDecode, ASCII85Decode (chained) | LZW, RunLength, CCITT, JBIG2, DCT, JPX streams (skipped: images carry no text) |
+| Fonts: TrueType, Type 1, Type 3 (widths via font matrix), Type 0 / CID with Identity-H/V or embedded CMaps | Predefined CJK CMaps other than Identity (characters shown as U+FFFD and counted) |
+| Unicode: ToUnicode CMaps (bfchar, bfrange, arrays), WinAnsi, MacRoman, Standard encodings, Differences with common glyph names | Glyph names outside the common Latin set without ToUnicode (U+FFFD, counted, preview warns) |
+| Text operators (Tj, TJ, ', "), text and graphics matrices, rise, spacing, scaling, clipping rectangles, form XObjects (4 levels), page rotation, inline images skipped | Scanned or photographed timetables with no text layer (*no text layer*: OCR is milestone 2); text drawn as vector paths; non-rectangular clips (treated by their bounding box) |
+| Layouts: weekly grids with weekday header rows, date rows and labelled session rows (PSB Academy) | Other layouts (*could not recognise a timetable*): new parsers plug into `TimetableParsers` |
+
+**OCR (milestone 2, prepared, not implemented).** `OcrEngine.recognize`
+returns the same `ExtractedPage` (positioned `TextRun`s) as the PDF
+extractor, so layout recognition, parsers and everything after them are
+reused unchanged; `ExtractionMethod.OCR` will mark such imports and lower
+their confidence. OCR will run only when a page has no text layer (the
+*no text layer* case), on the phone, with a model chosen and approved then.
+
+### Persistence
+
+- **Atomic writes**: the new calendar is written to `<account>.json.tmp`,
+  synced to disk (`fsync`), then renamed over `<account>.json`. An
+  interruption leaves the old or the new calendar, never half of one.
+- **Recovery**: a leftover temporary file is ignored while the saved file
+  exists (it is replaced at the next save); if the saved file is missing (the
+  process died between the fallback delete and rename), the complete
+  temporary file is recovered. A corrupted or foreign file loads as empty
+  and is not trusted.
+- **Serialization**: one lock for every calendar file and one single-thread
+  dispatcher in the view model: saves never interleave (64 concurrent saves
+  tested).
+- **Isolation**: one file per institution folder and Blackboard account key;
+  a file whose institution ID does not match is refused.
+- **Corrections** are stored apart from the timetable's values and survive
+  every re-import.
+
+### Time zones
+
+- PSB Academy (tested profile): `Asia/Singapore`, from the institution
+  profile. Other institutions never get it implicitly: the phone's zone is
+  proposed, the preview says *Your institution's time zone is not known*, and
+  **Import stays disabled until the student taps Confirm or chooses another
+  zone** (*Change*: the phone's zone, common zones or any IANA zone ID,
+  validated). PSB's zone can also be changed in the preview.
+- Changing the zone keeps the printed wall-clock times (15:30 stays 15:30 in
+  the chosen zone) and the corrections already made in the preview; the
+  import is re-planned in the background.
+
+### Performance (owner's phone, Lectra Debug, real PSB PDF, 272 KB, 2 pages, 47 events)
+
+| Measure | First import of the session | Repeat |
+|---|---|---|
+| Read the file | 7 ms | 5 ms |
+| PDF extraction | 179 ms | 81 ms |
+| Timetable parsing | 78 ms | 49 ms |
+| Import plan (duplicates, changes) | 1 ms | 0 ms |
+| **Total** | **268 ms** | **137 ms** |
+| Java heap growth during the import | 6.4 MB | 2.2 MB |
+| Thread | Background (`mainThread=false`) | Background |
+
+Logged by Debug builds only (`LectraPerf`: durations, sizes and counts,
+never names or content). Frames over the whole sequence (file picker
+returning, preview shown): 61 frames, 3 slow (99th percentile 93 ms, the
+activity transition and first preview composition); the parsing itself never
+runs on the main thread. On the developer PC (JVM) the same file is
+extracted and parsed in under 0.5 s.
+
 ## 3. Validation (29–30 November 2026)
+
+Pre-merge review (30 November 2026, owner's request): limits and time budget
+for the PDF extractor, cancellation, limits never hidden by error tolerance,
+recovery of interrupted saves, serialized saves, time-zone confirmation and
+correction, lectures and activities listed and labelled apart, performance
+measured on the phone (sections above). New tests: decompression bomb,
+forged object count, reference cycle, timeout, cancellation, too many
+weekday rows, 10 MB cap, interrupted saves (two cases), 64 concurrent saves,
+time zones (unknown institution, confirmation and change, PSB).
 
 ### Automated
 
 | Check | Result |
 |---|---|
-| Unit tests | 318 tests, 37 suites, 0 failures (52 new; 2 real-PDF tests skipped outside the developer PC) |
+| Unit tests | 331 tests, 38 suites, 0 failures (65 new; 2 real-PDF tests skipped outside the developer PC) |
 | Lint, all variants (warnings as errors) | Pass |
 | `assembleDebug`, `assembleRelease` | Pass |
 | Real PDF, local only (`RealTimetableTest`, file never committed) | Pass: all counts below |

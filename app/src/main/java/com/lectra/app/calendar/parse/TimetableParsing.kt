@@ -21,6 +21,8 @@ data class ParseContext(
     /** Time zone of the institution when known (a tested profile), else null: the device's zone is then assumed and said so. */
     val institutionZone: ZoneId?,
     val deviceZone: ZoneId,
+    /** Time and cancellation budget shared with the extraction. */
+    val budget: com.lectra.app.calendar.document.ImportBudget = com.lectra.app.calendar.document.ImportBudget(),
 )
 
 enum class IssueLevel { INFO, WARNING, ERROR }
@@ -59,7 +61,25 @@ data class ParsedTimetable(
     /** First and last day the timetable's grid covers (including days without classes). */
     val coverageStart: LocalDate? = null,
     val coverageEnd: LocalDate? = null,
+    /** True once the student chose or confirmed [zone] in the preview. */
+    val zoneChosen: Boolean = false,
 ) {
+    /** The student's choice of time zone: every event's wall-clock times are kept and read in [newZone]. */
+    fun withZone(newZone: ZoneId): ParsedTimetable = copy(
+        zone = newZone,
+        zoneAssumed = false,
+        zoneChosen = true,
+        events = events.map { it.copy(details = it.details.copy(zone = newZone)) },
+        issues = issues.filterNot { it.message.startsWith(ZONE_ASSUMED_PREFIX) },
+    )
+
+    /** An assumed zone (no institution zone, nothing chosen) must be confirmed before import. */
+    val needsZoneConfirmation: Boolean get() = zoneAssumed && !zoneChosen
+
+    companion object {
+        const val ZONE_ASSUMED_PREFIX = "The timetable gives no time zone"
+    }
+
     val firstDate: LocalDate? get() = (events.map { it.details.date } + notes.map { it.date }).minOrNull()
     val lastDate: LocalDate? get() = (events.map { it.details.date } + notes.map { it.date }).maxOrNull()
     val hasErrors: Boolean get() = issues.any { it.level == IssueLevel.ERROR }

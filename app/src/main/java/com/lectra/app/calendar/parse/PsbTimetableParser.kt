@@ -34,7 +34,7 @@ class PsbTimetableParser : TimetableParser {
         val issues = ArrayList<ParseIssue>()
         val zone = context.institutionZone ?: context.deviceZone
         if (context.institutionZone == null) {
-            issues.add(ParseIssue(IssueLevel.INFO, "The timetable gives no time zone: times are read in the phone's time zone (${context.deviceZone.id})."))
+            issues.add(ParseIssue(IssueLevel.WARNING, ParsedTimetable.ZONE_ASSUMED_PREFIX + ": times are read in the phone's time zone (${context.deviceZone.id}). Confirm or change it before importing."))
         }
         val header = readHeader(document.pages)
         val series = seriesKey(header)
@@ -52,6 +52,7 @@ class PsbTimetableParser : TimetableParser {
 
         for (page in document.pages) {
             for (block in WeeklyGrid.blocks(page)) {
+                context.budget.check()
                 // Dates of the block's columns; a missing year follows the previous date (a timetable runs forward).
                 val columnDates = block.columns.map { column ->
                     val value = column.date ?: return@map null

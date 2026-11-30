@@ -1,6 +1,7 @@
 package com.lectra.app.calendar.document.pdf
 
 import com.lectra.app.calendar.document.DocumentException
+import com.lectra.app.calendar.document.ImportBudget
 import java.io.ByteArrayOutputStream
 import java.util.zip.DataFormatException
 import java.util.zip.Inflater
@@ -16,13 +17,16 @@ import java.util.zip.Inflater
  * refused. Nothing in the file is executed: actions, JavaScript, forms,
  * attachments and links are never interpreted.
  */
-internal class PdfFile(private val data: ByteArray) {
+internal class PdfFile(private val data: ByteArray, private val budget: ImportBudget = ImportBudget()) {
     private val offsets = HashMap<Int, Int>()
     private val packed = HashMap<Int, Pair<Int, Int>>() // object number -> (object stream number, index)
     private val cache = HashMap<Int, PdfObj>()
     private val trailers = ArrayList<PdfDict>()
     private var decodedBytes = 0L
     private val decodedObjectStreams = HashMap<Int, Pair<ByteArray, IntArray>>()
+
+    /** Objects being resolved: a reference cycle through object streams ends instead of recursing. */
+    private val resolving = HashSet<Int>()
 
     /** The file as Latin-1 text, created once: keyword searches only. */
     private val text = String(data, Charsets.ISO_8859_1)
@@ -42,6 +46,7 @@ internal class PdfFile(private val data: ByteArray) {
         val header = Regex("""(?<![0-9])(\d{1,7})\s+(\d{1,5})\s+obj\b""")
         var from = 0
         while (from < data.size) {
+            budget.check()
             val match = header.find(text, from) ?: break
             val number = match.groupValues[1].toInt()
             val bodyStart = match.range.last + 1
@@ -55,7 +60,7 @@ internal class PdfFile(private val data: ByteArray) {
     /** Returns the position after the object's body, past any stream data. */
     private fun skipObjectBody(bodyStart: Int): Int {
         val lexer = PdfLexer(data, bodyStart)
-        val obj = runCatching { lexer.next() }.getOrNull()
+        val obj = tolerant { lexer.next() }
         lexer.skipWhitespace()
         if (obj is PdfDict && text.startsWith("stream", lexer.pos)) {
             val streamStart = streamDataStart(lexer.pos + 6)
@@ -83,31 +88,45 @@ internal class PdfFile(private val data: ByteArray) {
         while (true) {
             val at = text.indexOf("trailer", from)
             if (at < 0) break
-            (runCatching { PdfLexer(data, at + 7).next() }.getOrNull() as? PdfDict)?.let(trailers::add)
+            budget.check()
+            (tolerant { PdfLexer(data, at + 7).next() } as? PdfDict)?.let(trailers::add)
             from = at + 7
+            if (trailers.size > MAX_TRAILERS) limit()
         }
         // Compressed files keep the trailer entries in their cross-reference streams.
         for (number in offsets.keys.toList()) {
-            val obj = runCatching { parseAt(number) }.getOrNull()
+            budget.check()
+            if (!isStreamWithType(number, "XRef")) continue
+            val obj = tolerant { parseAt(number) }
             if (obj is PdfStream && (obj.dict["Type"] as? PdfName)?.name == "XRef") trailers.add(obj.dict)
         }
     }
 
     private fun indexObjectStreams() {
         for (number in offsets.keys.toList()) {
-            val stream = runCatching { parseAt(number) }.getOrNull() as? PdfStream ?: continue
+            budget.check()
+            if (!isStreamWithType(number, "ObjStm")) continue
+            val stream = tolerant { parseAt(number) } as? PdfStream ?: continue
             if ((stream.dict["Type"] as? PdfName)?.name != "ObjStm") continue
             val count = (resolve(stream.dict["N"]) as? PdfNumber)?.int ?: continue
             if (count !in 0..MAX_OBJECTS) limit()
-            val decoded = runCatching { decode(stream) }.getOrNull() ?: continue
+            val decoded = tolerant { decode(stream) } ?: continue
             val lexer = PdfLexer(decoded)
             repeat(count) { index ->
+                budget.check()
                 val objectNumber = (lexer.next() as? PdfNumber)?.int ?: return@repeat
                 lexer.next() // offset, read again when the object is resolved
                 // A directly defined object (later incremental update) wins over a packed one.
                 if (objectNumber !in offsets) packed[objectNumber] = number to index
             }
         }
+    }
+
+    /** Reads only an object's dictionary (no stream copy) to find cross-reference and object streams cheaply. */
+    private fun isStreamWithType(number: Int, type: String): Boolean {
+        val start = offsets[number] ?: return false
+        val dict = tolerant { PdfLexer(data, start).next() } as? PdfDict ?: return false
+        return (dict["Type"] as? PdfName)?.name == type
     }
 
     private fun parseAt(number: Int): PdfObj? {
@@ -137,13 +156,19 @@ internal class PdfFile(private val data: ByteArray) {
 
     fun getObject(number: Int): PdfObj? {
         cache[number]?.let { return it }
-        val obj = if (number in offsets) {
-            parseAt(number)
-        } else {
-            packed[number]?.let { (streamNumber, index) -> parsePacked(streamNumber, index) }
-        } ?: return null
-        cache[number] = obj
-        return obj
+        if (!resolving.add(number)) return null
+        try {
+            budget.check()
+            val obj = if (number in offsets) {
+                parseAt(number)
+            } else {
+                packed[number]?.let { (streamNumber, index) -> parsePacked(streamNumber, index) }
+            } ?: return null
+            cache[number] = obj
+            return obj
+        } finally {
+            resolving.remove(number)
+        }
     }
 
     private fun parsePacked(streamNumber: Int, index: Int): PdfObj? {
@@ -151,6 +176,8 @@ internal class PdfFile(private val data: ByteArray) {
             val stream = parseAt(streamNumber) as? PdfStream ?: return null
             val count = (resolve(stream.dict["N"]) as? PdfNumber)?.int ?: return null
             val first = (resolve(stream.dict["First"]) as? PdfNumber)?.int ?: return null
+            // Sizes read from the file are never trusted for an allocation.
+            if (count !in 0..MAX_OBJECTS || first < 0) return null
             val bytes = decode(stream)
             val lexer = PdfLexer(bytes)
             val list = IntArray(count)
@@ -209,6 +236,7 @@ internal class PdfFile(private val data: ByteArray) {
             val out = ByteArrayOutputStream(minOf(input.size * 4, 1 shl 20))
             val buffer = ByteArray(64 * 1024)
             while (!inflater.finished()) {
+                budget.check()
                 val n = try {
                     inflater.inflate(buffer)
                 } catch (_: DataFormatException) {
@@ -310,7 +338,7 @@ internal class PdfFile(private val data: ByteArray) {
             else -> emptyList()
         }
         for (stream in list) {
-            runCatching { decode(stream) }.getOrNull()?.let { out.write(it); out.write(10) }
+            tolerant { decode(stream) }?.let { out.write(it); out.write(10) }
         }
         return out.toByteArray()
     }
@@ -318,8 +346,9 @@ internal class PdfFile(private val data: ByteArray) {
     companion object {
         const val MAX_OBJECTS = 500_000
         const val MAX_PAGES = 200
-        const val MAX_DECODED_STREAM = 32 * 1024 * 1024
-        const val MAX_DECODED_TOTAL = 96L * 1024 * 1024
+        const val MAX_DECODED_STREAM = 16 * 1024 * 1024
+        const val MAX_DECODED_TOTAL = 64L * 1024 * 1024
+        const val MAX_TRAILERS = 1_000
         private val INHERITED = listOf("Resources", "MediaBox", "CropBox", "Rotate")
     }
 }

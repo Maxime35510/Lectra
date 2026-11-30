@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lectra.app.calendar.CalendarPipeline
 import com.lectra.app.calendar.document.DocumentException
+import com.lectra.app.calendar.document.ImportBudget
 import com.lectra.app.calendar.document.ImportedDocument
 import com.lectra.app.calendar.importing.ImportPlan
 import com.lectra.app.calendar.importing.ImportPlanner
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDate
@@ -64,6 +66,9 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     private var store: CalendarStore? = null
     private var importJob: Job? = null
 
+    /** All calendar file operations run one at a time, off the main thread. */
+    private val storeDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     /** Shows the calendar of [active] for the Blackboard account [accountKey] (or the last identified one). */
     fun bind(active: Institution, accountKey: String?) {
         viewModelScope.launch {
@@ -80,7 +85,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             val newStore = CalendarStore(File(InstitutionManager.institutionDir(context, active.id), "calendar"))
             store = newStore
             _state.update { it.copy(institutionId = active.id, data = null) }
-            val data = withContext(Dispatchers.IO) { newStore.loadAdopting(active.id, owner) }
+            val data = withContext(storeDispatcher) { newStore.loadAdopting(active.id, owner) }
             if (store !== newStore) return@launch
             _state.update { it.copy(data = data) }
         }
@@ -108,16 +113,38 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 }.getOrNull()
             }.let(ImportedDocument::sanitizeName)
             _state.update { it.copy(import = ImportState.Reading(name)) }
+            // Cancelling the import (or leaving the institution) stops the parser at its next check.
+            val job = coroutineContext[Job]
+            val budget = ImportBudget(cancelled = { job?.isActive == false })
             val result = withContext(Dispatchers.Default) {
                 try {
+                    val started = System.nanoTime()
+                    val runtime = Runtime.getRuntime()
+                    val heapBefore = runtime.totalMemory() - runtime.freeMemory()
                     val bytes = withContext(Dispatchers.IO) { readBounded(uri) }
+                    val readMs = (System.nanoTime() - started) / 1_000_000
                     val document = ImportedDocument(name, bytes)
                     val context = ParseContext(
                         institutionId = active.id,
                         institutionZone = TimetableParsers.institutionZone(active.id, active.knownProfile),
                         deviceZone = ZoneId.systemDefault(),
+                        budget = budget,
                     )
-                    ImportState.Preview(CalendarPipeline.prepare(document, context, data))
+                    val timings = CalendarPipeline.Timings()
+                    val plan = CalendarPipeline.prepare(document, context, data, timings)
+                    if (com.lectra.app.BuildConfig.DEBUG) {
+                        // Debug builds only: durations, sizes and counts, never names or content.
+                        val heapAfter = runtime.totalMemory() - runtime.freeMemory()
+                        android.util.Log.i(
+                            "LectraPerf",
+                            "calendar import: size=${bytes.size / 1024} KB pages=${plan.parsed.pageCount} events=${plan.parsed.events.size} " +
+                                "read=$readMs ms extract=${timings.extractMs} ms parse=${timings.parseMs} ms plan=${timings.planMs} ms " +
+                                "total=${(System.nanoTime() - started) / 1_000_000} ms heapDelta=${(heapAfter - heapBefore) / 1024} KB " +
+                                "heapMax=${runtime.maxMemory() / (1024 * 1024)} MB " +
+                                "mainThread=${android.os.Looper.myLooper() == android.os.Looper.getMainLooper()}",
+                        )
+                    }
+                    ImportState.Preview(plan)
                 } catch (e: DocumentException) {
                     ImportState.Failed(e.message ?: "This file could not be read.")
                 } catch (e: TimetableFormatException) {
@@ -128,7 +155,19 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                     ImportState.Failed("Lectra is not allowed to read this file.")
                 }
             }
+            // A cancelled import leaves the screen as the student left it.
+            if (job?.isActive == false) return@launch
             _state.update { it.copy(import = result) }
+        }
+    }
+
+    /** The student chose or confirmed the time zone of the timetable in the preview. */
+    fun chooseZone(zone: ZoneId) {
+        val preview = _state.value.import as? ImportState.Preview ?: return
+        val data = _state.value.data ?: return
+        viewModelScope.launch {
+            val plan = withContext(Dispatchers.Default) { preview.plan.withZone(data, zone) }
+            _state.update { s -> if (s.import === preview) s.copy(import = ImportState.Preview(plan)) else s }
         }
     }
 
@@ -143,7 +182,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 if (n < 0) break
                 out.write(buffer, 0, n)
                 if (out.size() > ImportedDocument.MAX_BYTES) {
-                    throw DocumentException(DocumentException.Reason.TOO_LARGE, "This file is too large for a timetable (more than 20 MB).")
+                    throw DocumentException(DocumentException.Reason.TOO_LARGE, "This file is too large for a timetable (more than ${ImportedDocument.MAX_SIZE_LABEL}).")
                 }
             }
             return out.toByteArray()
@@ -162,12 +201,15 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
 
     fun confirmImport() {
         val preview = _state.value.import as? ImportState.Preview ?: return
+        // An assumed time zone is never applied silently.
+        if (preview.plan.parsed.needsZoneConfirmation) return
         val current = _state.value.data ?: return
         val target = store ?: return
         viewModelScope.launch {
-            val revisionId = ImportPlanner.nextRevisionId(current)
-            val updated = ImportPlanner.apply(current, preview.plan, revisionId, System.currentTimeMillis())
-            val saved = withContext(Dispatchers.IO) { runCatching { target.save(updated) }.isSuccess }
+            val updated = withContext(Dispatchers.Default) {
+                ImportPlanner.apply(current, preview.plan, ImportPlanner.nextRevisionId(current), System.currentTimeMillis())
+            }
+            val saved = withContext(storeDispatcher) { runCatching { target.save(updated) }.isSuccess }
             if (!saved) {
                 _state.update { it.copy(message = "The timetable could not be saved. Check the free space on your phone.") }
                 return@launch
@@ -198,7 +240,11 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         val target = store ?: return
         val updated = ImportPlanner.correct(current, eventId, correction)
         _state.update { it.copy(data = updated) }
-        viewModelScope.launch(Dispatchers.IO) { runCatching { target.save(updated) } }
+        viewModelScope.launch(storeDispatcher) {
+            if (runCatching { target.save(updated) }.isFailure) {
+                _state.update { it.copy(message = "Your correction could not be saved. Check the free space on your phone.") }
+            }
+        }
     }
 
     /** Removes the whole calendar of this account (the student asked for it). */
@@ -206,7 +252,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
         val current = _state.value.data ?: return
         val target = store ?: return
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { target.delete(current.owner) }
+            withContext(storeDispatcher) { target.delete(current.owner) }
             _state.update { it.copy(data = CalendarData(current.institutionId, current.owner), message = "Timetable removed from this phone.") }
         }
     }

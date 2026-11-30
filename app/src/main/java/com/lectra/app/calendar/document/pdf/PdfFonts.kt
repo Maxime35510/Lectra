@@ -15,11 +15,11 @@ internal class PdfFont(private val file: PdfFile, dict: PdfDict) {
     private val subtype = (file.resolve(dict["Subtype"]) as? PdfName)?.name
     private val composite = subtype == "Type0"
     private val toUnicode: CMap? = (file.resolve(dict["ToUnicode"]) as? PdfStream)
-        ?.let { runCatching { CMap.parse(file.decode(it)) }.getOrNull() }
+        ?.let { tolerant { CMap.parse(file.decode(it)) } }
 
     /** Codespace of a composite font (byte lengths), from an embedded CMap; Identity-H/V use two bytes. */
     private val encodingCMap: CMap? = if (composite) {
-        (file.resolve(dict["Encoding"]) as? PdfStream)?.let { runCatching { CMap.parse(file.decode(it)) }.getOrNull() }
+        (file.resolve(dict["Encoding"]) as? PdfStream)?.let { tolerant { CMap.parse(file.decode(it)) } }
     } else {
         null
     }

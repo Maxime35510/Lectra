@@ -383,6 +383,7 @@ class MainActivity : ComponentActivity() {
                     com.lectra.app.ui.calendar.ImportPreviewScreen(
                         plan = preview.plan,
                         onCorrect = calendarViewModel::correctInPreview,
+                        onChooseZone = calendarViewModel::chooseZone,
                         onConfirm = calendarViewModel::confirmImport,
                         onCancel = calendarViewModel::cancelImport,
                     )

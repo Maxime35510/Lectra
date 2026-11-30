@@ -445,7 +445,9 @@ internal fun EventCard(event: CalendarEvent, onClick: () -> Unit, trailing: (@Co
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StatusChip(d.delivery.label, if (d.delivery == Delivery.ONLINE) ChipTone.SUCCESS else ChipTone.INFO)
-                    d.audience.label?.takeIf { d.audience == com.lectra.app.calendar.model.Audience.NEW_STUDENTS }?.let { StatusChip(it) }
+                    // Workshops and student activities are named as such, apart from lectures.
+                    if (!d.kind.isModuleClass) StatusChip(d.kind.label)
+                    if (d.audience == com.lectra.app.calendar.model.Audience.NEW_STUDENTS) StatusChip("New students only", ChipTone.ACCENT)
                     if (event.needsReview) StatusChip("Check details", ChipTone.ERROR)
                     if (event.missingSinceRevision != null) StatusChip("Not in latest timetable")
                     if (!event.corrections.isEmpty) StatusChip("Edited")

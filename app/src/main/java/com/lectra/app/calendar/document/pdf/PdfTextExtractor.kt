@@ -6,6 +6,7 @@ import com.lectra.app.calendar.document.DocumentKind
 import com.lectra.app.calendar.document.ExtractedDocument
 import com.lectra.app.calendar.document.ExtractedPage
 import com.lectra.app.calendar.document.ExtractionMethod
+import com.lectra.app.calendar.document.ImportBudget
 import com.lectra.app.calendar.document.ImportedDocument
 import com.lectra.app.calendar.document.TextRun
 
@@ -22,13 +23,14 @@ import com.lectra.app.calendar.document.TextRun
 class PdfTextExtractor : DocumentExtractor {
     override val kind = DocumentKind.PDF
 
-    override fun extract(document: ImportedDocument): ExtractedDocument {
-        val file = PdfFile(document.bytes)
+    override fun extract(document: ImportedDocument, budget: ImportBudget): ExtractedDocument {
+        val file = PdfFile(document.bytes, budget)
         val pages = file.pages()
         if (pages.isEmpty()) throw DocumentException(DocumentException.Reason.INVALID, "This PDF has no pages.")
         var unmapped = 0
         val extracted = pages.mapIndexed { index, page ->
-            val interpreter = ContentInterpreter(file, page)
+            budget.checkNow()
+            val interpreter = ContentInterpreter(file, page, budget)
             interpreter.run(file.contents(page), page.resources, IDENTITY, 0)
             unmapped += interpreter.unmapped
             val turned = page.rotate.mod(360) == 90 || page.rotate.mod(360) == 270
@@ -74,7 +76,7 @@ private class GraphicsState(
     fun copy() = GraphicsState(ctm.copyOf(), clip, font, fontSize, charSpacing, wordSpacing, horizontalScale, leading, rise)
 }
 
-private class ContentInterpreter(private val file: PdfFile, private val page: PdfPage) {
+private class ContentInterpreter(private val file: PdfFile, private val page: PdfPage, private val budget: ImportBudget) {
     val runs = ArrayList<TextRun>()
     var unmapped = 0
     private var operations = 0
@@ -184,6 +186,7 @@ private class ContentInterpreter(private val file: PdfFile, private val page: Pd
                 continue
             }
             if (++operations > MAX_OPERATIONS) limit()
+            budget.check()
             when (token.name) {
                 "q" -> if (stack.size < 64) stack.add(gs.copy())
                 "Q" -> if (stack.isNotEmpty()) gs = stack.removeAt(stack.size - 1)
@@ -236,8 +239,8 @@ private class ContentInterpreter(private val file: PdfFile, private val page: Pd
         if ((stream.dict["Subtype"] as? PdfName)?.name != "Form") return // images carry no text layer
         val matrix = (file.resolve(stream.dict["Matrix"]) as? PdfArray)?.items?.mapNotNull { (file.resolve(it) as? PdfNumber)?.value }
             ?.takeIf { it.size == 6 }?.toDoubleArray() ?: IDENTITY
-        val content = runCatching { file.decode(stream) }.getOrNull() ?: return
-        val inner = ContentInterpreter(file, page)
+        val content = tolerant { file.decode(stream) } ?: return
+        val inner = ContentInterpreter(file, page, budget)
         inner.operationsBudget(operations)
         inner.run(content, file.dict(stream.dict["Resources"]) ?: resources, multiply(matrix, gs.ctm), depth + 1)
         runs.addAll(inner.runs.map { it })
