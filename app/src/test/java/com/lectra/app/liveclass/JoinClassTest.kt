@@ -154,22 +154,13 @@ class JoinClassTest {
     }
 
     @Test
-    fun statusIsTheTimetableUnlessCollaborateShowedMoreRecently() {
+    fun statusIsTheTimetableOnly() {
         val b = data.events.first { it.id == "b" }
-        val before = at("2026-12-01", "15:10")
-        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, "_101_1", null, before))
-        val open = SessionObservation("_101_1", SessionObservation.State.JOIN_OPEN, before.toEpochMilli() - 60_000)
-        assertEquals(LiveStatus.JOIN_OPEN, LiveClasses.status(b, "_101_1", open, before))
-        // Another course, an old observation, or a class far away: the observation is not used.
-        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, "_102_1", open, before))
-        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, "_101_1", open, before.plusSeconds(11 * 60)))
-        val morning = at("2026-12-01", "08:00")
-        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, "_101_1", open.copy(observedAt = morning.toEpochMilli()), morning))
-        val ended = SessionObservation("_101_1", SessionObservation.State.ENDED, at("2026-12-01", "18:20").toEpochMilli())
-        assertEquals(LiveStatus.ENDED, LiveClasses.status(b, "_101_1", ended, at("2026-12-01", "18:21")))
-        // After the class, nothing is claimed.
-        assertNull(LiveClasses.status(b, "_101_1", null, at("2026-12-01", "19:00")))
-        assertEquals(ClassPhase.NO_TIME, LiveClasses.phase(data.events.first { it.id == "c" }, before))
+        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, at("2026-12-01", "15:10")))
+        assertEquals(LiveStatus.SCHEDULED, LiveClasses.status(b, at("2026-12-01", "16:00")))
+        // After the class, nothing is claimed (not even that it took place).
+        assertNull(LiveClasses.status(b, at("2026-12-01", "19:00")))
+        assertEquals(ClassPhase.NO_TIME, LiveClasses.phase(data.events.first { it.id == "c" }, at("2026-12-01", "15:10")))
     }
 
     // --- Join target -----------------------------------------------------------------------

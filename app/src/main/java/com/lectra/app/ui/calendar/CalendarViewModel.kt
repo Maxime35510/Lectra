@@ -224,7 +224,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             val plan0 = preview.plan
             // A newer timetable that changed classes is recorded in the Notification Center.
             if (!plan0.isFirstImport && !plan0.upToDate && (plan0.added.isNotEmpty() || plan0.changed.isNotEmpty() || plan0.removed.isNotEmpty())) {
-                CalendarChanges.timetableChanged(getApplication(), institution, revisionId, plan0.added.size, plan0.changed.size, plan0.removed.size)
+                CalendarChanges.timetableChanged(getApplication(), institution, current.owner, revisionId, plan0.added.size, plan0.changed.size, plan0.removed.size)
             }
             val first = preview.plan.parsed.events.minOfOrNull { it.details.date }
             val today = LocalDate.now()

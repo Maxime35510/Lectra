@@ -149,7 +149,8 @@ and `liveclass/LiveClasses` (PHASE_V1.md), and module links are stored in
 `CalendarData.moduleLinks`; `EventLinks` (course
 ID, class URL with its origin *official* / *entered by the student*,
 recording ID) is stored with each event and empty today. The UI marks *Join
-class* and *Recording* as *Coming soon*.
+class* and *Recording* as *Coming soon* (milestone 1; since Lectra v1 Join
+class is implemented and no *Coming soon* row is shown, PHASE_V1.md).
 
 ### Security and limits
 

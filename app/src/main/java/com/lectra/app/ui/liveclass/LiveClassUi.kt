@@ -50,7 +50,6 @@ import com.lectra.app.liveclass.CourseMatcher
 import com.lectra.app.liveclass.JoinTarget
 import com.lectra.app.liveclass.LiveClasses
 import com.lectra.app.liveclass.LiveStatus
-import com.lectra.app.liveclass.SessionObservation
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.ui.components.ChipTone
 import com.lectra.app.ui.components.HintText
@@ -120,12 +119,7 @@ fun countdown(event: CalendarEvent, now: Instant): String? {
 @Composable
 private fun StatusChips(status: LiveStatus?, countdown: String?) {
     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        when (status) {
-            LiveStatus.JOIN_OPEN -> StatusChip(status.label, ChipTone.SUCCESS)
-            LiveStatus.ENDED -> StatusChip(status.label)
-            LiveStatus.SCHEDULED -> StatusChip(status.label, ChipTone.INFO)
-            null -> Unit
-        }
+        if (status == LiveStatus.SCHEDULED) StatusChip(status.label, ChipTone.INFO)
         countdown?.let { StatusChip(it, ChipTone.ACCENT) }
     }
 }
@@ -141,7 +135,6 @@ fun NextClassCard(
     data: CalendarData,
     institution: Institution,
     suggestion: CourseMatcher.Suggestion?,
-    observation: SessionObservation?,
     now: Instant,
     actions: JoinActions,
     onOpen: () -> Unit,
@@ -151,7 +144,7 @@ fun NextClassCard(
     val d = event.details
     val courseId = data.courseIdFor(event) ?: suggestion?.course?.id
     val target = LiveClasses.joinTarget(event, data, institution, suggestion?.course?.id)
-    val status = LiveClasses.status(event, courseId, observation, now)
+    val status = LiveClasses.status(event, now)
     val scheme = MaterialTheme.colorScheme
     Card(onClick = onOpen, modifier = modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,7 +219,6 @@ fun JoinClassSection(
     data: CalendarData,
     institution: Institution,
     courses: List<BlackboardCourse>,
-    observation: SessionObservation?,
     actions: JoinActions,
     onLinkCourse: (BlackboardCourse?) -> Unit,
     onSetClassLink: (String?) -> String?,
@@ -238,7 +230,7 @@ fun JoinClassSection(
     val suggestion = if (linkedId == null) CourseMatcher.suggest(d.moduleCode, d.moduleName, courses) else null
     val classUrl = data.classUrlFor(event)
     val target = LiveClasses.joinTarget(event, data, institution, suggestion?.course?.id)
-    val status = LiveClasses.status(event, linkedId ?: suggestion?.course?.id, observation, now)
+    val status = LiveClasses.status(event, now)
     var pickCourse by rememberSaveable { mutableStateOf(false) }
     var editLink by rememberSaveable { mutableStateOf(false) }
 

@@ -13,14 +13,16 @@ merged without the owner's approval.
 | Module ↔ Blackboard course link (suggested from the catalog, confirmed by the student) | Implemented, tested on the phone (real catalog) | *Suggested: matched by module code* → *Linked by you* |
 | Class link typed by the student (https only, no credentials) | Implemented, unit-tested, tested on the phone | Zoom `pwd=` and `http://` refused |
 | Join class (institution pages in Lectra, other sites in the browser) | Implemented, tested on the phone | Course page opened signed in; nothing joined |
-| Statuses: *Scheduled* (timetable); *Join open* / *Ended* only from Collaborate | Scheduled implemented; Collaborate statuses **Requires investigation** | PSB uses the course room; the session menu could not be observed during an online class (next: 8 Dec) |
+| Statuses: *Scheduled* from the timetable | Implemented | Collaborate's *Join open* / *Ended*: **Requires investigation** (PSB uses the course room; not observable before the 8 Dec online class); not shown, not simulated |
 | Notification Center (bell on Home, unread count), five tabs unchanged | Implemented, tested on the phone | |
 | Class reminders (choice of delays), exact with *Alarms & reminders* | Implemented, tested on the phone | Deep Doze, app killed, screen locked: shown 0.6 s after due time |
 | New recording available (Courses, background check after linked classes) | Implemented, tested on the phone | Background read while locked; notified once |
 | Processing completed / failed, timetable changes | Implemented, unit-tested | Not exercised on the phone in this phase |
-| Online class available, new Blackboard announcement | **Planned (Coming soon)** | No observable source yet (§5) |
+| Online class available, new Blackboard announcement | **Deferred** (not shown in the app) | No observable source yet (PHASE_V1.md §5) |
 | Expired Blackboard session | Implemented, tested on the phone | One center entry a day, no alert, no retry |
-| Unit tests, lint, Debug and Release builds | Pass | 358 tests, 0 failures |
+| Sound and vibration, Join from the notification, permission refused, classes moved or removed, exact-alarm access withdrawn, institution isolation | Tested on the phone (1 Dec) | PHASE_V1.md §6, second round |
+| Reminders after a reboot | Implemented; **limited on HONOR** | HONOR did not start Lectra after the reboot: reminders re-planned when Lectra opened; Settings says so |
+| Unit tests, lint, Debug and Release builds | Pass | 359 tests, 0 failures; no Debug component in Release |
 
 New permissions: `SCHEDULE_EXACT_ALARM` (special access the student turns
 on; measured need) and `RECEIVE_BOOT_COMPLETED`; new dependency WorkManager

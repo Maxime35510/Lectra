@@ -149,10 +149,8 @@ private fun EntryRow(entry: NotificationEntry, onClick: () -> Unit) {
 
 private fun icon(category: NotificationCategory): Int = when (category) {
     NotificationCategory.UPCOMING_CLASS -> R.drawable.ic_schedule
-    NotificationCategory.CLASS_AVAILABLE -> R.drawable.ic_videocam
     NotificationCategory.NEW_RECORDING -> R.drawable.ic_school
     NotificationCategory.PROCESSING_COMPLETED -> R.drawable.ic_check_circle
     NotificationCategory.PROCESSING_FAILED -> R.drawable.ic_error
-    NotificationCategory.NEW_ANNOUNCEMENT -> R.drawable.ic_notifications
     NotificationCategory.TIMETABLE_CHANGED -> R.drawable.ic_calendar
 }

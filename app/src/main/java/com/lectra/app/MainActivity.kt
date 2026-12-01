@@ -300,6 +300,8 @@ class MainActivity : ComponentActivity() {
                 val notificationLog by com.lectra.app.notifications.Notifier.log.collectAsStateWithLifecycle()
                 val (notificationsAllowed, allowNotifications) = com.lectra.app.ui.notifications.rememberNotificationPermission()
                 val courses = catalog.snapshot.courses
+                // The Notification Center shows the active institution's entries, of its current Blackboard account.
+                val notificationAccount = calendar.data?.owner ?: catalog.accountKey
                 val now = com.lectra.app.ui.liveclass.rememberNow()
                 // A target of the Notification Center or of a tapped notification.
                 val openTarget = { target: com.lectra.app.notifications.TargetKind, ref: String?, join: Boolean ->
@@ -437,14 +439,14 @@ class MainActivity : ComponentActivity() {
                 }
                 if (centerOpen) {
                     com.lectra.app.ui.notifications.NotificationCenterScreen(
-                        entries = notificationLog.visible(active.id),
+                        entries = notificationLog.visible(active.id, notificationAccount),
                         notificationsAllowed = notificationsAllowed,
                         onOpen = { entry ->
                             lifecycleScope.launch { com.lectra.app.notifications.Notifier.markRead(applicationContext, entry.id) }
                             openTarget(entry.target, entry.targetRef, false)
                         },
-                        onMarkAllRead = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.markAllRead(applicationContext, active.id) } },
-                        onClear = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.clear(applicationContext, active.id) } },
+                        onMarkAllRead = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.markAllRead(applicationContext, active.id, notificationAccount) } },
+                        onClear = { lifecycleScope.launch { com.lectra.app.notifications.Notifier.clear(applicationContext, active.id, notificationAccount) } },
                         onAllowNotifications = allowNotifications,
                         onSettings = { centerOpen = false; tab = AppTab.SETTINGS },
                         onClose = { centerOpen = false },
@@ -514,7 +516,7 @@ class MainActivity : ComponentActivity() {
                                         onOpenTranscript = openTranscript,
                                         onConnectDrive = { driveViewModel.connect(launchGoogle) },
                                     ),
-                                    unreadNotifications = notificationLog.unreadCount(active.id),
+                                    unreadNotifications = notificationLog.unreadCount(active.id, notificationAccount),
                                     onOpenNotifications = { centerOpen = true },
                                     nextClass = calendar.data?.let { data ->
                                         com.lectra.app.liveclass.LiveClasses.nextClass(data, now)?.let { next ->
@@ -525,7 +527,6 @@ class MainActivity : ComponentActivity() {
                                                     institution = active,
                                                     suggestion = com.lectra.app.liveclass.CourseMatcher.suggest(next.details.moduleCode, next.details.moduleName, courses)
                                                         .takeIf { data.courseIdFor(next) == null },
-                                                    observation = null,
                                                     now = now,
                                                     actions = joinActions,
                                                     onOpen = { tab = AppTab.CALENDAR; openEventId = next.id },
@@ -567,7 +568,6 @@ class MainActivity : ComponentActivity() {
                                     viewModel = calendarViewModel,
                                     institution = active,
                                     courses = courses,
-                                    observations = emptyMap(),
                                     joinActions = joinActions,
                                     openEventId = openEventId,
                                     onEventOpened = { openEventId = null },

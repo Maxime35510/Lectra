@@ -87,7 +87,6 @@ import com.lectra.app.calendar.model.Delivery
 import com.lectra.app.calendar.model.EventDetails
 import com.lectra.app.calendar.model.EventField
 import com.lectra.app.ui.components.ChipTone
-import com.lectra.app.ui.components.ComingSoonBadge
 import com.lectra.app.ui.components.EmptyState
 import com.lectra.app.ui.components.HintText
 import com.lectra.app.ui.components.StatusChip
@@ -109,7 +108,6 @@ fun CalendarScreen(
     viewModel: CalendarViewModel,
     institution: com.lectra.app.institution.Institution,
     courses: List<com.lectra.app.model.BlackboardCourse>,
-    observations: Map<String, com.lectra.app.liveclass.SessionObservation>,
     joinActions: com.lectra.app.ui.liveclass.JoinActions,
     /** A class to show (from a notification), consumed once shown. */
     openEventId: String? = null,
@@ -186,7 +184,6 @@ fun CalendarScreen(
                             institution = institution,
                             suggestion = com.lectra.app.liveclass.CourseMatcher.suggest(next.details.moduleCode, next.details.moduleName, courses)
                                 .takeIf { data.courseIdFor(next) == null },
-                            observation = data.courseIdFor(next)?.let(observations::get),
                             now = now,
                             actions = joinActions,
                             onOpen = { viewModel.select(next.details.date); detailsFor = next.id },
@@ -223,7 +220,6 @@ fun CalendarScreen(
                     data = data,
                     institution = institution,
                     courses = courses,
-                    observation = data.courseIdFor(detailsEvent)?.let(observations::get),
                     actions = joinActions,
                     onLinkCourse = { course -> viewModel.linkCourse(detailsEvent, course?.id, course?.name) },
                     onSetClassLink = { input -> viewModel.setClassLink(detailsEvent, input) },
@@ -261,10 +257,6 @@ private fun NoTimetable(reading: Boolean, onImport: () -> Unit, modifier: Modifi
             Text(if (reading) "Reading…" else "Import timetable")
         }
         HintText("The file is read on your phone only and never uploaded. You check every class before it is added.")
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            HintText("Excel, Word, photos and the Blackboard calendar")
-            ComingSoonBadge()
-        }
     }
 }
 
@@ -612,8 +604,6 @@ private fun EventDetailsSheet(event: CalendarEvent, data: CalendarData, onEdit: 
         HorizontalDivider()
         joinSection()
         HorizontalDivider()
-        FutureRow("Recording", "Not linked to a recording")
-        HorizontalDivider()
         HintText(
             "From " + (revision?.fileName ?: "your timetable") + ", page ${event.page}" +
                 (revision?.publishedOn?.let { " (updated " + it.format(DAY_MONTH_YEAR) + ")" } ?: ""),
@@ -623,17 +613,6 @@ private fun EventDetailsSheet(event: CalendarEvent, data: CalendarData, onEdit: 
             Spacer(Modifier.width(8.dp))
             Text("Correct details")
         }
-    }
-}
-
-@Composable
-private fun FutureRow(label: String, detail: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Column(Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            HintText(detail)
-        }
-        ComingSoonBadge()
     }
 }
 

@@ -27,6 +27,8 @@ data class NotificationRequest(
     val title: String,
     val text: String,
     val institutionId: String? = null,
+    /** Blackboard account key the notification belongs to (null: the whole institution, or not identified). */
+    val account: String? = null,
     val target: TargetKind = TargetKind.HOME,
     val targetRef: String? = null,
     /** Adds a "Join class" action opening the class from Lectra. */
@@ -72,6 +74,7 @@ object Notifier {
             text = request.text.take(1000),
             createdAt = now,
             institutionId = request.institutionId,
+            account = request.account?.takeIf { it.matches(Regex("[a-z0-9]{1,32}")) && it != "local" && it != "unknown" },
             target = request.target,
             targetRef = request.targetRef,
         )
@@ -83,9 +86,9 @@ object Notifier {
 
     suspend fun markRead(context: Context, id: String) = change(context) { it.markRead(id) }
 
-    suspend fun markAllRead(context: Context, institutionId: String?) = change(context) { it.markAllRead(institutionId) }
+    suspend fun markAllRead(context: Context, institutionId: String?, account: String?) = change(context) { it.markAllRead(institutionId, account) }
 
-    suspend fun clear(context: Context, institutionId: String?) = change(context) { it.clear(institutionId) }
+    suspend fun clear(context: Context, institutionId: String?, account: String?) = change(context) { it.clear(institutionId, account) }
 
     suspend fun forgetInstitution(context: Context, institutionId: String) = change(context) { it.forgetInstitution(institutionId) }
 
@@ -103,7 +106,17 @@ object Notifier {
                 NotificationChannel(id, c.channelName, NotificationManager.IMPORTANCE_DEFAULT).apply { description = c.label },
             )
         }
+        // Used only when "Sound and vibration for class reminders" is on: sound, vibration, heads-up.
+        manager.createNotificationChannel(
+            NotificationChannel(REMINDER_ALERT_CHANNEL, "Class reminders with sound", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Used only when \"Sound and vibration for class reminders\" is on in Lectra's settings"
+                enableVibration(true)
+            },
+        )
     }
+
+    /** Channel of class reminders with sound and vibration (the silent ones keep [NotificationCategory.channelId]). */
+    const val REMINDER_ALERT_CHANNEL = "class_reminders_alert"
 
     fun canNotify(context: Context): Boolean =
         Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -113,7 +126,7 @@ object Notifier {
         createChannels(context)
         val id = NotificationKeys.androidId(request.key)
         val sound = request.category == NotificationCategory.UPCOMING_CLASS && settings.reminderSound
-        val builder = NotificationCompat.Builder(context, request.category.channelId!!)
+        val builder = NotificationCompat.Builder(context, if (sound) REMINDER_ALERT_CHANNEL else request.category.channelId!!)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(request.title)
             .setContentText(request.text)

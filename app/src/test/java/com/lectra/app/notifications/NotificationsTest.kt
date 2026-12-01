@@ -68,6 +68,30 @@ class NotificationsTest {
     }
 
     @Test
+    fun entriesAreIsolatedByInstitutionAndAccount() {
+        val now = 1_000_000L
+        var log = NotificationLog()
+        log = log.add(entry("mine", now).copy(account = "aaaa1111"), now)!!
+        log = log.add(entry("other", now + 1).copy(account = "bbbb2222"), now + 1)!!
+        log = log.add(entry("institution", now + 2), now + 2)!!
+        log = log.add(entry("elsewhere", now + 3, institution = "i-0000000000000001").copy(account = "aaaa1111"), now + 3)!!
+        assertEquals(listOf("Title institution", "Title mine"), log.visible("psb-academy", "aaaa1111").map { it.title })
+        assertEquals(listOf("Title institution", "Title other"), log.visible("psb-academy", "bbbb2222").map { it.title })
+        assertEquals(2, log.unreadCount("psb-academy", "aaaa1111"))
+        // Clearing and marking as read touch the current account only.
+        val cleared = log.clear("psb-academy", "aaaa1111")
+        assertEquals(listOf("Title other"), cleared.visible("psb-academy", "bbbb2222").map { it.title })
+        assertEquals(1, log.markAllRead("psb-academy", "aaaa1111").unreadCount("psb-academy", "bbbb2222"))
+        // The account survives storage; a malformed one is refused.
+        val json = NotificationCodec.encode(log)
+        assertEquals(log, NotificationCodec.decode(JSONObject(json.toString())))
+        json.getJSONArray("entries").getJSONObject(0).put("account", "../x")
+        assertEquals(3, NotificationCodec.decode(json).entries.size)
+        // The same recording seen by two accounts gives two keys.
+        assertNotEquals(NewRecordingNotices.key("psb-academy", "aaaa1111", "r1"), NewRecordingNotices.key("psb-academy", "bbbb2222", "r1"))
+    }
+
+    @Test
     fun oldEntriesAndKeysArePrunedAndTheListIsBounded() {
         var log = NotificationLog()
         val day = 24L * 60 * 60 * 1000
@@ -207,7 +231,11 @@ class NotificationsTest {
         assertTrue(s.isOn(NotificationCategory.UPCOMING_CLASS))
         NotificationCategory.entries.forEach { assertEquals(it, NotificationCategory.byName(it.name)) }
         // Every category except processing results (existing channels) has its own channel.
-        assertEquals(5, NotificationCategory.entries.mapNotNull { it.channelId }.toSet().size)
+        assertEquals(3, NotificationCategory.entries.mapNotNull { it.channelId }.toSet().size)
+        assertFalse(Notifier.REMINDER_ALERT_CHANNEL in NotificationCategory.entries.mapNotNull { it.channelId })
+        // Categories without a reliable source are not offered at all (no "Coming soon").
+        assertNull(NotificationCategory.byName("CLASS_AVAILABLE"))
+        assertNull(NotificationCategory.byName("NEW_ANNOUNCEMENT"))
     }
 
     // --- Background checks for new recordings ------------------------------------------------

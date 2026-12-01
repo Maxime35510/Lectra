@@ -22,11 +22,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lectra.app.notifications.ClassReminders
 import com.lectra.app.notifications.NotificationCategory
-import com.lectra.app.notifications.NotificationFeatures
 import com.lectra.app.notifications.NotificationSettings
 import com.lectra.app.notifications.NotificationSettingsStore
 import com.lectra.app.notifications.ReminderDelays
-import com.lectra.app.ui.components.ComingSoonBadge
 import com.lectra.app.ui.components.HintText
 import com.lectra.app.ui.components.SwitchRow
 import kotlinx.coroutines.launch
@@ -59,17 +57,12 @@ fun NotificationSettingsSection(notificationsAllowed: Boolean, onAllowNotificati
     }
     NotificationCategory.entries.forEachIndexed { index, category ->
         if (index > 0) HorizontalDivider(Modifier.padding(start = 16.dp))
-        val available = NotificationFeatures.isAvailable(category)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(category.label, style = MaterialTheme.typography.bodyLarge)
-                HintText(if (available) category.detection else NotificationFeatures.unavailableReason(category))
+                HintText(category.detection)
             }
-            if (available) {
                 Switch(checked = settings.isOn(category), onCheckedChange = { on -> change { store.setEnabled(category, on) } })
-            } else {
-                ComingSoonBadge()
-            }
         }
         if (category == NotificationCategory.UPCOMING_CLASS && settings.isOn(category)) {
             Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -91,8 +84,10 @@ fun NotificationSettingsSection(notificationsAllowed: Boolean, onAllowNotificati
                 }
                 if (settings.reminderDelays.isEmpty()) HintText("No reminder time chosen: no class reminder is shown.")
                 ExactAlarmHint()
+                // Measured on an HONOR phone: Android's launch manager kept Lectra from starting after a restart.
+                HintText("After restarting your phone, open Lectra once: some phones do not let apps start on their own to plan their reminders.")
             }
-            SwitchRow("Sound for class reminders", "Off: reminders are silent, like every Lectra notification.", settings.reminderSound) { on ->
+            SwitchRow("Sound and vibration for class reminders", "Off: reminders are silent, like every Lectra notification.", settings.reminderSound) { on ->
                 change { store.setReminderSound(on) }
             }
         }

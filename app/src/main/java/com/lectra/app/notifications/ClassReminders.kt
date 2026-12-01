@@ -101,6 +101,7 @@ object ClassReminders {
                 title = ReminderPlanner.title(details),
                 text = ReminderPlanner.text(details, now),
                 institutionId = ref.institutionId,
+                account = ref.owner,
                 target = TargetKind.CALENDAR_EVENT,
                 targetRef = event.id,
                 joinAction = joinable,

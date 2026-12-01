@@ -242,7 +242,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         val appeared = recordings.filter { it.id in _state.value.snapshot.newIds && it.id !in before }
         if (appeared.isNotEmpty() && AccountKey.isKnown(_state.value.accountKey)) {
             viewModelScope.launch {
-                appeared.forEach { r -> com.lectra.app.notifications.NewRecordingNotices.post(getApplication(), institutionId, r, show = false) }
+                appeared.forEach { r -> com.lectra.app.notifications.NewRecordingNotices.post(getApplication(), institutionId, _state.value.accountKey, r, show = false) }
             }
         }
     }

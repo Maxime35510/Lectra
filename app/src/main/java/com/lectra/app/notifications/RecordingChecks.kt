@@ -115,7 +115,7 @@ class RecordingCheckWorker(context: Context, params: WorkerParameters) : Corouti
         when (result) {
             is OffscreenModuleRead.Result.Recordings -> {
                 val fresh = RecordingCheckPlanner.newIds(result.recordings.map { it.id }, snapshot.known.keys, snapshot.scannedAt.containsKey(courseId))
-                result.recordings.filter { it.id in fresh }.forEach { NewRecordingNotices.post(app, institutionId, it, show = true) }
+                result.recordings.filter { it.id in fresh }.forEach { NewRecordingNotices.post(app, institutionId, account, it, show = true) }
             }
             OffscreenModuleRead.Result.SignedOut -> Notifier.post(
                 app,
@@ -125,6 +125,7 @@ class RecordingCheckWorker(context: Context, params: WorkerParameters) : Corouti
                     title = "Blackboard session expired",
                     text = "Sign in to Blackboard in Lectra so it can look for new recordings. Blackboard ends a session after about 3 hours without activity.",
                     institutionId = institutionId,
+                    account = account,
                     target = TargetKind.SIGN_IN,
                 ),
                 show = false,

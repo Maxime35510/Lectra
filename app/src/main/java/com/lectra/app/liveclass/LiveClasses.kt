@@ -17,20 +17,13 @@ import java.time.Instant
 enum class ClassPhase { UPCOMING, SCHEDULED_NOW, PAST, NO_TIME }
 
 /**
- * What the student can verify about an online session. [SCHEDULED] comes
- * from the timetable; [JOIN_OPEN] and [ENDED] only from Collaborate's own
- * session list, read in the student's session ([SessionObservation]).
- * Nothing else is ever claimed.
+ * What the student can verify about a class: only that the timetable
+ * schedules it. Whether Collaborate opened a session or ended it is not
+ * shown: it could not be observed reliably on PSB's pages yet
+ * (docs/PHASE_V1.md §5), and Lectra never claims what it cannot verify.
  */
 enum class LiveStatus(val label: String) {
     SCHEDULED("Scheduled"),
-    JOIN_OPEN("Join open on Collaborate"),
-    ENDED("Ended on Collaborate"),
-}
-
-/** What Collaborate itself showed for a course's session at [observedAt] (epoch ms). */
-data class SessionObservation(val courseId: String, val state: State, val observedAt: Long) {
-    enum class State { JOIN_OPEN, ENDED, NOT_OPEN_YET }
 }
 
 /** How the student can join a class. Never an invented address. */
@@ -46,9 +39,6 @@ sealed interface JoinTarget {
 }
 
 object LiveClasses {
-    /** A Collaborate observation is shown only while it is this recent. */
-    const val OBSERVATION_VALID_MS = 10 * 60 * 1000L
-
     fun phase(event: CalendarEvent, now: Instant): ClassPhase {
         val d = event.details
         val start = d.startsAt?.toInstant() ?: return ClassPhase.NO_TIME
@@ -78,28 +68,12 @@ object LiveClasses {
             .sortedBy { it.details.startsAt!!.toInstant() }
             .toList()
 
-    /**
-     * Status that may be shown for [event]: what Collaborate showed for its
-     * course recently and while the class is scheduled, else [LiveStatus.SCHEDULED]
-     * (the timetable) before and during the class, else nothing.
-     */
-    fun status(event: CalendarEvent, courseId: String?, observation: SessionObservation?, now: Instant): LiveStatus? {
-        val phase = phase(event, now)
-        val fresh = observation?.takeIf {
-            courseId != null && it.courseId == courseId && now.toEpochMilli() - it.observedAt in 0..OBSERVATION_VALID_MS
+    /** [LiveStatus.SCHEDULED] before and during the class's printed times, else nothing. */
+    fun status(event: CalendarEvent, now: Instant): LiveStatus? =
+        when (phase(event, now)) {
+            ClassPhase.UPCOMING, ClassPhase.SCHEDULED_NOW -> LiveStatus.SCHEDULED
+            else -> null
         }
-        // A Collaborate observation counts only around the class's own time (an hour before to the end).
-        val near = phase == ClassPhase.SCHEDULED_NOW ||
-            (phase == ClassPhase.UPCOMING && Duration.between(now, event.details.startsAt!!.toInstant()) <= Duration.ofHours(1))
-        if (fresh != null && near) {
-            when (fresh.state) {
-                SessionObservation.State.JOIN_OPEN -> return LiveStatus.JOIN_OPEN
-                SessionObservation.State.ENDED -> return LiveStatus.ENDED
-                SessionObservation.State.NOT_OPEN_YET -> Unit
-            }
-        }
-        return if (phase == ClassPhase.UPCOMING || phase == ClassPhase.SCHEDULED_NOW) LiveStatus.SCHEDULED else null
-    }
 
     /**
      * How to join [event] in [institution]: the class address when there is

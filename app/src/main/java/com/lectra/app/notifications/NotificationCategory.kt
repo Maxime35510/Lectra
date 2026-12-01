@@ -21,11 +21,6 @@ enum class NotificationCategory(
         "Before each class of your timetable, at the times you choose below, even when the phone is locked.",
         "class_reminders", "Class reminders", true,
     ),
-    CLASS_AVAILABLE(
-        "Online class available",
-        "When Collaborate shows that an online class can be joined. Checked once around the start of each online class linked to a Blackboard module, while you are signed in.",
-        "online_classes", "Online classes", true,
-    ),
     NEW_RECORDING(
         "New recording available",
         "When Lectra sees a new recording in a module: when Courses reads it, and in a check after each linked class. Blackboard may publish recordings hours later.",
@@ -33,11 +28,6 @@ enum class NotificationCategory(
     ),
     PROCESSING_COMPLETED("Processing completed", "When a download, transcription or upload finishes.", null, "Results", true),
     PROCESSING_FAILED("Processing failed", "When a job fails, is interrupted or needs you.", null, "Results", true),
-    NEW_ANNOUNCEMENT(
-        "New Blackboard announcement",
-        "When Lectra reads your course announcements on Blackboard.",
-        "announcements", "Announcements", true,
-    ),
     TIMETABLE_CHANGED(
         "Timetable changes",
         "When a newer timetable you import changes, adds or removes classes.",

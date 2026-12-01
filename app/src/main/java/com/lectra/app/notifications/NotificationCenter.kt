@@ -19,6 +19,8 @@ data class NotificationEntry(
     val read: Boolean = false,
     /** Institution the entry belongs to; null for entries that belong to none (local files). */
     val institutionId: String? = null,
+    /** Blackboard account (hashed key, as for the catalog) the entry belongs to; null when it concerns the whole institution. */
+    val account: String? = null,
     val target: TargetKind = TargetKind.HOME,
     /** Calendar event ID, job ID or course ID, depending on [target]. Never a URL. */
     val targetRef: String? = null,
@@ -29,11 +31,18 @@ data class NotificationLog(
     val entries: List<NotificationEntry> = emptyList(),
     val delivered: Map<String, Long> = emptyMap(),
 ) {
-    fun unreadCount(institutionId: String?): Int = visible(institutionId).count { !it.read }
+    fun unreadCount(institutionId: String?, account: String? = null): Int = visible(institutionId, account).count { !it.read }
 
-    /** Entries of [institutionId] and entries of no institution, newest first. */
-    fun visible(institutionId: String?): List<NotificationEntry> =
-        entries.filter { it.institutionId == null || it.institutionId == institutionId }.sortedByDescending { it.createdAt }
+    /**
+     * Entries of [institutionId] and its Blackboard [account] (or of the whole
+     * institution), and entries of no institution, newest first. Another
+     * institution's or another account's entries are never shown.
+     */
+    fun visible(institutionId: String?, account: String? = null): List<NotificationEntry> =
+        entries.filter { it.isVisible(institutionId, account) }.sortedByDescending { it.createdAt }
+
+    private fun NotificationEntry.isVisible(institution: String?, account: String?): Boolean =
+        this.institutionId == null || (this.institutionId == institution && (this.account == null || this.account == account))
 
     fun wasDelivered(id: String): Boolean = id in delivered
 
@@ -49,12 +58,12 @@ data class NotificationLog(
 
     fun markRead(id: String): NotificationLog = copy(entries = entries.map { if (it.id == id) it.copy(read = true) else it })
 
-    fun markAllRead(institutionId: String?): NotificationLog =
-        copy(entries = entries.map { if (it.institutionId == null || it.institutionId == institutionId) it.copy(read = true) else it })
+    fun markAllRead(institutionId: String?, account: String? = null): NotificationLog =
+        copy(entries = entries.map { if (it.isVisible(institutionId, account)) it.copy(read = true) else it })
 
     /** Removes the visible entries; their keys stay delivered, so nothing comes back. */
-    fun clear(institutionId: String?): NotificationLog =
-        copy(entries = entries.filterNot { it.institutionId == null || it.institutionId == institutionId })
+    fun clear(institutionId: String?, account: String? = null): NotificationLog =
+        copy(entries = entries.filterNot { it.isVisible(institutionId, account) })
 
     /** Forgets an institution that was removed. */
     fun forgetInstitution(institutionId: String): NotificationLog = copy(entries = entries.filterNot { it.institutionId == institutionId })
@@ -98,6 +107,7 @@ object NotificationCodec {
                     put("createdAt", e.createdAt)
                     put("read", e.read)
                     e.institutionId?.let { put("institutionId", it) }
+                    e.account?.let { put("account", it) }
                     put("target", e.target.name)
                     e.targetRef?.let { put("targetRef", it) }
                 })
@@ -120,6 +130,7 @@ object NotificationCodec {
                         createdAt = o.getLong("createdAt"),
                         read = o.optBoolean("read"),
                         institutionId = if (o.has("institutionId")) o.getString("institutionId") else null,
+                        account = if (o.has("account")) o.getString("account").also { require(it.matches(ACCOUNT)) } else null,
                         target = TargetKind.valueOf(o.getString("target")),
                         targetRef = if (o.has("targetRef")) o.getString("targetRef").takeIf { it.matches(REF) } else null,
                     )
@@ -134,6 +145,7 @@ object NotificationCodec {
 
     private val KEY = Regex("[0-9a-f]{24}")
     private val REF = Regex("[A-Za-z0-9_-]{1,64}")
+    private val ACCOUNT = Regex("[a-z0-9]{1,32}")
 }
 
 /**
