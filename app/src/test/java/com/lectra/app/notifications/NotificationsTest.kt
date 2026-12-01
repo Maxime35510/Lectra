@@ -6,10 +6,20 @@ import com.lectra.app.calendar.model.Delivery
 import com.lectra.app.calendar.model.EventDetails
 import com.lectra.app.calendar.model.EventKind
 import com.lectra.app.calendar.model.EventStatus
+import com.lectra.app.calendar.model.ModuleLink
+import com.lectra.app.calendar.store.CalendarStore
+import com.lectra.app.catalog.AccountKey
+import com.lectra.app.catalog.BlackboardIdentity
+import com.lectra.app.work.JobRecord
 import com.lectra.app.work.JobOutcome
 import com.lectra.app.work.JobState
 import com.lectra.app.work.JobStatus
 import com.lectra.app.work.ProcessingNotifications
+import com.lectra.app.work.postResultOnce
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -35,7 +45,63 @@ class NotificationsTest {
     private val sg = ZoneId.of("Asia/Singapore")
 
     private fun entry(id: String, at: Long, institution: String? = "psb-academy", category: NotificationCategory = NotificationCategory.UPCOMING_CLASS) =
-        NotificationEntry(NotificationKeys.of(id), category, "Title $id", "Text", at, institutionId = institution)
+        NotificationEntry(NotificationKeys.of(id), category, "Title $id", "Text", at, institutionId = institution, scopeRecorded = true)
+
+    @Test
+    fun notificationTapRequiresPrivateComponentAndStoredScopeAndAction() {
+        val accountA = AccountKey.of("_100_1")
+        val accountB = AccountKey.of("_200_1")
+        val item = entry("notification", 100).copy(account = accountA, target = TargetKind.CALENDAR_EVENT,
+            targetRef = "class-a", joinAction = true, opensFromAndroid = true)
+        val log = NotificationLog().add(item, 100)!!
+        val restored = NotificationCodec.decode(NotificationCodec.encode(log))
+        val tap = NotificationTap(item.id, join = true)
+        // An existing key arriving via the launcher is still untrusted.
+        assertNull(NotificationTap.decode("com.lectra.app.MainActivity", tap.data()))
+        assertEquals(tap, NotificationTap.decode(NotificationTap.COMPONENT, tap.data()))
+        assertEquals(item, restored.openEntry(tap.id, tap.join, "psb-academy", accountA))
+        assertNull(restored.openEntry(tap.id, tap.join, "psb-academy", accountB))
+        assertNull(restored.openEntry(tap.id, tap.join, "another-school", accountA))
+        assertNull(restored.copy(entries = listOf(item.copy(joinAction = false))).openEntry(tap.id, true, "psb-academy", accountA))
+        assertNull(restored.clear("psb-academy", accountA).openEntry(tap.id, false, "psb-academy", accountA))
+    }
+
+    @Test
+    fun accountProofComesFromLearnIdentityBeforeAndAfterReading() {
+        val identityA = BlackboardIdentity.read("\"_100_1\"")
+        val identityB = BlackboardIdentity.read("\"_200_1\"")
+        val expected = AccountKey.of("_100_1")
+        assertTrue(BlackboardIdentity.matches(expected, identityA))
+        assertFalse(BlackboardIdentity.matches(expected, identityB))
+        assertFalse(BlackboardIdentity.matches(expected, BlackboardIdentity.read("null")))
+        assertNull(BlackboardIdentity.read("\"cookie-only\""))
+    }
+
+    @Test
+    fun completeSnapshotAndApplyAreSerialized() = runBlocking {
+        val firstRead = CompletableDeferred<Unit>()
+        val applyFirst = CompletableDeferred<Unit>()
+        var settings = 5
+        val applied = mutableListOf<Int>()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) {
+            serializeReminderPlanning {
+                val read = settings
+                firstRead.complete(Unit)
+                applyFirst.await()
+                applied.add(read)
+            }
+        }
+        firstRead.await()
+        settings = 10
+        val second = launch(start = CoroutineStart.UNDISPATCHED) {
+            serializeReminderPlanning { applied.add(settings) }
+        }
+        assertTrue(applied.isEmpty())
+        applyFirst.complete(Unit)
+        first.join()
+        second.join()
+        assertEquals(listOf(5, 10), applied)
+    }
 
     // --- Center and deduplication -----------------------------------------------------------
 
@@ -135,12 +201,11 @@ class NotificationsTest {
     }
 
     @Test
-    fun keysAreStableOpaqueAndAndroidIdsAvoidProcessingIds() {
+    fun keysAreStableAndOpaque() {
         val k = NotificationKeys.of("reminder", "psb-academy", "ev-1", 123L, 15)
         assertEquals(k, NotificationKeys.of("reminder", "psb-academy", "ev-1", 123L, 15))
         assertNotEquals(k, NotificationKeys.of("reminder", "psb-academy", "ev-1", 124L, 15))
         assertTrue(k.matches(Regex("[0-9a-f]{24}")))
-        repeat(1000) { assertTrue(NotificationKeys.androidId(NotificationKeys.of(it)) >= 10_000) }
     }
 
     // --- Reminder planning --------------------------------------------------------------------
@@ -187,11 +252,12 @@ class NotificationsTest {
         val moved = data.copy(events = data.events.map { if (it.id == "b") event("b", "2026-12-01", "16:00") else it })
         val after = ReminderPlanner.plan(moved, setOf(15), at("2026-12-01", "06:00")).first { it.eventId == "b" }
         assertNotEquals(before.key, after.key)
-        val ref = PlannedReminderRef(before.key, "psb-academy", "local", "b", before.startsAt.epochSecond)
-        assertFalse("the class moved", ReminderPlanner.stillValid(ref, moved.events.first { it.id == "b" }, at("2026-12-01", "15:20")))
-        assertTrue(ReminderPlanner.stillValid(ref, data.events.first { it.id == "b" }, at("2026-12-01", "15:20")))
-        assertFalse("late job after the start", ReminderPlanner.stillValid(ref, data.events.first { it.id == "b" }, at("2026-12-01", "15:31")))
-        assertFalse("removed class", ReminderPlanner.stillValid(ref, null, at("2026-12-01", "15:20")))
+        val ref = before.ref()
+        val settings = NotificationSettings(reminderDelays = setOf(before.delayMinutes))
+        assertFalse("the class moved", ReminderPlanner.stillValid(ref, moved.events.first { it.id == "b" }, at("2026-12-01", "15:20"), data.owner, settings))
+        assertTrue(ReminderPlanner.stillValid(ref, data.events.first { it.id == "b" }, at("2026-12-01", "15:20"), data.owner, settings))
+        assertFalse("late job after the start", ReminderPlanner.stillValid(ref, data.events.first { it.id == "b" }, at("2026-12-01", "15:31"), data.owner, settings))
+        assertFalse("removed class", ReminderPlanner.stillValid(ref, null, at("2026-12-01", "15:20"), data.owner, settings))
     }
 
     @Test
@@ -209,6 +275,29 @@ class NotificationsTest {
         assertEquals("30 min", ReminderDelays.label(30))
     }
 
+    @Test
+    fun reminderKeysAndDeliveryAreScopedToOwnerAndDelay() {
+        val now = at("2026-12-01", "15:20")
+        val original = data.copy(owner = AccountKey.of("_100_1"))
+        val other = data.copy(owner = AccountKey.of("_200_1"))
+        val scope = NotificationSettings(reminderDelays = setOf(5, 10))
+        val a = ReminderPlanner.plan(original, scope.reminderDelays, now).first { it.eventId == "b" }
+        val b = ReminderPlanner.plan(other, scope.reminderDelays, now).first { it.eventId == "b" }
+        assertNotEquals(a.key, b.key)
+        assertNotEquals(a.key, ReminderPlanner.plan(original.copy(institutionId = "another-school"), scope.reminderDelays, now).first { it.eventId == "b" }.key)
+        val log = NotificationLog().add(entry("a", now.toEpochMilli()).copy(id = a.key, account = a.owner), now.toEpochMilli())!!
+        assertFalse(ReminderPlanner.wasDelivered(log, b))
+        val calendarEvent = original.events.first { it.id == "b" }
+        assertTrue(ReminderPlanner.stillValid(a.ref(), calendarEvent, now, a.owner, scope))
+        assertFalse(ReminderPlanner.stillValid(a.ref(), calendarEvent, now, b.owner, scope))
+        assertFalse(ReminderPlanner.stillValid(a.ref(), calendarEvent, now, a.owner, scope.copy(reminderDelays = setOf(5))))
+        val second = ReminderPlanner.plan(original, scope.reminderDelays, now).first { it.eventId == "b" && it.delayMinutes == 5 }
+        assertFalse(ReminderPlanner.stillValid(second.ref(), calendarEvent, now, a.owner, scope))
+        // Model Android delaying the second alarm beyond the class while in Doze.
+        assertFalse(ReminderPlanner.stillValid(second.ref(), calendarEvent, now.plusSeconds(660), a.owner, scope))
+        assertTrue(ReminderPlanner.stillValid(second.ref(), calendarEvent, now.plusSeconds(480), a.owner, scope))
+    }
+
     // --- Processing results ------------------------------------------------------------------
 
     @Test
@@ -222,6 +311,54 @@ class NotificationsTest {
         assertNull(ProcessingNotifications.finishedCategory(base.copy(outcome = JobOutcome.CANCELLED)))
         assertNull(ProcessingNotifications.finishedCategory(base.copy(outcome = JobOutcome.COMPLETED, uploadStatus = JobStatus.WAITING_FOR_WIFI)))
         assertEquals("Processing failed" to "Disk full", ProcessingNotifications.finishedText(base.copy(outcome = JobOutcome.FAILED, message = "Disk full")))
+    }
+
+    @Test
+    fun processingResultIsScopedAndAndroidResultIsPublishedOnce() {
+        val record = JobRecord("job-a", "Lecture", "content://fixture/a", "a", emptySet(), durationUs = 1,
+            institutionId = "psb-academy", accountKey = AccountKey.of("_100_1"), status = JobStatus.COMPLETED)
+        val request = ProcessingNotifications.finishedRequest(record, JobState(driveReady = true))
+        assertEquals(record.institutionId, request.institutionId)
+        assertEquals(record.accountKey, request.account)
+        assertEquals(AccountKey.UNKNOWN, ProcessingNotifications.processingAccount(record.copy(accountKey = null)))
+        assertNull(ProcessingNotifications.processingAccount(record.copy(institutionId = null, accountKey = null)))
+        val legacy = entry("old-unscoped-result", 100, institution = null, category = NotificationCategory.PROCESSING_COMPLETED).copy(scopeRecorded = false)
+        assertTrue(NotificationLog(listOf(legacy)).visible("psb-academy", record.accountKey).isEmpty())
+        assertEquals(1, NotificationLog(listOf(legacy.copy(scopeRecorded = true))).visible("psb-academy", record.accountKey).size)
+        val file = NotificationCenterFile(File(folder.root, "center.json"))
+        var shown = 0
+        repeat(2) {
+            postResultOnce(claim = { file.update { it.claim(request.key, 100) } != null }, show = { shown++ })
+        }
+        assertEquals(1, shown)
+    }
+
+    @Test
+    fun notificationWriteFailureCannotChangeCompletedDriveResult() {
+        val nonDirectory = folder.newFile("no-notification-directory")
+        val file = NotificationCenterFile(File(nonDirectory, "center.json"))
+        val completed = JobRecord("job-a", "Lecture", "content://fixture/a", "a", emptySet(), durationUs = 1,
+            status = JobStatus.COMPLETED, finishedAt = 10)
+        val request = ProcessingNotifications.finishedRequest(completed, JobState(driveReady = true))
+        var result = completed
+        try {
+            postResultOnce(claim = { file.update { it.claim(request.key, 100) } != null }, show = { error("Nothing was persisted") })
+        } catch (_: Exception) {
+            result = result.copy(status = JobStatus.UPLOAD_FAILED)
+        }
+        assertEquals(completed, result)
+        assertFalse(file.load().wasDelivered(request.key))
+    }
+
+    @Test
+    fun notificationWriteFailureAfterCalendarSaveLeavesImportAvailable() {
+        val stored = CalendarStore(folder.newFolder("calendar"))
+        val nonDirectory = folder.newFile("missing-center-parent")
+        val center = NotificationCenterFile(File(nonDirectory, "center.json"))
+        stored.save(data)
+        val published = tryPublish { center.update { it.add(entry("timetable", 100), 100) } }
+        assertNull(published)
+        assertEquals(data, stored.load(data.institutionId, data.owner))
     }
 
     @Test
@@ -249,13 +386,28 @@ class NotificationsTest {
         assertEquals(listOf(at("2026-12-01", "20:00"), at("2026-12-02", "00:30")), plan.map { it.at })
         assertTrue(plan.all { it.courseId == "_101_1" })
         assertTrue("nothing without a link", RecordingCheckPlanner.plan(data, at("2026-12-01", "06:00")).isEmpty())
-        // Past checks are not planned again.
-        assertEquals(1, RecordingCheckPlanner.plan(linked, at("2026-12-01", "21:00")).size)
+        // A delayed check stays eligible after its due time.
+        assertEquals(plan, RecordingCheckPlanner.plan(linked, at("2026-12-01", "21:00")))
     }
 
     @Test
     fun onlyUnknownRecordingsOfAModuleReadBeforeAreNew() {
         assertEquals(listOf("c"), RecordingCheckPlanner.newIds(listOf("a", "b", "c", "c"), setOf("a", "b"), moduleReadBefore = true))
         assertTrue("first read only learns", RecordingCheckPlanner.newIds(listOf("a", "b"), emptySet(), moduleReadBefore = false).isEmpty())
+    }
+
+    @Test
+    fun interruptedNetworkCheckIsRetainedOnlyForItsOriginalAccountAndLink() {
+        val a = data.copy(owner = AccountKey.of("_100_1"), events = data.events.map { event ->
+            if (event.id == "b") event.copy(source = event.source.copy(moduleCode = "M1")) else event
+        }).withModuleLink(ModuleLink("M1", courseId = "_101_1"))
+        val check = RecordingCheckPlanner.plan(a, at("2026-12-01", "06:00")).first()
+        val late = check.at.plusSeconds(3_600)
+        assertTrue(RecordingCheckPlanner.canRun(check, a, a.owner, late))
+        assertFalse(RecordingCheckPlanner.canRun(check, a, a.owner, check.at.minusSeconds(1)))
+        assertFalse(RecordingCheckPlanner.canRun(check, a, a.owner, late.plusSeconds(24 * 3_600)))
+        assertFalse(RecordingCheckPlanner.canRun(check, a, AccountKey.of("_200_1"), late))
+        assertFalse(RecordingCheckPlanner.canRun(check, a.copy(institutionId = "another-school"), a.owner, late))
+        assertFalse(RecordingCheckPlanner.canRun(check, a.copy(moduleLinks = emptyList()), a.owner, late))
     }
 }

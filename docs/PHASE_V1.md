@@ -30,8 +30,9 @@ WebView profile and allowlist, and goes with it when it is removed.
     student's own courses; **Unlink** removes it. The link is stored per
     module code, so every class of the module and every newer timetable
     keep it.
-  - **Class link**: the official link of the class, typed or pasted by the
-    student (*Added by you*), validated (section 4). Stored per module.
+  - **Class link**: a permanent HTTPS link typed or pasted by the student
+    (*Added by you*), validated before storage and use (section 4). Stored
+    per module. Join through Blackboard for private invitations and passcodes.
   - **Join class** / **Open in browser** (section 3).
   - No *Coming soon* row is left (owner, 1 December 2026: no unnecessary
     *Coming soon* in the final version); *Save recording when available* and
@@ -110,24 +111,25 @@ or cookie; targets are IDs validated on reading.
 ### No duplicates
 
 Every notification has a stable key (a SHA-256 of what is notified: the
-class, its start instant and the delay; the recording's institution and ID;
+class, its institution, calendar owner, start instant and delay; the recording's institution, account and ID;
 the job, its run and its outcome; the timetable revision). The Notification
 Center keeps the keys it delivered for 60 days, even after *Clear all*, and
 refuses a key it already delivered: two paths that see the same recording
 (Courses and a background check), a reminder planned again, a job resumed,
 or concurrent writers (64 concurrent posts tested) never notify twice.
+Android processing results use the same claim, including Android-only states.
 A reminder already delivered is not planned again.
 
 ### Scheduling and battery
 
 - **Reminders**: one `AlarmManager` alarm per reminder of the next 48 hours
   (IDs and times only, to a non-exported receiver), planned at start, at
-  every calendar change (import, correction, link), every settings change,
+  every calendar change (import, correction, link), when the account or relevant settings change,
   after a reboot, an update or a clock or time-zone change, and by a
   WorkManager planning job every 12 hours; reminders that no longer apply
   (class moved or removed, delay changed, category off) are cancelled. When
-  it fires, Lectra checks that the class still exists at the same time and
-  has not started; a late reminder is dropped. A reminder whose time passed
+  it fires, Lectra checks the owner, current delay and settings, and that the
+  class still exists at the same time and has not started; a late reminder is dropped. A reminder whose time passed
   while its class has not started is shown at once, only the latest one per
   class; a delivered reminder is never planned again.
 - **Exact alarms, only with the student's access.** The first version used
@@ -140,15 +142,18 @@ A reminder already delivered is not planned again.
   off until the student turns it on (Settings › Notifications explains it
   and opens Android's page), revocable at any time. With it, reminders use
   `setExactAndAllowWhileIdle`; without it, the inexact alarm, and Settings
-  says reminders may arrive up to an hour late. `USE_EXACT_ALARM` (granted
-  without asking) is not used.
+  says reminders may arrive late. Android can delay closely spaced reminders
+  in deep Doze, even with exact access. `USE_EXACT_ALARM` is not used.
 - **New-recording checks**: only for modules the student linked, two
   off-screen reads per class, on a network and not on low battery; nothing
-  periodic; nothing when the institution has no stored session. A failed
-  read is not retried in a loop.
+  periodic; nothing when the institution has no stored session. A scheduled
+  check can wait up to 24 hours after its due time for constraints to clear.
+  It keeps its original institution, account and course. Learn identity is
+  verified before and after reading the recording list. A failed read is not
+  retried in a loop.
 - **Expired Blackboard session** (Blackboard ends it after about 3 hours
   without activity): the check stops at the sign-in page and records *Blackboard
-  session expired* once a day in the Notification Center (tap → sign-in);
+  session expired* once a day per account in the Notification Center (tap → sign-in);
   no Android alert, no retry.
 - Lectra never promises instant Blackboard notifications: each category
   says how and when it is checked.
@@ -202,14 +207,16 @@ Android types and unit-tested.
 
 | Area | Rule | Where |
 |---|---|---|
-| Typed class links | Trimmed, at most 2 048 characters, no spaces or control characters; `https` only; a public DNS name (no IP literal, no single-label host); no user-info; port 443 only; no credential in the query (`token`, `auth`, `pwd`, `passcode`, `key`, `signature`, `session`... as a name or a word of it, so Collaborate's `authToken` and meeting passcodes are refused); fragment dropped; validated again when read from storage and before opening | `ClassLinks` |
+| Typed class links | HTTPS on port 443, public hostname, no user-info or query, fragment dropped. Only public site roots and supported permanent Learn, Zoom and Teams routes are stored. Opaque invitations and credential-bearing paths are refused. Both calendar link locations are checked on write, read and open. Legacy invalid links are cleaned when their calendar loads. | `ClassLinks`, `CalendarStore`, `LiveClasses` |
 | Opening a link | Institution pages in Lectra's WebView through the existing allowlist (`BlackboardWebPolicy`); any other site only in the browser after a confirmation naming it; `ACTION_VIEW` + `CATEGORY_BROWSABLE` on the validated address | `LiveClasses.joinTarget`, `MainActivity.openExternal` |
 | Course links | Only IDs of the student's own catalog (`_n_1`), validated on reading; a suggestion never triggers a background read | `CourseMatcher`, `CalendarCodec`, `RecordingCheckPlanner` |
-| Background reads | `WebSessions.create` (institution profile), top-level navigation allowlist, no JavaScript bridge, desktop layout off-screen like the download offer, the same list script as Courses (IDs, titles, flags only), 60 s limit, stops at a sign-in page | `OffscreenModuleRead` |
-| Notification taps | Explicit `PendingIntent`s, `FLAG_IMMUTABLE`; extras validated (target from an enum, IDs `[A-Za-z0-9_-]{1,64}`); `MainActivity` is exported, so an intent is acted on only when its key is one the Notification Center delivered | `Notifier`, `MainActivity.handleNotification` |
+| Background reads | The original institution profile and hashed account are bound to the job. Learn’s signed-in identity is checked before and after the course read. Course linkage is rechecked before publishing. The read uses the existing navigation policy and a 60 s timeout. | `RecordingChecks`, `BlackboardIdentity`, `OffscreenModuleRead` |
+| Notification taps | Immutable explicit `PendingIntent`s use a non-exported activity alias. The payload identifies an entry and action. The route and scope come from the stored entry. An external class link always gets a confirmation. | `NotificationTap`, `Notifier`, `MainActivity` |
 | Stored data | Center: titles, texts, IDs; no URL, cookie or token; bounded file (4 MB) and lists; job data: IDs and times only | `NotificationCenter`, `ClassReminders` |
-| Logs | Nothing new is logged | — |
+| Logs | The Debug recording check reports result categories and counts only. | `RecordingCheckWorker` |
 | Institutions | Entries, reminders and checks carry their institution; removing an institution forgets its entries and re-plans (none left) | `InstitutionActions.remove` |
+
+The follow-up to the independent review is recorded in [PHASE_V1_REVIEW.md](PHASE_V1_REVIEW.md).
 
 ## 5. Collaborate sessions and announcements (investigation)
 

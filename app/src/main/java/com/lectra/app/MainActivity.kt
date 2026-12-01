@@ -10,6 +10,12 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.lectra.app.ui.drive.DriveViewModel
 import com.lectra.app.ui.settings.DriveActions
+import com.lectra.app.notifications.NotificationTap
+import com.lectra.app.notifications.Notifier
+import com.lectra.app.notifications.NotificationSettingsStore
+import com.lectra.app.notifications.tryPublish
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.net.Uri
 import androidx.core.net.toUri
 import android.os.Build
@@ -146,7 +152,7 @@ class MainActivity : ComponentActivity() {
     private val sharedFileRequests = MutableStateFlow(0)
 
     /** A notification the student tapped (Join class, a class, Downloads...), handled once. */
-    private val notificationRequests = MutableStateFlow<NotificationOpen?>(null)
+    private val notificationRequests = MutableStateFlow<NotificationTap?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -167,8 +173,10 @@ class MainActivity : ComponentActivity() {
             com.lectra.app.notifications.Notifier.refresh(applicationContext)
             com.lectra.app.notifications.Notifier.createChannels(applicationContext)
             // Planned again at start and whenever a calendar changes (import, correction, link).
-            com.lectra.app.liveclass.CalendarChanges.version.collect {
-                runCatching { com.lectra.app.notifications.ClassReminders.reschedule(applicationContext) }
+            combine(com.lectra.app.liveclass.CalendarChanges.version, NotificationSettingsStore(applicationContext).settings) { version, settings ->
+                Triple(version, settings.disabled, settings.reminderDelays)
+            }.distinctUntilChanged().collect {
+                tryPublish { com.lectra.app.notifications.ClassReminders.reschedule(applicationContext) }
             }
         }
         // Show Home as connected or not according to the active institution's real session,
@@ -233,7 +241,8 @@ class MainActivity : ComponentActivity() {
                 val drive by driveViewModel.state.collectAsStateWithLifecycle()
                 val calendar by calendarViewModel.state.collectAsStateWithLifecycle()
                 // The calendar of the active institution and Blackboard account (or the last identified one).
-                LaunchedEffect(active.id, catalog.accountKey) { calendarViewModel.bind(active, catalog.accountKey) }
+                val catalogAccount = catalog.accountKey.takeIf { catalog.institution?.id == active.id }
+                LaunchedEffect(active.id, catalogAccount) { calendarViewModel.bind(active, catalogAccount) }
                 // Google's own screens (account choice, consent, Drive Picker).
                 val googleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
                     if (result.resultCode == RESULT_OK) driveViewModel.onResult(result.data) else driveViewModel.onCancelled()
@@ -301,7 +310,10 @@ class MainActivity : ComponentActivity() {
                 val (notificationsAllowed, allowNotifications) = com.lectra.app.ui.notifications.rememberNotificationPermission()
                 val courses = catalog.snapshot.courses
                 // The Notification Center shows the active institution's entries, of its current Blackboard account.
-                val notificationAccount = calendar.data?.owner ?: catalog.accountKey
+                val currentCalendar = calendar.data?.takeIf { it.institutionId == active.id &&
+                    (!AccountKey.isKnown(catalogAccount) || it.owner == catalogAccount) }
+                val notificationAccount = currentCalendar?.owner
+                var pendingExternalClass by remember(active.id, notificationAccount) { mutableStateOf<String?>(null) }
                 val now = com.lectra.app.ui.liveclass.rememberNow()
                 // A target of the Notification Center or of a tapped notification.
                 val openTarget = { target: com.lectra.app.notifications.TargetKind, ref: String?, join: Boolean ->
@@ -313,7 +325,7 @@ class MainActivity : ComponentActivity() {
                         com.lectra.app.notifications.TargetKind.SIGN_IN -> openBrowser(active.homeUrl)
                         com.lectra.app.notifications.TargetKind.CALENDAR_EVENT -> {
                             tab = AppTab.CALENDAR
-                            val data = calendar.data
+                            val data = currentCalendar
                             val event = ref?.let { id -> data?.activeEvents?.firstOrNull { it.id == id } }
                             // "Join class" from a reminder: only a real target, resolved again now.
                             val joinTarget = if (join && event != null && data != null) {
@@ -323,7 +335,7 @@ class MainActivity : ComponentActivity() {
                             }
                             when (joinTarget) {
                                 is com.lectra.app.liveclass.JoinTarget.ClassLink ->
-                                    if (joinTarget.opensInLectra) openBrowser(joinTarget.url) else openExternal(joinTarget.url)
+                                    if (joinTarget.opensInLectra) openBrowser(joinTarget.url) else pendingExternalClass = joinTarget.url
                                 is com.lectra.app.liveclass.JoinTarget.BlackboardCourse -> openBrowser(joinTarget.url)
                                 else -> openEventId = ref
                             }
@@ -331,12 +343,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 val tapped by notificationRequests.collectAsStateWithLifecycle()
-                LaunchedEffect(tapped, calendar.data != null) {
+                LaunchedEffect(tapped, active.id, notificationAccount) {
                     val request = tapped ?: return@LaunchedEffect
-                    // A class from a notification waits until the calendar is loaded.
-                    if (request.target == com.lectra.app.notifications.TargetKind.CALENDAR_EVENT && calendar.data == null) return@LaunchedEffect
-                    notificationRequests.value = null
-                    openTarget(request.target, request.ref, request.join)
+                    // Wait until the active institution and account have loaded as a pair.
+                    if (notificationAccount == null) return@LaunchedEffect
+                    val entry = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        Notifier.load(applicationContext).pruned(System.currentTimeMillis())
+                            .openEntry(request.id, request.join, active.id, notificationAccount)
+                    }
+                    if (entry != null) {
+                        val verified = !request.join || !AccountKey.isKnown(notificationAccount) || notificationAccount == "local" ||
+                            com.lectra.app.catalog.OffscreenModuleRead.verify(applicationContext, active, notificationAccount)
+                        if (verified) {
+                            openTarget(entry.target, entry.targetRef, request.join)
+                            Notifier.markRead(applicationContext, entry.id)
+                        } else {
+                            Toast.makeText(this@MainActivity, "Check your Blackboard account in Lectra before joining.", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                    if (notificationRequests.value == request) notificationRequests.value = null
+                }
+                pendingExternalClass?.let { url ->
+                    com.lectra.app.ui.liveclass.ExternalLinkDialog(
+                        url,
+                        onOpen = { pendingExternalClass = null; openExternal(url) },
+                        onDismiss = { pendingExternalClass = null },
+                    )
                 }
                 val signedOut = {
                     sessionProbe.stop()
@@ -626,21 +658,11 @@ class MainActivity : ComponentActivity() {
         handleNotification(intent)
     }
 
-    /** A tap on one of Lectra's notifications: its target is read from Lectra's own extras and validated. */
+    /** Notification taps enter through our non-exported activity alias. */
     private fun handleNotification(intent: Intent?) {
-        val id = intent?.getStringExtra(EXTRA_NOTIFICATION_ID) ?: return
-        val target = com.lectra.app.notifications.TargetKind.entries.firstOrNull { it.name == intent.getStringExtra(EXTRA_NOTIFICATION_TARGET) }
-        val ref = intent.getStringExtra(EXTRA_NOTIFICATION_REF)?.takeIf { it.length <= 64 && it.all { c -> c.isLetterOrDigit() || c == '-' || c == '_' } }
-        val join = intent.getBooleanExtra(EXTRA_NOTIFICATION_JOIN, false)
-        listOf(EXTRA_NOTIFICATION_ID, EXTRA_NOTIFICATION_TARGET, EXTRA_NOTIFICATION_REF, EXTRA_NOTIFICATION_JOIN).forEach(intent::removeExtra)
-        if (target == null || id.length > 64) return
-        // MainActivity is exported: only a notification Lectra really delivered is acted on.
-        lifecycleScope.launch {
-            val log = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { com.lectra.app.notifications.Notifier.load(applicationContext) }
-            if (!log.wasDelivered(id)) return@launch
-            com.lectra.app.notifications.Notifier.markRead(applicationContext, id)
-            notificationRequests.value = NotificationOpen(target, ref, join)
-        }
+        val tap = NotificationTap.decode(intent?.component?.className, intent?.dataString) ?: return
+        intent?.data = null
+        notificationRequests.value = tap
     }
 
     /** Opens a class address in the student's browser (https only; validated again). */
@@ -753,15 +775,8 @@ class MainActivity : ComponentActivity() {
 
         const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
         const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
-        const val EXTRA_NOTIFICATION_ID = "com.lectra.app.extra.NOTIFICATION_ID"
-        const val EXTRA_NOTIFICATION_TARGET = "com.lectra.app.extra.NOTIFICATION_TARGET"
-        const val EXTRA_NOTIFICATION_REF = "com.lectra.app.extra.NOTIFICATION_REF"
-        const val EXTRA_NOTIFICATION_JOIN = "com.lectra.app.extra.NOTIFICATION_JOIN"
     }
 }
-
-/** What a tapped notification asks to show. */
-private data class NotificationOpen(val target: com.lectra.app.notifications.TargetKind, val ref: String?, val join: Boolean)
 
 /** Whether the Responsible Use Agreement was read from storage yet. */
 private sealed interface AgreementGate {

@@ -3,6 +3,9 @@ package com.lectra.app.notifications
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 
 /** What a notification opens in Lectra. */
@@ -24,6 +27,9 @@ data class NotificationEntry(
     val target: TargetKind = TargetKind.HOME,
     /** Calendar event ID, job ID or course ID, depending on [target]. Never a URL. */
     val targetRef: String? = null,
+    val joinAction: Boolean = false,
+    val opensFromAndroid: Boolean = false,
+    val scopeRecorded: Boolean = false,
 )
 
 /** The Notification Center's content: entries, and the keys already delivered (kept when entries are cleared). */
@@ -41,8 +47,16 @@ data class NotificationLog(
     fun visible(institutionId: String?, account: String? = null): List<NotificationEntry> =
         entries.filter { it.isVisible(institutionId, account) }.sortedByDescending { it.createdAt }
 
-    private fun NotificationEntry.isVisible(institution: String?, account: String?): Boolean =
-        this.institutionId == null || (this.institutionId == institution && (this.account == null || this.account == account))
+    fun openEntry(id: String, join: Boolean, institutionId: String, account: String?): NotificationEntry? =
+        entries.firstOrNull {
+            it.id == id && it.opensFromAndroid && (!join || it.joinAction) && it.isVisible(institutionId, account)
+        }
+
+    private fun NotificationEntry.isVisible(institution: String?, account: String?): Boolean {
+        // Before scope was recorded, processing entries could contain Blackboard titles with no owner.
+        if (!scopeRecorded && category in PROCESSING_RESULTS && institutionId == null) return false
+        return (institutionId == null || institutionId == institution) && (this.account == null || this.account == account)
+    }
 
     fun wasDelivered(id: String): Boolean = id in delivered
 
@@ -55,6 +69,10 @@ data class NotificationLog(
         if (wasDelivered(entry.id)) return null
         return copy(entries = listOf(entry) + entries, delivered = delivered + (entry.id to now)).pruned(now)
     }
+
+    /** Reserves a key for an Android-only result. */
+    fun claim(id: String, now: Long): NotificationLog? =
+        if (wasDelivered(id)) null else copy(delivered = delivered + (id to now)).pruned(now)
 
     fun markRead(id: String): NotificationLog = copy(entries = entries.map { if (it.id == id) it.copy(read = true) else it })
 
@@ -77,6 +95,7 @@ data class NotificationLog(
         const val MAX_ENTRIES = 200
         const val MAX_KEYS = 2000
         const val MAX_AGE_MS = 60L * 24 * 60 * 60 * 1000
+        private val PROCESSING_RESULTS = setOf(NotificationCategory.PROCESSING_COMPLETED, NotificationCategory.PROCESSING_FAILED)
     }
 }
 
@@ -87,8 +106,6 @@ object NotificationKeys {
         return digest.take(12).joinToString("") { "%02x".format(it) }
     }
 
-    /** Android notification ID for a key: stable, never the processing notifications' (1001, 1002). */
-    fun androidId(key: String): Int = 10_000 + (key.hashCode() and 0x3fffffff) % 1_000_000_000
 }
 
 /** JSON encoding of the center (one file). Malformed entries are skipped. */
@@ -110,6 +127,9 @@ object NotificationCodec {
                     e.account?.let { put("account", it) }
                     put("target", e.target.name)
                     e.targetRef?.let { put("targetRef", it) }
+                    if (e.joinAction) put("joinAction", true)
+                    if (e.opensFromAndroid) put("opensFromAndroid", true)
+                    if (e.scopeRecorded) put("scopeRecorded", true)
                 })
             }
         })
@@ -133,6 +153,9 @@ object NotificationCodec {
                         account = if (o.has("account")) o.getString("account").also { require(it.matches(ACCOUNT)) } else null,
                         target = TargetKind.valueOf(o.getString("target")),
                         targetRef = if (o.has("targetRef")) o.getString("targetRef").takeIf { it.matches(REF) } else null,
+                        joinAction = o.optBoolean("joinAction"),
+                        opensFromAndroid = o.optBoolean("opensFromAndroid"),
+                        scopeRecorded = o.optBoolean("scopeRecorded"),
                     )
                 }.getOrNull()
             }
@@ -168,10 +191,7 @@ class NotificationCenterFile(private val file: File) {
             out.write(NotificationCodec.encode(updated).toString().toByteArray(Charsets.UTF_8))
             out.fd.sync()
         }
-        if (!tmp.renameTo(file)) {
-            file.delete()
-            tmp.renameTo(file)
-        }
+        Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
         updated
     }
 

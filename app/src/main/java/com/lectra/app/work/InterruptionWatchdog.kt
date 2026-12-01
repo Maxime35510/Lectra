@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import com.lectra.app.media.MediaPipeline
+import com.lectra.app.notifications.tryPublish
 
 /**
  * Tells the user when the phone killed Lectra in the middle of a job.
@@ -55,22 +56,32 @@ class InterruptionReceiver : BroadcastReceiver() {
                 val checkpoint = runCatching { MediaPipeline(app).resumableJobs().firstOrNull() }.getOrNull()
                 if (checkpoint != null) {
                     // Recorded in the Notification Center once per job and checkpoint, shown when allowed.
-                    val shown = kotlinx.coroutines.runBlocking {
-                        com.lectra.app.notifications.Notifier.post(
-                            app,
-                            com.lectra.app.notifications.NotificationRequest(
-                                key = com.lectra.app.notifications.NotificationKeys.of("interrupted", checkpoint.jobId, checkpoint.transcriptNextSample, checkpoint.completed),
-                                category = com.lectra.app.notifications.NotificationCategory.PROCESSING_FAILED,
-                                title = "Processing interrupted",
-                                text = ProcessingNotifications.interruptedText(checkpoint.title, checkpoint.transcriptProgress),
-                                target = com.lectra.app.notifications.TargetKind.DOWNLOADS,
-                            ),
-                            show = false,
+                    kotlinx.coroutines.runBlocking {
+                        val record = tryPublish { JobRepository.get(app).get(checkpoint.jobId) } ?: return@runBlocking
+                        postResultOnce(
+                            claim = {
+                                com.lectra.app.notifications.Notifier.post(
+                                    app,
+                                    com.lectra.app.notifications.NotificationRequest(
+                                        key = com.lectra.app.notifications.NotificationKeys.of("interrupted", checkpoint.jobId, checkpoint.transcriptNextSample, checkpoint.completed),
+                                        category = com.lectra.app.notifications.NotificationCategory.PROCESSING_FAILED,
+                                        title = "Processing interrupted",
+                                        text = ProcessingNotifications.interruptedText(checkpoint.title, checkpoint.transcriptProgress),
+                                        institutionId = record.institutionId,
+                                        account = ProcessingNotifications.processingAccount(record),
+                                        target = com.lectra.app.notifications.TargetKind.DOWNLOADS,
+                                        targetRef = record.id,
+                                    ),
+                                    show = false,
+                                )
+                            },
+                            show = {
+                                if (ProcessingService.canNotify(app)) {
+                                    ProcessingNotifications.createChannels(app)
+                                    ProcessingNotifications.showInterrupted(app, checkpoint)
+                                }
+                            },
                         )
-                    }
-                    if (shown && ProcessingService.canNotify(app)) {
-                        ProcessingNotifications.createChannels(app)
-                        ProcessingNotifications.showInterrupted(app, checkpoint)
                     }
                 }
             } finally {

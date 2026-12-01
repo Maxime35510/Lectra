@@ -40,7 +40,7 @@ object ReminderPlanner {
             if (!start.isAfter(now) || start.isAfter(until)) return@flatMap emptyList()
             val all = delays.sortedDescending().map { delay ->
                 PlannedReminder(
-                    key = NotificationKeys.of("reminder", data.institutionId, event.id, start.epochSecond, delay),
+                    key = key(data.institutionId, data.owner, event.id, start.epochSecond, delay),
                     institutionId = data.institutionId,
                     owner = data.owner,
                     eventId = event.id,
@@ -59,11 +59,24 @@ object ReminderPlanner {
      * still exists at the same time and has not started. Android may run the
      * job late; a reminder after the start is dropped.
      */
-    fun stillValid(reminder: PlannedReminderRef, event: CalendarEvent?, now: Instant): Boolean {
+    fun stillValid(reminder: PlannedReminderRef, event: CalendarEvent?, now: Instant, owner: String, settings: NotificationSettings): Boolean {
+        if (reminder.owner != owner || !settings.isOn(NotificationCategory.UPCOMING_CLASS) || reminder.delayMinutes !in settings.reminderDelays) return false
         if (event == null) return false
         val start = event.details.startsAt?.toInstant() ?: return false
-        return start.epochSecond == reminder.startEpochSecond && now.isBefore(start)
+        return start.epochSecond == reminder.startEpochSecond && now.isBefore(start) &&
+            !now.isBefore(start.minus(Duration.ofMinutes(reminder.delayMinutes.toLong()))) &&
+            reminder.key == key(reminder.institutionId, owner, event.id, start.epochSecond, reminder.delayMinutes)
     }
+
+    fun wasDelivered(log: NotificationLog, reminder: PlannedReminder): Boolean {
+        if (log.wasDelivered(reminder.key)) return true
+        val oldKey = NotificationKeys.of("reminder", reminder.institutionId, reminder.eventId, reminder.startsAt.epochSecond, reminder.delayMinutes)
+        return log.entries.any { it.id == oldKey && it.institutionId == reminder.institutionId &&
+            (it.account ?: "local") == reminder.owner }
+    }
+
+    private fun key(institutionId: String, owner: String, eventId: String, startsAt: Long, delay: Int) =
+        NotificationKeys.of("reminder", institutionId, owner, eventId, startsAt, delay)
 
     private val TIME = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
 
@@ -90,4 +103,6 @@ object ReminderPlanner {
 }
 
 /** What a reminder job carries (no content: IDs and times only). */
-data class PlannedReminderRef(val key: String, val institutionId: String, val owner: String, val eventId: String, val startEpochSecond: Long)
+data class PlannedReminderRef(val key: String, val institutionId: String, val owner: String, val eventId: String, val startEpochSecond: Long, val delayMinutes: Int)
+
+internal fun PlannedReminder.ref() = PlannedReminderRef(key, institutionId, owner, eventId, startsAt.epochSecond, delayMinutes)

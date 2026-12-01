@@ -70,13 +70,15 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
     private var institution: Institution? = null
     private var store: CalendarStore? = null
     private var importJob: Job? = null
+    private var binding: Job? = null
 
     /** All calendar file operations run one at a time, off the main thread. */
     private val storeDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     /** Shows the calendar of [active] for the Blackboard account [accountKey] (or the last identified one). */
     fun bind(active: Institution, accountKey: String?) {
-        viewModelScope.launch {
+        binding?.cancel()
+        binding = viewModelScope.launch {
             val context = getApplication<Application>()
             val owner = withContext(Dispatchers.IO) {
                 accountKey?.takeIf(AccountKey::isKnown)
@@ -85,7 +87,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             }
             val current = _state.value.data
             if (institution?.id == active.id && current?.owner == owner) return@launch
-            if (institution?.id != active.id) cancelImport()
+            cancelImport()
             institution = active
             val newStore = CalendarStore(File(InstitutionManager.institutionDir(context, active.id), "calendar"))
             store = newStore
@@ -93,6 +95,7 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
             val data = withContext(storeDispatcher) { newStore.loadAdopting(active.id, owner) }
             if (store !== newStore) return@launch
             _state.update { it.copy(data = data) }
+            CalendarChanges.notifyChanged()
         }
     }
 
@@ -221,16 +224,12 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             CalendarChanges.notifyChanged()
-            val plan0 = preview.plan
-            // A newer timetable that changed classes is recorded in the Notification Center.
-            if (!plan0.isFirstImport && !plan0.upToDate && (plan0.added.isNotEmpty() || plan0.changed.isNotEmpty() || plan0.removed.isNotEmpty())) {
-                CalendarChanges.timetableChanged(getApplication(), institution, current.owner, revisionId, plan0.added.size, plan0.changed.size, plan0.removed.size)
-            }
             val first = preview.plan.parsed.events.minOfOrNull { it.details.date }
             val today = LocalDate.now()
             val focus = if (first != null && today.isBefore(first)) first else today
             val plan = preview.plan
             _state.update {
+                if (store !== target) return@update it
                 it.copy(
                     data = updated,
                     import = ImportState.Idle,
@@ -242,6 +241,10 @@ class CalendarViewModel(application: Application) : AndroidViewModel(application
                         else -> "Timetable updated: ${plan.added.size} new, ${plan.changed.size} changed, ${plan.removed.size} removed."
                     },
                 )
+            }
+            // Publish only after committing both the timetable and the successful screen state.
+            if (!plan.isFirstImport && !plan.upToDate && (plan.added.isNotEmpty() || plan.changed.isNotEmpty() || plan.removed.isNotEmpty())) {
+                CalendarChanges.timetableChanged(getApplication(), current.institutionId, current.owner, revisionId, plan.added.size, plan.changed.size, plan.removed.size)
             }
         }
     }

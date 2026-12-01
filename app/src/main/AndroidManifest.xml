@@ -70,6 +70,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Only Lectra's immutable notification PendingIntents use this entry point. -->
+        <activity-alias
+            android:name=".NotificationEntryPoint"
+            android:exported="false"
+            android:targetActivity=".MainActivity" />
+
         <!-- mediaProcessing on Android 15+, dataSync on older versions. -->
         <service
             android:name=".work.ProcessingService"

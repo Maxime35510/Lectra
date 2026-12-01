@@ -55,11 +55,12 @@ class JoinClassTest {
 
     @Test
     fun acceptsHttpsLinksAndDropsTheFragment() {
-        val r = ClassLinks.validate("  https://Teams.Example.COM/l/meetup-join/19%3ameeting_x/0?context=%7b%22Tid%22%3a%221%22%7d#frag ")
+        val r = ClassLinks.validate("  https://Meet.Example.COM/#frag ")
         r as ClassLinks.Result.Valid
-        assertEquals("https://teams.example.com/l/meetup-join/19%3ameeting_x/0?context=%7b%22Tid%22%3a%221%22%7d", r.url)
-        assertEquals("teams.example.com", r.host)
-        assertEquals("https://au.bbcollab.com/guest/0123456789abcdef", ClassLinks.normalize("https://au.bbcollab.com/guest/0123456789abcdef"))
+        assertEquals("https://meet.example.com/", r.url)
+        assertEquals("meet.example.com", r.host)
+        assertEquals("https://zoom.us/j/123456789", ClassLinks.normalize("https://zoom.us/j/123456789"))
+        assertEquals("https://teams.microsoft.com/meet/123456789", ClassLinks.normalize("https://teams.microsoft.com/meet/123456789"))
     }
 
     @Test
@@ -83,12 +84,54 @@ class JoinClassTest {
             "https://meet.example.com/x?a=1&passcode=2",
             "https://meet.example.com/x?api%5Fkey=2",
         ).forEach { assertTrue(it, ClassLinks.validate(it) is ClassLinks.Result.Invalid) }
-        assertNull(ClassLinks.credentialParameter("context=1&lang=en"))
         val message = (ClassLinks.validate("https://zoom.example.com/j/1?pwd=x") as ClassLinks.Result.Invalid).message
         assertFalse("the value is never echoed", message.contains("=x"))
     }
 
     // --- Course matching -------------------------------------------------------------------
+
+    @Test
+    fun legacyAndNewCalendarsDropCredentialBearingPathsAndParameters() {
+        val invitation = "test-only-private-invitation"
+        val unsafe = listOf(
+            "https://meet.example.com/meeting/$invitation",
+            "https://meet.example.com/?otherwiseInnocent=$invitation",
+            "https://au.bbcollab.com/guest/$invitation",
+            "https://zoom.us/j/123456789?pwd=$invitation",
+            "https://zoom.us/j/123456789/$invitation",
+            "https://zoom.us.example.com/j/123456789",
+            "https://0x7f.0.0.0x1/",
+        )
+        unsafe.forEach { assertNull(ClassLinks.normalize(it)) }
+
+        val safe = "https://meet.example.com/"
+        val origin = ClassUrl.Origin.ENTERED_BY_STUDENT
+        val event = data.events.first()
+        val linked = data.withModuleLink(ModuleLink("901XY", courseId = "_101_1", classUrl = ClassUrl(safe, origin)))
+            .copy(events = listOf(event.copy(links = event.links.copy(courseId = "_101_1", classUrl = ClassUrl(safe, origin)))))
+        val json = CalendarCodec.encode(linked).put("legacyUnknownField", "preserved")
+        json.getJSONArray("moduleLinks").getJSONObject(0).put("classUrl", unsafe.first())
+        json.getJSONArray("events").getJSONObject(0).getJSONObject("links").put("classUrl", unsafe[1])
+        val root = java.nio.file.Files.createTempDirectory("lectra-legacy-class-urls").toFile()
+        try {
+            val file = java.io.File(root, "${linked.owner}.json").apply { writeText(json.toString()) }
+            val decoded = com.lectra.app.calendar.store.CalendarStore(root).load(linked.institutionId, linked.owner)
+            assertNull(decoded.moduleLinks.single().classUrl)
+            assertNull(decoded.events.single().links.classUrl)
+            assertEquals("_101_1", decoded.moduleLinks.single().courseId)
+            assertEquals("_101_1", decoded.events.single().links.courseId)
+            assertFalse(file.readText().contains(invitation))
+            assertEquals("preserved", JSONObject(file.readText()).getString("legacyUnknownField"))
+            val forbidden = ClassUrl(unsafe.first(), origin)
+            val encoded = CalendarCodec.encode(linked.copy(
+                events = linked.events.map { it.copy(links = it.links.copy(classUrl = forbidden)) },
+                moduleLinks = linked.moduleLinks.map { it.copy(classUrl = forbidden) },
+            ))
+            assertFalse(encoded.toString().contains(invitation))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
 
     private val courses = listOf(
         BlackboardCourse("_101_1", "CU T999 PSB901XY Example Module FT"),
@@ -176,10 +219,10 @@ class JoinClassTest {
         // A suggestion is usable before it is confirmed (it is the student's own course).
         assertEquals(course, LiveClasses.joinTarget(b, data, psb, suggestedCourseId = "_101_1"))
 
-        val external = data.withModuleLink(ModuleLink("901XY", courseId = "_101_1", classUrl = ClassUrl("https://meet.example.com/x", ClassUrl.Origin.ENTERED_BY_STUDENT)))
+        val external = data.withModuleLink(ModuleLink("901XY", courseId = "_101_1", classUrl = ClassUrl("https://meet.example.com/", ClassUrl.Origin.ENTERED_BY_STUDENT)))
         val link = LiveClasses.joinTarget(b, external, psb) as JoinTarget.ClassLink
         assertFalse("another site opens in the browser", link.opensInLectra)
-        val collab = data.withModuleLink(ModuleLink("901XY", classUrl = ClassUrl("https://au.bbcollab.com/guest/0123456789abcdef", ClassUrl.Origin.ENTERED_BY_STUDENT)))
+        val collab = data.withModuleLink(ModuleLink("901XY", classUrl = ClassUrl("https://au.bbcollab.com/", ClassUrl.Origin.ENTERED_BY_STUDENT)))
         assertTrue("the institution's Collaborate opens in Lectra", (LiveClasses.joinTarget(b, collab, psb) as JoinTarget.ClassLink).opensInLectra)
         // Another institution's policy never opens PSB's pages in Lectra.
         val other = TestInstitutions.CONTOSO
@@ -194,7 +237,7 @@ class JoinClassTest {
     @Test
     fun moduleLinksSurviveStorageAndAreValidatedOnReading() {
         val linked = data.withModuleLink(
-            ModuleLink("901XY", courseId = "_101_1", courseName = "CU T999 PSB901XY Example Module FT", classUrl = ClassUrl("https://meet.example.com/x", ClassUrl.Origin.ENTERED_BY_STUDENT), updatedAt = 5),
+            ModuleLink("901XY", courseId = "_101_1", courseName = "CU T999 PSB901XY Example Module FT", classUrl = ClassUrl("https://meet.example.com/", ClassUrl.Origin.ENTERED_BY_STUDENT), updatedAt = 5),
         )
         val json = CalendarCodec.encode(linked)
         assertEquals(linked.moduleLinks, CalendarCodec.decode(JSONObject(json.toString()))!!.moduleLinks)

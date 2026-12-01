@@ -796,8 +796,9 @@ private fun parseCourses(view: WebView, policy: BlackboardWebPolicy, model: Blac
                 model.error()
             } else {
                 // The signed-in user's ID only separates accounts: it is hashed, never stored.
-                view.evaluateJavascript(ACCOUNT_SCRIPT) { identity ->
-                    model.coursesLoaded(policy.institution.id, courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
+                view.evaluateJavascript(com.lectra.app.catalog.BlackboardIdentity.SCRIPT) { identity ->
+                    if (!policy.isLearnPath(view.url, "/ultra/course")) return@evaluateJavascript
+                    model.coursesLoaded(policy.institution.id, courses, com.lectra.app.catalog.BlackboardIdentity.read(identity))
                     then()
                 }
             }
@@ -964,17 +965,6 @@ private val COURSES_SCRIPT = """
       id: card.getAttribute('data-course-id') || '',
       name: (card.querySelector('a.course-title')?.innerText || '').replace(/\s+/g, ' ').trim()
     }))))()
-""".trimIndent()
-
-/**
- * Blackboard's internal user ID (for example "_12345_1") from the page's own
- * initial context, used only to keep accounts apart: it is hashed at once and
- * never stored. No other field is read. (The side menu that shows the user's
- * name is not rendered at phone width, measured on the owner's phone.)
- */
-private val ACCOUNT_SCRIPT = """
-    (() => { const id = window.__initialContext && window.__initialContext.user && window.__initialContext.user.id;
-      return (typeof id === 'string' && /^_[0-9]+_[0-9]+${'$'}/.test(id)) ? id : ''; })()
 """.trimIndent()
 
 

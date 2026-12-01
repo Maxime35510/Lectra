@@ -20,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.lectra.app.notifications.ClassReminders
 import com.lectra.app.notifications.NotificationCategory
 import com.lectra.app.notifications.NotificationSettings
 import com.lectra.app.notifications.NotificationSettingsStore
@@ -45,7 +44,6 @@ fun NotificationSettingsSection(notificationsAllowed: Boolean, onAllowNotificati
     val scope = rememberCoroutineScope()
     fun change(block: suspend () -> Unit) = scope.launch {
         block()
-        ClassReminders.reschedule(context)
     }
 
     if (!notificationsAllowed) {
@@ -111,9 +109,9 @@ private fun ExactAlarmHint() {
         }
     }
     if (allowed || android.os.Build.VERSION.SDK_INT < 31) {
-        HintText("Reminders are on time, also while the phone is locked.")
+        HintText("Exact alarms improve timing. Android may delay reminders that are close together while the phone is in deep sleep.")
     } else {
-        HintText("Without Android's \"Alarms & reminders\" access, a reminder may arrive up to an hour late while the phone is idle.", MaterialTheme.colorScheme.error)
+        HintText("Without Android's \"Alarms & reminders\" access, reminders can arrive late, especially while the phone is idle.", MaterialTheme.colorScheme.error)
         androidx.compose.material3.TextButton(onClick = {
             runCatching {
                 context.startActivity(

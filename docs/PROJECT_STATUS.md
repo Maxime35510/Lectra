@@ -1,35 +1,35 @@
 # Project status — 1 December 2026
 
-## Current work: Lectra v1 — Join class and Notifications — implemented, awaiting the owner's review
+## Current work: Lectra v1 — Join class and Notifications — independent review follow-up
 
 Requested by the owner on 30 November 2026 as the last major features of
 Lectra v1 (branch `v1-join-class-notifications`). Details, decisions,
-security review and evidence: [PHASE_V1.md](PHASE_V1.md). The PR is not
-merged without the owner's approval.
+security review and evidence: [PHASE_V1.md](PHASE_V1.md). The independent
+review fixes and final verification evidence are in
+[PHASE_V1_REVIEW.md](PHASE_V1_REVIEW.md). The owner will decide when to merge.
 
 | Item | Status | Evidence |
 |---|---|---|
 | Next class on Home, Calendar and Courses | Implemented, tested on the phone | PHASE_V1.md §6 |
 | Module ↔ Blackboard course link (suggested from the catalog, confirmed by the student) | Implemented, tested on the phone (real catalog) | *Suggested: matched by module code* → *Linked by you* |
-| Class link typed by the student (https only, no credentials) | Implemented, unit-tested, tested on the phone | Zoom `pwd=` and `http://` refused |
+| Class link typed by the student (permanent HTTPS link) | Implemented, unit-tested, tested on the phone | Zoom `pwd=` and `http://` refused |
 | Join class (institution pages in Lectra, other sites in the browser) | Implemented, tested on the phone | Course page opened signed in; nothing joined |
 | Statuses: *Scheduled* from the timetable | Implemented | Collaborate's *Join open* / *Ended*: **Requires investigation** (PSB uses the course room; not observable before the 8 Dec online class); not shown, not simulated |
 | Notification Center (bell on Home, unread count), five tabs unchanged | Implemented, tested on the phone | |
 | Class reminders (choice of delays), exact with *Alarms & reminders* | Implemented, tested on the phone | Deep Doze, app killed, screen locked: shown 0.6 s after due time |
-| New recording available (Courses, background check after linked classes) | Implemented, tested on the phone | Background read while locked; notified once |
+| New recording available (Courses, background check after linked classes) | Implemented, tested on the phone | Earlier PSB test while locked; account verification and delay tests in the review follow-up |
 | Processing completed / failed, timetable changes | Implemented, unit-tested | Not exercised on the phone in this phase |
 | Online class available, new Blackboard announcement | **Deferred** (not shown in the app) | No observable source yet (PHASE_V1.md §5) |
-| Expired Blackboard session | Implemented, tested on the phone | One center entry a day, no alert, no retry |
+| Expired Blackboard session | Implemented, tested on the phone | One center entry a day per account, no Android alert |
 | Sound and vibration, Join from the notification, permission refused, classes moved or removed, exact-alarm access withdrawn, institution isolation | Tested on the phone (1 Dec) | PHASE_V1.md §6, second round |
 | Reminders after a reboot | Implemented; **limited on HONOR** | HONOR did not start Lectra after the reboot: reminders re-planned when Lectra opened; Settings says so |
-| Unit tests, lint, Debug and Release builds | Pass | 359 tests, 0 failures; no Debug component in Release |
+| Unit tests, lint, Debug and Release builds | Pass | See the independent review follow-up for the current results |
 
 New permissions: `SCHEDULE_EXACT_ALARM` (special access the student turns
 on; measured need) and `RECEIVE_BOOT_COMPLETED`; new dependency WorkManager
 2.12.0 (DEPENDENCIES.md).
 
-**Next (owner, 1 Dec 2026):** final audit, performance and portfolio, after
-this PR is reviewed.
+**Next:** owner decision on PR #12 after the review fixes and GitHub checks.
 
 ## Previous work: Intelligent Student Calendar, milestone 1 (Phase 8) — done and merged
 

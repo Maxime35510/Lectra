@@ -20,7 +20,18 @@ import com.lectra.app.R
 import com.lectra.app.media.JobCheckpoint
 import com.lectra.app.media.MediaFormatting
 import com.lectra.app.media.MediaOutput
+import com.lectra.app.notifications.NotificationCategory
+import com.lectra.app.notifications.NotificationKeys
+import com.lectra.app.notifications.NotificationRequest
+import com.lectra.app.notifications.NotificationSettingsStore
+import com.lectra.app.notifications.Notifier
+import com.lectra.app.notifications.TargetKind
+import com.lectra.app.notifications.tryPublish
 import kotlin.math.roundToInt
+
+internal inline fun postResultOnce(claim: () -> Boolean, show: () -> Unit) {
+    tryPublish { if (claim()) show() }
+}
 
 /**
  * Local notifications for background processing. The progress channel and the
@@ -101,6 +112,7 @@ object ProcessingNotifications {
         val details = progressDetails(state, System.currentTimeMillis())
         return NotificationCompat.Builder(context, CHANNEL_PROGRESS)
             .setSmallIcon(R.drawable.ic_notification)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentTitle(state.title.ifBlank { "Lectra" })
             .setContentText(first)
             .setStyle(NotificationCompat.BigTextStyle().bigText((listOf(first) + details).joinToString("\n")))
@@ -121,29 +133,37 @@ object ProcessingNotifications {
      * and needing the student), then shown by Android when its category is on
      * and notifications are allowed. The same run is never recorded twice.
      */
-    suspend fun finished(context: Context, state: JobState, sound: Boolean) {
-        val category = finishedCategory(state)
-        val (title, text) = finishedText(state)
-        val settings = com.lectra.app.notifications.NotificationSettingsStore(context).current()
-        if (category != null) {
-            com.lectra.app.notifications.Notifier.post(
-                context,
-                com.lectra.app.notifications.NotificationRequest(
-                    key = com.lectra.app.notifications.NotificationKeys.of("job", state.jobId, state.startedAtMs, state.outcome, state.uploadStatus),
-                    category = category,
-                    title = title,
-                    text = text,
-                    target = com.lectra.app.notifications.TargetKind.DOWNLOADS,
-                    targetRef = state.jobId?.takeIf { it.length <= 64 },
-                ),
-                // Shown below with its actions, on the existing results channels.
-                show = false,
-            )
-        }
-        // Waiting for Wi-Fi and cancellations follow the "Processing completed" switch.
-        val shownCategory = category ?: com.lectra.app.notifications.NotificationCategory.PROCESSING_COMPLETED
-        if (settings.isOn(shownCategory) && com.lectra.app.notifications.Notifier.canNotify(context)) showFinished(context, state, sound)
+    suspend fun finished(context: Context, record: JobRecord, state: JobState, sound: Boolean) {
+        val request = finishedRequest(record, state)
+        postResultOnce(
+            claim = {
+                if (finishedCategory(state) != null) {
+                    Notifier.post(context, request, show = false)
+                } else {
+                    // Waiting for Wi-Fi and cancellations follow the "Processing completed" switch.
+                    NotificationSettingsStore(context).current().isOn(request.category) && Notifier.claim(context, request.key)
+                }
+            },
+            show = { if (Notifier.canNotify(context)) showFinished(context, state, sound) },
+        )
     }
+
+    internal fun finishedRequest(record: JobRecord, state: JobState): NotificationRequest {
+        val (title, text) = finishedText(state)
+        return NotificationRequest(
+            key = NotificationKeys.of("job", record.id, state.startedAtMs, state.outcome, state.uploadStatus),
+            category = finishedCategory(state) ?: NotificationCategory.PROCESSING_COMPLETED,
+            title = title,
+            text = text,
+            institutionId = record.institutionId,
+            account = processingAccount(record),
+            target = TargetKind.DOWNLOADS,
+            targetRef = record.id,
+        )
+    }
+
+    internal fun processingAccount(record: JobRecord): String? =
+        record.accountKey ?: com.lectra.app.catalog.AccountKey.UNKNOWN.takeIf { record.institutionId != null }
 
     /** Notification Center category of a finished job, or null for one that needs no entry (cancelled, waiting for Wi-Fi). Unit-tested. */
     fun finishedCategory(state: JobState): com.lectra.app.notifications.NotificationCategory? {
@@ -218,6 +238,7 @@ object ProcessingNotifications {
         val upload = state.uploadStatus
         val builder = NotificationCompat.Builder(context, if (sound) CHANNEL_RESULT_SOUND else CHANNEL_RESULT)
             .setSmallIcon(R.drawable.ic_notification)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
@@ -256,6 +277,7 @@ object ProcessingNotifications {
             context,
             NotificationCompat.Builder(context, CHANNEL_RESULT)
                 .setSmallIcon(R.drawable.ic_notification)
+                .setVisibility(NotificationCompat.VISIBILITY_SECRET)
                 .setContentTitle("Processing interrupted")
                 .setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text))

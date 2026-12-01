@@ -192,7 +192,7 @@ private fun JoinButtons(target: JoinTarget, actions: JoinActions, compact: Boole
 }
 
 @Composable
-private fun ExternalLinkDialog(url: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
+internal fun ExternalLinkDialog(url: String, onOpen: () -> Unit, onDismiss: () -> Unit) {
     val host = runCatching { java.net.URI(url).host }.getOrNull() ?: url
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -371,7 +371,7 @@ private fun CoursePickerDialog(courses: List<BlackboardCourse>, selected: String
 
 @Composable
 private fun ClassLinkDialog(initial: String, moduleCode: String?, canRemove: Boolean, onSave: (String?) -> String?, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf(initial) }
+    var text by remember(initial) { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -379,7 +379,7 @@ private fun ClassLinkDialog(initial: String, moduleCode: String?, canRemove: Boo
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Paste the official link of the class, as your institution or lecturer gave it (https only)." +
+                    "Paste a permanent HTTPS link. For a private invitation or a link with a passcode, join from Blackboard." +
                         (moduleCode?.let { " It is used for every class of $it." } ?: ""),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

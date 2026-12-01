@@ -1,6 +1,7 @@
 package com.lectra.app.notifications
 
 import android.Manifest
+import android.content.ComponentName
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -11,13 +12,16 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.lectra.app.MainActivity
+import androidx.core.net.toUri
 import com.lectra.app.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.File
 
 /** One thing to notify. [key] identifies it for good: the same key is never notified twice. */
@@ -43,6 +47,7 @@ data class NotificationRequest(
  */
 object Notifier {
     private val _log = MutableStateFlow(NotificationLog())
+    private val logLock = Mutex()
 
     /** The Notification Center, for the screens (updated by every change in this process). */
     val log: StateFlow<NotificationLog> = _log.asStateFlow()
@@ -53,7 +58,7 @@ object Notifier {
     fun load(context: Context): NotificationLog = file(context).load()
 
     suspend fun refresh(context: Context) = withContext(Dispatchers.IO) {
-        _log.value = file(context).load().pruned(System.currentTimeMillis())
+        logLock.withLock { _log.value = file(context).load().pruned(System.currentTimeMillis()) }
     }
 
     /**
@@ -62,7 +67,11 @@ object Notifier {
      * student is already looking at Lectra, or the event needs no alert).
      * Returns true when it was new.
      */
-    suspend fun post(context: Context, request: NotificationRequest, show: Boolean = true): Boolean = withContext(Dispatchers.IO) {
+    suspend fun post(context: Context, request: NotificationRequest, show: Boolean = true): Boolean = tryPublish {
+        postChecked(context, request, show)
+    } ?: false
+
+    private suspend fun postChecked(context: Context, request: NotificationRequest, show: Boolean): Boolean = withContext(Dispatchers.IO) {
         val app = context.applicationContext
         val settings = NotificationSettingsStore(app).current()
         if (!settings.isOn(request.category)) return@withContext false
@@ -74,17 +83,23 @@ object Notifier {
             text = request.text.take(1000),
             createdAt = now,
             institutionId = request.institutionId,
-            account = request.account?.takeIf { it.matches(Regex("[a-z0-9]{1,32}")) && it != "local" && it != "unknown" },
+            account = request.account,
             target = request.target,
             targetRef = request.targetRef,
+            joinAction = request.joinAction,
+            opensFromAndroid = show && request.category.channelId != null,
+            scopeRecorded = true,
         )
-        val saved = file(app).update { it.add(entry, now) } ?: return@withContext false
-        _log.value = saved
-        if (show && request.category.channelId != null) showAndroid(app, request, settings)
+        change(app) { it.add(entry, now) } ?: return@withContext false
+        if (entry.opensFromAndroid) tryPublish { showAndroid(app, request, settings) }
         true
     }
 
-    suspend fun markRead(context: Context, id: String) = change(context) { it.markRead(id) }
+    suspend fun markRead(context: Context, id: String) = tryPublish { change(context) { it.markRead(id) } }
+
+    suspend fun claim(context: Context, id: String): Boolean = tryPublish {
+        change(context) { it.claim(id, System.currentTimeMillis()) } != null
+    } ?: false
 
     suspend fun markAllRead(context: Context, institutionId: String?, account: String?) = change(context) { it.markAllRead(institutionId, account) }
 
@@ -92,8 +107,8 @@ object Notifier {
 
     suspend fun forgetInstitution(context: Context, institutionId: String) = change(context) { it.forgetInstitution(institutionId) }
 
-    private suspend fun change(context: Context, block: (NotificationLog) -> NotificationLog) = withContext(Dispatchers.IO) {
-        file(context).update(block)?.let { _log.value = it }
+    private suspend fun change(context: Context, block: (NotificationLog) -> NotificationLog?) = withContext(Dispatchers.IO) {
+        logLock.withLock { file(context).update(block)?.also { _log.value = it } }
     }
 
     fun createChannels(context: Context) {
@@ -124,7 +139,6 @@ object Notifier {
     private fun showAndroid(context: Context, request: NotificationRequest, settings: NotificationSettings) {
         if (!canNotify(context)) return
         createChannels(context)
-        val id = NotificationKeys.androidId(request.key)
         val sound = request.category == NotificationCategory.UPCOMING_CLASS && settings.reminderSound
         val builder = NotificationCompat.Builder(context, if (sound) REMINDER_ALERT_CHANNEL else request.category.channelId!!)
             .setSmallIcon(R.drawable.ic_notification)
@@ -134,25 +148,32 @@ object Notifier {
             .setSilent(!sound)
             .setOnlyAlertOnce(true)
             .setAutoCancel(true)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setCategory(if (request.category == NotificationCategory.UPCOMING_CLASS) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_STATUS)
-            .setContentIntent(openIntent(context, request, join = false, code = id))
-        if (request.joinAction) builder.addAction(0, "Join class", openIntent(context, request, join = true, code = id + 1))
+            .setContentIntent(openIntent(context, NotificationTap(request.key, join = false)))
+        if (request.joinAction) builder.addAction(0, "Join class", openIntent(context, NotificationTap(request.key, join = true)))
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             return
         }
-        runCatching { NotificationManagerCompat.from(context).notify(id, builder.build()) }
+        NotificationManagerCompat.from(context).notify(request.key, 0, builder.build())
     }
 
-    private fun openIntent(context: Context, request: NotificationRequest, join: Boolean, code: Int): PendingIntent = PendingIntent.getActivity(
-        context, code,
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_NOTIFICATION_ID, request.key)
-            .putExtra(MainActivity.EXTRA_NOTIFICATION_TARGET, request.target.name)
-            .putExtra(MainActivity.EXTRA_NOTIFICATION_REF, request.targetRef)
-            .putExtra(MainActivity.EXTRA_NOTIFICATION_JOIN, join)
+    private fun openIntent(context: Context, tap: NotificationTap): PendingIntent = PendingIntent.getActivity(
+        context, 0,
+        Intent().setComponent(ComponentName(context.packageName, NotificationTap.COMPONENT))
+            .setData(tap.data().toUri())
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        PendingIntent.FLAG_IMMUTABLE,
     )
+}
+
+/** A notification failure must not change the operation that triggered it. */
+internal inline fun <T> tryPublish(block: () -> T): T? = try {
+    block()
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (_: Exception) {
+    null
 }

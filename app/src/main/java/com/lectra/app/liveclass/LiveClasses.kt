@@ -84,8 +84,10 @@ object LiveClasses {
     fun joinTarget(event: CalendarEvent, data: CalendarData, institution: Institution, suggestedCourseId: String? = null): JoinTarget {
         val policy = BlackboardWebPolicy(institution)
         data.classUrlFor(event)?.let { link ->
-            val inLectra = policy.classify(link.url).let { it == BlackboardWebPolicy.Location.BLACKBOARD || it == BlackboardWebPolicy.Location.COLLABORATE }
-            return JoinTarget.ClassLink(link.url, link.origin, inLectra)
+            ClassLinks.normalize(link.url)?.let { url ->
+                val location = policy.classify(url)
+                return JoinTarget.ClassLink(url, link.origin, location == BlackboardWebPolicy.Location.BLACKBOARD || location == BlackboardWebPolicy.Location.COLLABORATE)
+            }
         }
         val courseId = data.courseIdFor(event) ?: suggestedCourseId
         return courseId?.let { courseUrl(institution, it) }?.let { JoinTarget.BlackboardCourse(it, courseId) } ?: JoinTarget.None
