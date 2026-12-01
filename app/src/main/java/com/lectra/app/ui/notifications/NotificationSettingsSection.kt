@@ -30,6 +30,9 @@ import com.lectra.app.ui.components.ComingSoonBadge
 import com.lectra.app.ui.components.HintText
 import com.lectra.app.ui.components.SwitchRow
 import kotlinx.coroutines.launch
+import androidx.core.net.toUri
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.repeatOnLifecycle
 
 /**
  * Settings › Notifications: one switch per category (with how Lectra learns
@@ -87,10 +90,41 @@ fun NotificationSettingsSection(notificationsAllowed: Boolean, onAllowNotificati
                     }
                 }
                 if (settings.reminderDelays.isEmpty()) HintText("No reminder time chosen: no class reminder is shown.")
+                ExactAlarmHint()
             }
             SwitchRow("Sound for class reminders", "Off: reminders are silent, like every Lectra notification.", settings.reminderSound) { on ->
                 change { store.setReminderSound(on) }
             }
         }
+    }
+}
+
+/**
+ * Reminders are exact only with Android's "Alarms & reminders" access
+ * (Android 12+). Without it Lectra says so and offers Android's own page;
+ * nothing is granted automatically. Checked again when the student comes back.
+ */
+@Composable
+private fun ExactAlarmHint() {
+    val context = LocalContext.current
+    val alarms = remember { context.getSystemService(android.app.AlarmManager::class.java) }
+    var allowed by remember { androidx.compose.runtime.mutableStateOf(alarms == null || com.lectra.app.notifications.ReminderAlarms.exactAllowed(alarms)) }
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    androidx.compose.runtime.LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.RESUMED) {
+            allowed = alarms == null || com.lectra.app.notifications.ReminderAlarms.exactAllowed(alarms)
+        }
+    }
+    if (allowed || android.os.Build.VERSION.SDK_INT < 31) {
+        HintText("Reminders are on time, also while the phone is locked.")
+    } else {
+        HintText("Without Android's \"Alarms & reminders\" access, a reminder may arrive up to an hour late while the phone is idle.", MaterialTheme.colorScheme.error)
+        androidx.compose.material3.TextButton(onClick = {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, "package:${context.packageName}".toUri()),
+                )
+            }
+        }) { Text("Allow alarms & reminders") }
     }
 }

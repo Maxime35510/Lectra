@@ -18,7 +18,7 @@ enum class NotificationCategory(
 ) {
     UPCOMING_CLASS(
         "Upcoming class",
-        "Before each class of your timetable, at the times you choose below. Android may deliver it a few minutes late when the phone is idle.",
+        "Before each class of your timetable, at the times you choose below, even when the phone is locked.",
         "class_reminders", "Class reminders", true,
     ),
     CLASS_AVAILABLE(

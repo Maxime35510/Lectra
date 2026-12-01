@@ -5,17 +5,19 @@ package com.lectra.app.notifications
  * reliable mechanism is shown as Coming soon in Settings and never promised.
  */
 object NotificationFeatures {
-    /** Set when the Collaborate session check is available (docs/PHASE_V1.md). */
-    @Volatile
-    var collaborateSessions: Boolean = false
+    /**
+     * Not yet: PSB's online classes go through Collaborate's course room, and
+     * the session menu could not be observed during a real online class
+     * (docs/PHASE_V1.md §5).
+     */
+    private const val COLLABORATE_SESSIONS = false
 
-    /** Set when the announcement reader is available (docs/PHASE_V1.md). */
-    @Volatile
-    var announcements: Boolean = false
+    /** Not yet: no announcement exists on the owner's courses to observe (docs/PHASE_V1.md §5). */
+    private const val ANNOUNCEMENTS = false
 
     fun isAvailable(category: NotificationCategory): Boolean = when (category) {
-        NotificationCategory.CLASS_AVAILABLE -> collaborateSessions
-        NotificationCategory.NEW_ANNOUNCEMENT -> announcements
+        NotificationCategory.CLASS_AVAILABLE -> COLLABORATE_SESSIONS
+        NotificationCategory.NEW_ANNOUNCEMENT -> ANNOUNCEMENTS
         else -> true
     }
 

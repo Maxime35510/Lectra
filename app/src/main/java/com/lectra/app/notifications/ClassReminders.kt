@@ -1,15 +1,16 @@
 package com.lectra.app.notifications
 
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import androidx.core.net.toUri
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.lectra.app.calendar.model.CalendarData
 import com.lectra.app.calendar.model.Delivery
 import com.lectra.app.calendar.store.CalendarStore
@@ -17,27 +18,40 @@ import com.lectra.app.catalog.CatalogStore
 import com.lectra.app.institution.InstitutionManager
 import com.lectra.app.liveclass.JoinTarget
 import com.lectra.app.liveclass.LiveClasses
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
- * Class reminders with WorkManager (the role prepared as `ClassReminderScheduler` in Calendar milestone 1).
- * One unique one-time job per reminder of the next 48 hours, with IDs and
- * times only in its data; a daily planning job (and every calendar or
- * settings change) plans again and cancels reminders that no longer apply.
- * WorkManager keeps the jobs across reboots. No exact alarm: Android may run
- * a reminder a few minutes late when the phone is idle (measured, see
- * docs/PHASE_V1.md), and a reminder that would arrive after the class
- * started is dropped.
+ * Class reminders (the role prepared as `ClassReminderScheduler` in Calendar
+ * milestone 1).
+ *
+ * Delivery: one alarm per reminder of the next 48 hours, delivered while the
+ * phone is locked and dozing. With the student's "Alarms & reminders" access
+ * (`SCHEDULE_EXACT_ALARM`, asked in Settings › Notifications, revocable) it is
+ * exact (`setExactAndAllowWhileIdle`); without it, an inexact
+ * `setAndAllowWhileIdle` alarm, which Android may deliver up to an hour late.
+ * Measured on the owner's phone (docs/PHASE_V1.md §6): a WorkManager job was
+ * never run in deep Doze, and an inexact alarm gets a one-hour window. The
+ * alarm carries IDs and times only.
+ *
+ * Planning: at start, at every calendar or settings change, after a reboot
+ * or a clock change ([ReminderRescheduleReceiver]) and by a WorkManager job
+ * every 12 hours. Reminders that no longer apply (class moved or removed,
+ * delay changed, category off) are cancelled; a delivered reminder is never
+ * planned again; a reminder that would arrive after the class started is
+ * dropped.
  */
 object ClassReminders {
-    private const val TAG = "class-reminder"
-    private const val KEY_TAG_PREFIX = "rk:"
+    /** Tag of the WorkManager jobs of the first version (cancelled at the next planning). */
+    private const val LEGACY_TAG = "class-reminder"
     private const val PLANNING = "class-reminder-planning"
+    const val ACTION = "com.lectra.app.action.CLASS_REMINDER"
 
     /** Plans the reminders again. Cheap: local files only, no network. */
     suspend fun reschedule(context: Context) = withContext(Dispatchers.IO) {
@@ -54,28 +68,8 @@ object ClassReminders {
         } else {
             emptyList()
         }
-        val wanted = planned.associateBy { it.key }
-        // Cancel what is no longer planned (class moved or removed, delay changed, category off).
-        work.getWorkInfos(WorkQuery.fromTags(TAG)).get().forEach { info ->
-            val key = info.tags.firstOrNull { it.startsWith(KEY_TAG_PREFIX) }?.removePrefix(KEY_TAG_PREFIX) ?: return@forEach
-            if (key !in wanted && !info.state.isFinished) work.cancelUniqueWork(uniqueName(key))
-        }
-        planned.forEach { r ->
-            val delay = Duration.between(Instant.now(), r.fireAt).toMillis().coerceAtLeast(0)
-            val request = OneTimeWorkRequestBuilder<ClassReminderWorker>()
-                .setInitialDelay(delay, TimeUnit.MILLISECONDS)
-                .addTag(TAG)
-                .addTag(KEY_TAG_PREFIX + r.key)
-                .setInputData(
-                    workDataOf(
-                        "key" to r.key, "institution" to r.institutionId, "owner" to r.owner,
-                        "event" to r.eventId, "start" to r.startsAt.epochSecond,
-                    ),
-                )
-                .build()
-            // KEEP: a pending reminder is left as it is; a delivered one is never shown again (Notification Center keys).
-            work.enqueueUniqueWork(uniqueName(r.key), ExistingWorkPolicy.KEEP, request)
-        }
+        work.cancelAllWorkByTag(LEGACY_TAG)
+        ReminderAlarms.replace(app, planned)
         work.enqueueUniquePeriodicWork(
             PLANNING, ExistingPeriodicWorkPolicy.KEEP,
             PeriodicWorkRequestBuilder<ReminderPlanningWorker>(12, TimeUnit.HOURS).build(),
@@ -83,43 +77,18 @@ object ClassReminders {
         planned.size
     }
 
-    private fun uniqueName(key: String) = "reminder-$key"
-
-    /** The calendar shown for each institution: its last identified Blackboard account, else the local one. */
-    internal fun calendars(context: Context): List<CalendarData> {
-        val registry = InstitutionManager.load(context)
-        return registry.institutions.mapNotNull { institution ->
-            runCatching {
-                val owner = CatalogStore(context, institution.id).lastAccount() ?: CalendarStore.LOCAL_OWNER
-                store(context, institution.id).load(institution.id, owner)
-            }.getOrNull()
-        }
-    }
-
-    internal fun store(context: Context, institutionId: String) =
-        CalendarStore(File(InstitutionManager.institutionDir(context, institutionId), "calendar"))
-}
-
-/** Shows one class reminder, after checking that the class still exists at the same time. */
-class ClassReminderWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
-    override suspend fun doWork(): Result {
-        val ref = PlannedReminderRef(
-            key = inputData.getString("key") ?: return Result.success(),
-            institutionId = inputData.getString("institution") ?: return Result.success(),
-            owner = inputData.getString("owner") ?: return Result.success(),
-            eventId = inputData.getString("event") ?: return Result.success(),
-            startEpochSecond = inputData.getLong("start", 0),
-        )
-        val app = applicationContext
+    /** Shows one class reminder, after checking that the class still exists at the same time. */
+    suspend fun deliver(context: Context, ref: PlannedReminderRef) {
+        val app = context.applicationContext
         val (data, event) = withContext(Dispatchers.IO) {
             val registry = InstitutionManager.load(app)
             if (registry.find(ref.institutionId) == null) return@withContext null to null
-            val data = runCatching { ClassReminders.store(app, ref.institutionId).load(ref.institutionId, ref.owner) }.getOrNull()
+            val data = runCatching { store(app, ref.institutionId).load(ref.institutionId, ref.owner) }.getOrNull()
             data to data?.activeEvents?.firstOrNull { it.id == ref.eventId }
         }
         val now = Instant.now()
-        if (data == null || !ReminderPlanner.stillValid(ref, event, now)) return Result.success()
-        val details = event!!.details
+        if (data == null || event == null || !ReminderPlanner.stillValid(ref, event, now)) return
+        val details = event.details
         val institution = InstitutionManager.load(app).find(ref.institutionId)
         // "Join class" only when there is something real to join: a class link or the linked Blackboard course.
         val joinable = details.delivery == Delivery.ONLINE && institution != null &&
@@ -137,7 +106,123 @@ class ClassReminderWorker(context: Context, params: WorkerParameters) : Coroutin
                 joinAction = joinable,
             ),
         )
-        return Result.success()
+    }
+
+    /** The calendar shown for each institution: its last identified Blackboard account, else the local one. */
+    internal fun calendars(context: Context): List<CalendarData> {
+        val registry = InstitutionManager.load(context)
+        return registry.institutions.mapNotNull { institution ->
+            runCatching {
+                val owner = CatalogStore(context, institution.id).lastAccount() ?: CalendarStore.LOCAL_OWNER
+                store(context, institution.id).load(institution.id, owner)
+            }.getOrNull()
+        }
+    }
+
+    internal fun store(context: Context, institutionId: String) =
+        CalendarStore(File(InstitutionManager.institutionDir(context, institutionId), "calendar"))
+}
+
+/** The reminder alarms Lectra set, remembered so that the ones no longer planned can be cancelled. */
+object ReminderAlarms {
+    private val LOCK = Any()
+
+    private fun file(context: Context) = File(context.filesDir, "notifications/alarms.txt")
+
+    fun replace(context: Context, planned: List<PlannedReminder>) = synchronized(LOCK) {
+        val alarms = context.getSystemService(AlarmManager::class.java) ?: return@synchronized
+        val previous = runCatching { file(context).readLines() }.getOrDefault(emptyList()).mapNotNull(::decode)
+        val wanted = planned.map { it.key }.toSet()
+        previous.filter { it.key !in wanted }.forEach { alarms.cancel(intent(context, it)) }
+        planned.forEach { r ->
+            val ref = PlannedReminderRef(r.key, r.institutionId, r.owner, r.eventId, r.startsAt.epochSecond)
+            // Overdue but before the class: shown at once (the planner keeps only the latest such reminder).
+            val at = maxOf(r.fireAt.toEpochMilli(), System.currentTimeMillis())
+            if (exactAllowed(alarms)) {
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context, ref))
+            } else {
+                alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent(context, ref))
+            }
+        }
+        file(context).parentFile?.mkdirs()
+        file(context).writeText(planned.joinToString("\n") { encode(PlannedReminderRef(it.key, it.institutionId, it.owner, it.eventId, it.startsAt.epochSecond)) })
+    }
+
+    /** Whether Android lets Lectra set exact alarms (Android 12+: the student's "Alarms & reminders" access). */
+    fun exactAllowed(alarms: AlarmManager): Boolean = android.os.Build.VERSION.SDK_INT < 31 || alarms.canScheduleExactAlarms()
+
+    private fun intent(context: Context, ref: PlannedReminderRef): PendingIntent = PendingIntent.getBroadcast(
+        context, 0,
+        Intent(context, ClassReminderReceiver::class.java)
+            .setAction(ClassReminders.ACTION)
+            // One alarm per reminder: the key in the data makes each intent distinct (IDs only, no content).
+            .setData("lectra-reminder:${ref.key}".toUri())
+            .putExtra("institution", ref.institutionId)
+            .putExtra("owner", ref.owner)
+            .putExtra("event", ref.eventId)
+            .putExtra("start", ref.startEpochSecond),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun encode(r: PlannedReminderRef) = listOf(r.key, r.institutionId, r.owner, r.eventId, r.startEpochSecond).joinToString("|")
+
+    private fun decode(line: String): PlannedReminderRef? {
+        val p = line.split('|')
+        if (p.size != 5 || !p[0].matches(Regex("[0-9a-f]{24}"))) return null
+        return PlannedReminderRef(p[0], p[1], p[2], p[3], p[4].toLongOrNull() ?: return null)
+    }
+}
+
+/** Receives a reminder alarm (not exported: only Lectra's own PendingIntents reach it). */
+class ClassReminderReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ClassReminders.ACTION) return
+        val key = intent.data?.schemeSpecificPart?.takeIf { it.matches(Regex("[0-9a-f]{24}")) } ?: return
+        val ref = PlannedReminderRef(
+            key = key,
+            institutionId = intent.getStringExtra("institution") ?: return,
+            owner = intent.getStringExtra("owner") ?: return,
+            eventId = intent.getStringExtra("event") ?: return,
+            startEpochSecond = intent.getLongExtra("start", 0),
+        )
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                ClassReminders.deliver(context, ref)
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+}
+
+/**
+ * Plans the reminders again after a reboot (alarms do not survive it), an
+ * update of Lectra, or a change of the clock or time zone. These are
+ * system broadcasts that only Android can send.
+ */
+class ReminderRescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action !in ACTIONS) return
+        val pending = goAsync()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                runCatching { ClassReminders.reschedule(context) }
+            } finally {
+                pending.finish()
+            }
+        }
+    }
+
+    private companion object {
+        val ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            // The student granted or withdrew "Alarms & reminders": exact or inexact from now on.
+            "android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED",
+        )
     }
 }
 

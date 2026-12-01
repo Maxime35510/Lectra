@@ -90,21 +90,29 @@ object RecordingChecks {
 class RecordingCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val app = applicationContext
-        val institutionId = inputData.getString("institution") ?: return Result.success()
-        val courseId = inputData.getString("course")?.takeIf { it.matches(Regex("_[0-9]{1,12}_1")) } ?: return Result.success()
-        if (!NotificationSettingsStore(app).current().isOn(NotificationCategory.NEW_RECORDING)) return Result.success()
-        val institution = InstitutionManager.load(app).find(institutionId) ?: return Result.success()
+        val institutionId = inputData.getString("institution") ?: return debugSkip("no institution")
+        val courseId = inputData.getString("course")?.takeIf { it.matches(Regex("_[0-9]{1,12}_1")) } ?: return debugSkip("no course")
+        if (!NotificationSettingsStore(app).current().isOn(NotificationCategory.NEW_RECORDING)) return debugSkip("category off")
+        val institution = InstitutionManager.load(app).find(institutionId) ?: return debugSkip("institution removed")
         val (account, snapshot) = withContext(Dispatchers.IO) {
             val store = CatalogStore(app, institutionId)
             val account = store.lastAccount()
             account to account?.let(store::load)
         }
-        if (!AccountKey.isKnown(account) || snapshot == null) return Result.success()
+        if (!AccountKey.isKnown(account) || snapshot == null) return debugSkip("no identified account")
         // Signed out (no session cookie in the institution's profile): nothing to read, nothing to report.
         val stored = withContext(Dispatchers.Main) { WebSessions.hasStoredSession(institution, InstitutionManager.load(app).sharedSessionOwner) }
-        if (!stored) return Result.success()
+        if (!stored) return debugSkip("no stored session")
         val courseName = snapshot.courses.firstOrNull { it.id == courseId }?.name.orEmpty()
-        when (val result = OffscreenModuleRead.read(app, institution, courseId, courseName)) {
+        val result = OffscreenModuleRead.read(app, institution, courseId, courseName)
+        if (com.lectra.app.BuildConfig.DEBUG) {
+            // Debug builds only: the result's kind and counts, never IDs, titles or addresses.
+            val counts = (result as? OffscreenModuleRead.Result.Recordings)?.let { r ->
+                " recordings=${r.recordings.size} new=${RecordingCheckPlanner.newIds(r.recordings.map { it.id }, snapshot.known.keys, snapshot.scannedAt.containsKey(courseId)).size}"
+            }.orEmpty()
+            debugNote(app, "recording check: ${result.javaClass.simpleName}$counts")
+        }
+        when (result) {
             is OffscreenModuleRead.Result.Recordings -> {
                 val fresh = RecordingCheckPlanner.newIds(result.recordings.map { it.id }, snapshot.known.keys, snapshot.scannedAt.containsKey(courseId))
                 result.recordings.filter { it.id in fresh }.forEach { NewRecordingNotices.post(app, institutionId, it, show = true) }
@@ -125,5 +133,17 @@ class RecordingCheckWorker(context: Context, params: WorkerParameters) : Corouti
             OffscreenModuleRead.Result.NoAnswer -> Unit
         }
         return Result.success()
+    }
+
+    /** Debug builds only: why a check did nothing (no content). */
+    private fun debugSkip(reason: String): Result {
+        if (com.lectra.app.BuildConfig.DEBUG) debugNote(applicationContext, "recording check skipped: $reason")
+        return Result.success()
+    }
+
+    /** Debug builds only: logcat, and the app's private `files/debug_recording_check_result` (some phones filter app logs). */
+    private fun debugNote(context: Context, line: String) {
+        android.util.Log.i("LectraCheck", line)
+        runCatching { java.io.File(context.filesDir, "debug_recording_check_result").appendText("${java.time.Instant.now()} $line" + System.lineSeparator()) }
     }
 }

@@ -166,7 +166,8 @@ and the **Notification Center** phase:
   Notification Center behind a bell on Home (the five tabs are unchanged);
   class reminders, new recordings, processing completed or failed,
   timetable changes; Settings › Notifications with categories and reminder
-  delays; WorkManager, no exact alarm, no server, no duplicates.
+  delays; alarms (exact with the student's *Alarms & reminders* access) and
+  WorkManager, no server, no duplicates.
 
 Not in v1: Blackboard calendar sync, Save recording when available,
 Qwickly, the intelligent player, global search, new video providers,

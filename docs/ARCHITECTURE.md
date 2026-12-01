@@ -133,7 +133,7 @@ and `setPrompt(int)`, with `AuthorizationRequest.Prompt.SELECT_ACCOUNT`,
    14+, or inside the foreground service (`dataSync`) as a fallback. This must
    be validated on the owner's Android version.
 3. WorkManager (a dependency since Lectra v1, docs/PHASE_V1.md) is used only
-   for short, deferrable work: class reminders and the checks for new
+   for short, deferrable work: planning class reminders (delivered by alarms) and the checks for new
    recordings after linked classes. It never runs the processing pipeline and never starts a foreground
    service from the background. If a job needs to resume, the user gets a
    "Tap to resume" notification.

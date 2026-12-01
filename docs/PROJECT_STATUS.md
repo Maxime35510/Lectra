@@ -1,6 +1,35 @@
-# Project status — 30 November 2026
+# Project status — 1 December 2026
 
-## Current work: Intelligent Student Calendar, milestone 1 (Phase 8) — done and merged
+## Current work: Lectra v1 — Join class and Notifications — implemented, awaiting the owner's review
+
+Requested by the owner on 30 November 2026 as the last major features of
+Lectra v1 (branch `v1-join-class-notifications`). Details, decisions,
+security review and evidence: [PHASE_V1.md](PHASE_V1.md). The PR is not
+merged without the owner's approval.
+
+| Item | Status | Evidence |
+|---|---|---|
+| Next class on Home, Calendar and Courses | Implemented, tested on the phone | PHASE_V1.md §6 |
+| Module ↔ Blackboard course link (suggested from the catalog, confirmed by the student) | Implemented, tested on the phone (real catalog) | *Suggested: matched by module code* → *Linked by you* |
+| Class link typed by the student (https only, no credentials) | Implemented, unit-tested, tested on the phone | Zoom `pwd=` and `http://` refused |
+| Join class (institution pages in Lectra, other sites in the browser) | Implemented, tested on the phone | Course page opened signed in; nothing joined |
+| Statuses: *Scheduled* (timetable); *Join open* / *Ended* only from Collaborate | Scheduled implemented; Collaborate statuses **Requires investigation** | PSB uses the course room; the session menu could not be observed during an online class (next: 8 Dec) |
+| Notification Center (bell on Home, unread count), five tabs unchanged | Implemented, tested on the phone | |
+| Class reminders (choice of delays), exact with *Alarms & reminders* | Implemented, tested on the phone | Deep Doze, app killed, screen locked: shown 0.6 s after due time |
+| New recording available (Courses, background check after linked classes) | Implemented, tested on the phone | Background read while locked; notified once |
+| Processing completed / failed, timetable changes | Implemented, unit-tested | Not exercised on the phone in this phase |
+| Online class available, new Blackboard announcement | **Planned (Coming soon)** | No observable source yet (§5) |
+| Expired Blackboard session | Implemented, tested on the phone | One center entry a day, no alert, no retry |
+| Unit tests, lint, Debug and Release builds | Pass | 358 tests, 0 failures |
+
+New permissions: `SCHEDULE_EXACT_ALARM` (special access the student turns
+on; measured need) and `RECEIVE_BOOT_COMPLETED`; new dependency WorkManager
+2.12.0 (DEPENDENCIES.md).
+
+**Next (owner, 1 Dec 2026):** final audit, performance and portfolio, after
+this PR is reviewed.
+
+## Previous work: Intelligent Student Calendar, milestone 1 (Phase 8) — done and merged
 
 Started on 29 November 2026 at the owner's request: Calendar foundation and
 PSB PDF timetable import. The owner validated it and approved the merge:

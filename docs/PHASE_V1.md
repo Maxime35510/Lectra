@@ -72,7 +72,7 @@ See §5 (investigation on the owner's real PSB pages).
 
 | Category | Channel | How Lectra learns about it |
 |---|---|---|
-| Upcoming class | *Class reminders* | WorkManager job at each chosen delay before each class of the next 48 hours |
+| Upcoming class | *Class reminders* | An alarm at each chosen delay before each class of the next 48 hours (exact with Android's *Alarms & reminders* access), planned by WorkManager and at every change |
 | Online class available | *Online classes* | See §5 |
 | New recording available | *New recordings* | When Courses reads a module (Notification Center only), and an off-screen read of each **linked** module 90 minutes and 6 hours after each of its classes |
 | Processing completed / failed | Existing *Results* channels | The existing processing notifications (`ProcessingNotifications`), now also recorded in the Notification Center and switchable |
@@ -112,16 +112,28 @@ A reminder already delivered is not planned again.
 
 ### Scheduling and battery
 
-- **Reminders**: one unique WorkManager one-time job per reminder of the
-  next 48 hours (IDs and times only), planned at start, at every calendar
-  change (import, correction, link), every settings change, and by a
-  planning job every 12 hours; reminders that no longer apply (class moved
-  or removed, delay changed, category off) are cancelled. At run time the
-  job checks that the class still exists at the same time and has not
-  started; a late job is dropped. A reminder whose time passed while its
-  class has not started is shown at once, only the latest one per class.
-- **No exact alarm**: no `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`. Delay
-  measured on the owner's phone: §6.
+- **Reminders**: one `AlarmManager` alarm per reminder of the next 48 hours
+  (IDs and times only, to a non-exported receiver), planned at start, at
+  every calendar change (import, correction, link), every settings change,
+  after a reboot, an update or a clock or time-zone change, and by a
+  WorkManager planning job every 12 hours; reminders that no longer apply
+  (class moved or removed, delay changed, category off) are cancelled. When
+  it fires, Lectra checks that the class still exists at the same time and
+  has not started; a late reminder is dropped. A reminder whose time passed
+  while its class has not started is shown at once, only the latest one per
+  class; a delivered reminder is never planned again.
+- **Exact alarms, only with the student's access.** The first version used
+  WorkManager one-time jobs and no exact alarm, as planned. Measured on the
+  owner's phone (§6): in deep Doze the WorkManager job never ran before the
+  class (the reminder was lost), and an inexact `setAndAllowWhileIdle`
+  alarm gets a one-hour window from Android. A class reminder that can
+  arrive an hour late is useless, so Lectra declares
+  `SCHEDULE_EXACT_ALARM`: Android's *Alarms & reminders* special access,
+  off until the student turns it on (Settings › Notifications explains it
+  and opens Android's page), revocable at any time. With it, reminders use
+  `setExactAndAllowWhileIdle`; without it, the inexact alarm, and Settings
+  says reminders may arrive up to an hour late. `USE_EXACT_ALARM` (granted
+  without asking) is not used.
 - **New-recording checks**: only for modules the student linked, two
   off-screen reads per class, on a network and not on low battery; nothing
   periodic; nothing when the institution has no stored session. A failed
@@ -135,12 +147,21 @@ A reminder already delivered is not planned again.
 
 ### Permissions
 
-No new permission is declared by Lectra. `POST_NOTIFICATIONS` (already
-declared) is asked only when the student taps *Allow notifications*
-(Settings or Notification Center) or starts processing, never at launch.
-WorkManager's own manifest adds `RECEIVE_BOOT_COMPLETED` (it re-plans its
-jobs after a reboot); its other entries (`WAKE_LOCK`,
-`ACCESS_NETWORK_STATE`, `FOREGROUND_SERVICE`) were already declared.
+| Permission | Why | How it is obtained |
+|---|---|---|
+| `POST_NOTIFICATIONS` (existing) | Show notifications | Asked only when the student taps *Allow notifications* (Settings, Notification Center) or starts processing, never at launch |
+| `SCHEDULE_EXACT_ALARM` (new) | Class reminders on time while the phone is locked and dozing (measured need above) | Special access *Alarms & reminders*, turned on by the student in Android's page opened from Settings › Notifications; Lectra works without it |
+| `RECEIVE_BOOT_COMPLETED` (new, also merged from WorkManager) | Plan the reminders again after a reboot (alarms are cleared by it) | Normal permission |
+
+WorkManager's other manifest entries (`WAKE_LOCK`, `ACCESS_NETWORK_STATE`,
+`FOREGROUND_SERVICE`) were already declared. Its exported components are
+guarded by system permissions (`SystemJobService`: `BIND_JOB_SERVICE`;
+`DiagnosticsReceiver`: `DUMP`). Lectra's `ReminderRescheduleReceiver` is
+exported for the system broadcasts `BOOT_COMPLETED`, `MY_PACKAGE_REPLACED`,
+`TIME_SET`, `TIMEZONE_CHANGED` and
+`SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED`, which only Android can
+send, and only plans the reminders again; `ClassReminderReceiver` is not
+exported.
 
 ## 3. Architecture
 
@@ -150,7 +171,8 @@ liveclass/        ClassLinks (validation), CourseMatcher (module ↔ course
                   target), CalendarChanges (calendar changed signal)
 notifications/    NotificationCategory, NotificationSettings(Store),
                   NotificationCenter (log, keys, codec, file), Notifier,
-                  ReminderPlanner + ClassReminders (WorkManager),
+                  ReminderPlanner + ClassReminders (alarms, WorkManager
+                  planning, receivers),
                   RecordingCheckPlanner + RecordingChecks, NewRecordingNotices,
                   NotificationFeatures
 catalog/          RecordingsList (shared list script and parsing),
@@ -181,8 +203,83 @@ Android types and unit-tested.
 
 ## 5. Collaborate sessions and announcements (investigation)
 
-To be completed with the owner's authenticated session (§6).
+Observed on 30 November 2026 at 19:02–19:03 (Singapore), in Lectra Debug,
+with the owner's own Blackboard session, on the course of *Distributed Systems* (901XY), read only (nothing was joined, nothing clicked
+except menus):
 
-## 6. Validation
+- **Join class from a linked module works**: *Join class* opened the
+  course's Learn Ultra page in Lectra, signed in. Its *Details & Actions*
+  shows **Class Collaborate · Join session**; the menu next to it lists one
+  entry, **Course Room**. No scheduled session was listed outside class
+  time, and the course room was not joined (joining would show the owner as
+  present in the class).
+- **Online class available: not implemented (Coming soon).** PSB's online
+  classes are reached through the course room, which Collaborate keeps open
+  whatever the timetable says; whether Ultra lists a scheduled session in
+  that menu during an online class could not be observed (the next online
+  class of the timetable is on 8 December). Lectra therefore never shows
+  *Join open on Collaborate* today (`LiveStatus.JOIN_OPEN` exists, but
+  nothing produces an observation yet), and Settings shows the category as
+  *Coming soon* with its reason. To do: observe the menu during a real
+  online class, then read it off-screen once around the class's start.
+- **New Blackboard announcement: not implemented (Coming soon).** The
+  course's *Announcements* tab shows *0 Total · No class announcements
+  yet*: there is no announcement to observe, so no reliable reader can be
+  written. To do when one appears: read its list off-screen like the
+  recordings list, with the same session and allowlist rules.
 
-To be completed.
+These two categories are kept in the settings (switches replaced by
+*Coming soon*) so that nothing is promised before it is observed.
+
+## 6. Validation (30 November – 1 December 2026)
+
+### Automated
+
+| Check | Result |
+|---|---|
+| Unit tests | 358 tests, 42 suites, 0 failures (27 new since Calendar milestone 1; 2 real-PDF tests skipped outside the developer PC) |
+| Lint, all variants (warnings as errors) | Pass |
+| `assembleDebug`, `assembleRelease` | Pass |
+
+New tests: class links (valid, unsafe, credentials in the query, value
+never echoed), module ↔ course suggestion (code, name, ambiguity, prefix
+rules), next class and phases, verifiable statuses, join targets
+(institution pages vs other sites, another institution, Learn Original),
+module links through storage and a tampered file; Notification Center
+(no duplicate even after *Clear all*, institutions, read marks, pruning and
+bounds, codec and tampered files, 64 concurrent writers), keys, reminder
+planning (48 h, overdue, moved class, late delivery, time-zone text,
+bounded delays), processing categories, recording checks (linked modules
+only, new IDs only for modules read before), the shared list parser.
+
+### On the owner's phone (HONOR 600 Pro, Android 17, Lectra Debug, real PSB data)
+
+| Test | Result | Evidence |
+|---|---|---|
+| Update over the existing install | Pass | `adb install -r`, first install date kept (25 Nov) |
+| Home: *Next class* card and bell | Pass | *Distributed Systems*, *Tomorrow, 3:30 PM – 6:30 PM*, *Room 5A (EX)*, *Scheduled*, *Starts in 20 h 30 min*; bell with unread count |
+| Module suggestion from the real catalog | Pass | *Suggested: matched by module code* (901XY → its Blackboard course), **Confirm** → *Linked by you*, applied to every 901XY class including online ones |
+| Class link validation in the dialog | Pass | Zoom-style link with `pwd=` refused (message names the parameter, never its value); `http://` refused; valid `https` link saved as *Added by you*, fragment dropped; **Remove** |
+| Join class, link on another site | Pass | Confirmation *Open in your browser?* naming the host; cancelled (fictitious host) |
+| Join class, linked module | Pass | The course's Learn Ultra page opened in Lectra, signed in; *Class Collaborate · Join session* there (§5); nothing joined |
+| Online class details | Pass | *Join class* + *Open in browser* with the hint about microphone and camera |
+| Settings › Notifications | Pass | Categories with their detection lines, delays (15 min default, at most three), reminder sound off, *Coming soon* for online classes and announcements |
+| Reminder, phone in use | Pass | Due 19:07:00, shown 19:07:00.038 (WorkManager version) |
+| Reminder, deep Doze (WorkManager version) | **Fail → redesigned** | Screen off, battery unplugged (simulated) and `deviceidle force-idle`: the job due at 19:24 never ran before the class; the reminder was lost |
+| Inexact alarm (`setAndAllowWhileIdle`) | Not enough | Android set a one-hour delivery window |
+| Reminder with *Alarms & reminders* allowed, **app process killed, screen locked, deep Doze forced** | Pass | Due 09:57:00, shown 09:57:00.633, silent, with *Join class* |
+| *Alarms & reminders* flow | Pass | Without it Settings says reminders may be an hour late and opens Android's page; turning it on re-plans the alarms as exact (`exactAllowReason=permission`) |
+| No duplicate | Pass | A delivered reminder is not planned again (its alarm is gone after re-planning); the recording check run twice with the same new recording: one notification, one entry |
+| Notification Center | Pass | Entry with title, text, category and age; unread dot and badge; tapping opens the class in Calendar |
+| Expired Blackboard session | Pass | Background check with the session expired overnight: stopped at the sign-in page, one *Blackboard session expired* entry (tap → sign-in), no Android alert; run again the same day: no second entry |
+| Background check, valid session, **phone locked** | Pass | Module read off-screen: 4 recordings, 0 new (matches Courses) |
+| New recording notified from the background, phone locked | Pass | With one recording ID temporarily removed from a copy of the catalog's known list: *New recording available · recording_4 · Distributed Systems*, silent; catalog restored (same MD5) |
+| HONOR power manager | Noted | `cmd jobscheduler run -f` is refused by HONOR's *iAware* (phone locked or not); a normally scheduled job ran while locked. Debug builds have a DUMP-guarded test trigger (`DebugRecordingCheckReceiver`, absent from release) |
+| Owner data and settings | Restored, compared | Calendar file restored to its pre-test MD5 (`27e9e6a4…`, test corrections and module link removed); catalog MD5 unchanged; jobs, Drive accounts, preferences, agreement, personal-use confirmations and registry identical before and after; *Alarms & reminders* reset to its default (off); Doze and battery simulation reset; test Notification Center and debug files deleted. Changed: `notifications/alarms.txt` (new), ART profile and WebView's own preferences (reinstall, owner's sign-in) |
+
+Not tested on the phone: *Join class* from a notification's action button
+(the phone was locked with the owner's lock; the same routing as tapping an
+entry in the Notification Center, which passed); a real online class (next
+one on 8 December); Lectra Release on the phone (built and signed by CI);
+processing results and timetable changes in the center (unit-tested; no
+job or re-import was run on the owner's phone for this phase).

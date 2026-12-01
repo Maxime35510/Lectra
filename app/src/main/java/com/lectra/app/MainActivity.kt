@@ -605,6 +605,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Debug builds only: cookie metadata (never values) for session diagnostics.
         DebugSessionHooks.reportIfRequested(this)
+        // Debug builds only (a stub does nothing in release): one check for new recordings, now.
+        InstitutionManager.state.value?.active?.let { com.lectra.app.notifications.DebugNotificationHooks.takeRecordingCheck(applicationContext, it.id) }
         // Debug builds only (a stub returns null in release): one diagnostic
         // run of the real off-screen Collaborate offer, logging only its category.
         DebugAcquisitionHooks.takeProbe(this)?.let { (course, recording) ->
