@@ -12,7 +12,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.lectra.app.web.InstitutionWebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -347,7 +347,7 @@ private fun CatalogScreenContent(
                                 allowed
                             },
                         )
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : InstitutionWebViewClient(policy) {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
                                 return !policy.isAllowedTopLevelNavigation(request.url.toString())
@@ -931,7 +931,7 @@ private fun securePopupClient(
             // Same profile as the opener (the institution's own session).
             val child = WebSessions.createChild(context, view) ?: return false
             var navigated = false
-            child.webViewClient = object : WebViewClient() {
+            child.webViewClient = object : InstitutionWebViewClient(policy) {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
                     navigated = true

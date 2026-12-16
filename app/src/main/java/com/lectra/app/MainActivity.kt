@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.lectra.app.ui.drive.DriveViewModel
 import com.lectra.app.ui.settings.DriveActions
 import com.lectra.app.notifications.NotificationTap
+import com.lectra.app.notifications.ProcessingNotificationTap
 import com.lectra.app.notifications.Notifier
 import com.lectra.app.notifications.NotificationSettingsStore
 import com.lectra.app.notifications.tryPublish
@@ -26,6 +27,8 @@ import androidx.lifecycle.lifecycleScope
 import androidx.core.view.doOnPreDraw
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.lectra.app.acquisition.CollaborateOffer
 import com.lectra.app.acquisition.DebugAcquisitionHooks
 import com.lectra.app.acquisition.OfferKind
@@ -164,8 +167,6 @@ class MainActivity : ComponentActivity() {
         // Only consume the launch intent once (not again after rotation).
         if (savedInstanceState == null) {
             handleShareIntent(intent)
-            handleOpenDownloads(intent)
-            handleShareTranscript(intent)
             handleNotification(intent)
         }
         // Notification Center, channels and class reminders (local files only, off the main thread).
@@ -653,16 +654,21 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShareIntent(intent)
-        handleOpenDownloads(intent)
-        handleShareTranscript(intent)
         handleNotification(intent)
     }
 
     /** Notification taps enter through our non-exported activity alias. */
     private fun handleNotification(intent: Intent?) {
-        val tap = NotificationTap.decode(intent?.component?.className, intent?.dataString) ?: return
+        val component = intent?.component?.className
+        when (val processing = ProcessingNotificationTap.decode(component, intent?.dataString)) {
+            ProcessingNotificationTap.Downloads -> openDownloadsRequests.value += 1
+            is ProcessingNotificationTap.ShareTranscript -> shareTranscriptRequests.value = processing.jobId
+            null -> Unit
+        }
+        if (component != NotificationTap.COMPONENT) return
+        val tap = NotificationTap.decode(component, intent?.dataString)
         intent?.data = null
-        notificationRequests.value = tap
+        if (tap != null) notificationRequests.value = tap
     }
 
     /** Opens a class address in the student's browser (https only; validated again). */
@@ -708,44 +714,38 @@ class MainActivity : ComponentActivity() {
         if (stored) sessionProbe.start(this, institution) else sessionViewModel.onProbeSkipped()
     }
 
-    private fun handleOpenDownloads(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_DOWNLOADS)
-            openDownloadsRequests.value += 1
-        }
-    }
-
-    /** "Share TXT" from the final notification when the transcript is only on Drive. */
-    private fun handleShareTranscript(intent: Intent?) {
-        val id = intent?.getStringExtra(EXTRA_SHARE_TRANSCRIPT) ?: return
-        intent.removeExtra(EXTRA_SHARE_TRANSCRIPT)
-        // A job ID is a UUID; anything else is ignored.
-        if (id.length <= 64 && id.all { it.isLetterOrDigit() || it == '-' }) shareTranscriptRequests.value = id
-    }
-
     private fun handleShareIntent(intent: Intent?) {
         if (intent?.action != Intent.ACTION_SEND) return
+        val type = intent.type?.lowercase().orEmpty()
         val stream = sharedStream(intent)
-        if (stream != null) {
+        val text = if (type == "text/plain") intent.getStringExtra(Intent.EXTRA_TEXT) else null
+        // Remove credentials from the Activity intent before resolving any shared file.
+        intent.removeExtra(Intent.EXTRA_TEXT)
+        intent.removeExtra(Intent.EXTRA_STREAM)
+        if (stream == null) {
+            if (type == "text/plain") viewModel.onSharedText(text)
+            return
+        }
+        lifecycleScope.launch {
             // A shared audio, video or captions file. The URI is untrusted:
-            // SharedImports accepts only another app's content:// URI.
-            intent.removeExtra(Intent.EXTRA_STREAM)
+            // validate its read grant before querying the provider.
+            val acceptable = SharedImports.isAcceptableShare(this@MainActivity, stream)
+            val generic = type == "text/plain" || type == "application/octet-stream"
+            val captions = acceptable && generic && withContext(Dispatchers.IO) {
+                SubtitleConverter.isSubtitleName(SharedImports.nameAndSize(contentResolver, stream).first)
+            }
+            if (type == "text/plain" && !captions) {
+                viewModel.onSharedText(text)
+                return@launch
+            }
             viewModel.clearRecording()
-            if (stream == UNSUPPORTED_SHARE) {
-                mediaViewModel.onUnsupportedShare()
-            } else if (SharedImports.isAcceptableShare(this, stream)) {
+            if (acceptable && (!generic || captions)) {
                 mediaViewModel.onSharedFile(stream)
             } else {
                 mediaViewModel.onUnsupportedShare()
             }
             sharedFileRequests.value += 1
-            return
         }
-        if (intent.type != "text/plain") return
-        // Shared text is untrusted; the ViewModel extracts and validates the link.
-        viewModel.onSharedText(intent.getStringExtra(Intent.EXTRA_TEXT))
-        // Do not keep a temporary Collaborate credential in the Activity intent.
-        intent.removeExtra(Intent.EXTRA_TEXT)
     }
 
     private fun sharedStream(intent: Intent): Uri? {
@@ -755,26 +755,12 @@ class MainActivity : ComponentActivity() {
         val generic = type == "text/plain" || type == "application/octet-stream"
         val fileType = type.startsWith("audio/") || type.startsWith("video/") || SubtitleConverter.isSubtitleMime(type) || generic
         if (!fileType) return null
-        val uri = if (Build.VERSION.SDK_INT >= 33) {
+        return if (Build.VERSION.SDK_INT >= 33) {
             intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
         } else {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
-        } ?: return null
-        // A plain-text or generic file is accepted only for captions (.vtt, .srt).
-        if (generic) {
-            val name = runCatching { SharedImports.nameAndSize(contentResolver, uri).first }.getOrNull()
-            if (!SubtitleConverter.isSubtitleName(name)) return if (type == "text/plain") null else UNSUPPORTED_SHARE
         }
-        return uri
-    }
-
-    companion object {
-        /** Marker for a shared file Lectra cannot use (never read or copied). */
-        private val UNSUPPORTED_SHARE: Uri = Uri.EMPTY
-
-        const val EXTRA_OPEN_DOWNLOADS = "com.lectra.app.extra.OPEN_DOWNLOADS"
-        const val EXTRA_SHARE_TRANSCRIPT = "com.lectra.app.extra.SHARE_TRANSCRIPT"
     }
 }
 

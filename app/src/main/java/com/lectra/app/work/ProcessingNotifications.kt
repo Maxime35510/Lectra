@@ -15,7 +15,6 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
-import com.lectra.app.MainActivity
 import com.lectra.app.R
 import com.lectra.app.media.JobCheckpoint
 import com.lectra.app.media.MediaFormatting
@@ -24,7 +23,9 @@ import com.lectra.app.notifications.NotificationCategory
 import com.lectra.app.notifications.NotificationKeys
 import com.lectra.app.notifications.NotificationRequest
 import com.lectra.app.notifications.NotificationSettingsStore
+import com.lectra.app.notifications.NotificationTap
 import com.lectra.app.notifications.Notifier
+import com.lectra.app.notifications.ProcessingNotificationTap
 import com.lectra.app.notifications.TargetKind
 import com.lectra.app.notifications.tryPublish
 import kotlin.math.roundToInt
@@ -299,20 +300,18 @@ object ProcessingNotifications {
 
     fun cancelFinished(context: Context) = NotificationManagerCompat.from(context).cancel(RESULT_ID)
 
-    private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(
-        context, 1,
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    private fun openApp(context: Context): PendingIntent =
+        activityAction(context, ProcessingNotificationTap.Downloads)
 
-    private fun shareFromLectra(context: Context, jobId: String): PendingIntent = PendingIntent.getActivity(
-        context, 8,
-        Intent(context, MainActivity::class.java)
-            .putExtra(MainActivity.EXTRA_SHARE_TRANSCRIPT, jobId)
+    private fun shareFromLectra(context: Context, jobId: String): PendingIntent =
+        activityAction(context, ProcessingNotificationTap.ShareTranscript(jobId))
+
+    private fun activityAction(context: Context, tap: ProcessingNotificationTap): PendingIntent = PendingIntent.getActivity(
+        context, 0,
+        Intent().setClassName(context.packageName, NotificationTap.COMPONENT)
+            .setData(tap.data().toUri())
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        PendingIntent.FLAG_IMMUTABLE,
     )
 
     private fun cancelJob(context: Context, jobId: String?): PendingIntent = PendingIntent.getService(

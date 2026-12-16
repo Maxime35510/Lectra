@@ -18,7 +18,7 @@ import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.lectra.app.web.InstitutionWebViewClient
 import com.lectra.app.BuildConfig
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
@@ -222,7 +222,7 @@ fun BlackboardBrowserScreen(
                                 // main WebView. It is never logged or persisted.
                                 // Refused when the opener's profile cannot be read: never in another profile.
                                 val popup = WebSessions.createChild(context, parent) ?: return false
-                                popup.webViewClient = object : WebViewClient() {
+                                popup.webViewClient = object : InstitutionWebViewClient(policy) {
                                     override fun shouldOverrideUrlLoading(
                                         child: WebView,
                                         request: WebResourceRequest,
@@ -252,7 +252,7 @@ fun BlackboardBrowserScreen(
                             }
                         }
 
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : InstitutionWebViewClient(policy) {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
                                 request: WebResourceRequest,
@@ -283,9 +283,17 @@ fun BlackboardBrowserScreen(
                             }
 
                             override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
+                                val location = policy.classify(url)
+                                if (location == BlackboardWebPolicy.Location.BLOCKED) {
+                                    view.stopLoading()
+                                    loading = false
+                                    securityMessage = context.getString(R.string.blackboard_navigation_blocked)
+                                    sessionViewModel.onError()
+                                    return
+                                }
                                 loading = true
                                 securityMessage = null
-                                sessionViewModel.onNavigationStarted(policy.classify(url))
+                                sessionViewModel.onNavigationStarted(location)
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {

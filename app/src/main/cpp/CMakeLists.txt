@@ -28,9 +28,9 @@ set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(WHISPER_CURL OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
-# ARMv8.2 with dot-product and FP16 instructions: supported by arm64 phones
-# since about 2018, including the owner's Snapdragon 8 Elite.
-set(GGML_CPU_ARM_ARCH "armv8.2-a+dotprod+fp16" CACHE STRING "" FORCE)
+# The Android arm64-v8a ABI only guarantees Armv8-A with Neon. Forcing dot
+# product and FP16 arithmetic can trap on otherwise supported devices.
+set(GGML_CPU_ARM_ARCH "armv8-a" CACHE STRING "" FORCE)
 # ggml's own thread pool; avoids shipping the OpenMP runtime.
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 set(GGML_LLAMAFILE OFF CACHE BOOL "" FORCE)

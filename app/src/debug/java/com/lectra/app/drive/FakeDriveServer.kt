@@ -60,6 +60,7 @@ class FakeDriveServer(private val storeFile: File? = null) : DriveTransport {
     val statusFailures = ArrayDeque<Int>()
     /** The next completed upload reports a wrong MD5. */
     var corruptNextUpload = false
+    var omitChecksums = false
 
     /** Simulates an account whose email Drive does not reveal in `about.get`. */
     var hideAboutEmail = false
@@ -208,7 +209,7 @@ class FakeDriveServer(private val storeFile: File? = null) : DriveTransport {
         put("mimeType", f.mime)
         put("trashed", f.trashed)
         f.content?.let { put("size", it.size.toString()) }
-        f.md5?.let { if (f.mime != FOLDER_MIME) put("md5Checksum", it) }
+        f.md5?.let { if (!omitChecksums && f.mime != FOLDER_MIME) put("md5Checksum", it) }
         put("webViewLink", if (f.mime == FOLDER_MIME) DriveNames.folderLink(f.id) else "https://drive.google.com/file/d/${f.id}/view")
         val owner = accounts.first { it.email == f.owner }
         put("owners", JSONArray().put(JSONObject().put("emailAddress", owner.email).put("displayName", owner.name)))

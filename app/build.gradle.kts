@@ -36,7 +36,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = ciVersionCode ?: 1
-        versionName = "0.1.0"
+        versionName = "1.0.0-rc.1"
 
         // whisper.cpp is built for 64-bit ARM phones only (the owner's phone
         // and nearly every Android 10+ phone). See docs/PHASE_5.md.

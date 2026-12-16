@@ -8,12 +8,12 @@ import android.os.SystemClock
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import com.lectra.app.institution.Institution
 import com.lectra.app.institution.InstitutionManager
 import com.lectra.app.model.BlackboardRecording
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.CollaborateLaunch
+import com.lectra.app.web.InstitutionWebViewClient
 import com.lectra.app.web.WebSessions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -91,7 +91,7 @@ object OffscreenModuleRead {
             // Off-screen: a desktop-sized layout so Collaborate renders its table (as for the download offer).
             web.measure(View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(900, View.MeasureSpec.EXACTLY))
             web.layout(0, 0, 1280, 900)
-            web.webViewClient = object : WebViewClient() {
+            web.webViewClient = object : InstitutionWebViewClient(policy) {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                     request.isForMainFrame && !policy.isAllowedTopLevelNavigation(request.url.toString())
 

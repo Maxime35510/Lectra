@@ -314,6 +314,20 @@ class NotificationsTest {
     }
 
     @Test
+    fun processingNotificationActionsRequireThePrivateAliasAndKeepTheirJobIdentity() {
+        val first = ProcessingNotificationTap.ShareTranscript("fixture-first")
+        val second = ProcessingNotificationTap.ShareTranscript("fixture-second")
+        val downloads = ProcessingNotificationTap.Downloads
+        assertNull(ProcessingNotificationTap.decode("com.lectra.app.MainActivity", first.data()))
+        assertNull(ProcessingNotificationTap.decode("com.lectra.app.MainActivity", downloads.data()))
+        assertNull(ProcessingNotificationTap.decode(NotificationTap.COMPONENT, "lectra-processing:share/"))
+        assertEquals(first, ProcessingNotificationTap.decode(NotificationTap.COMPONENT, first.data()))
+        assertEquals(second, ProcessingNotificationTap.decode(NotificationTap.COMPONENT, second.data()))
+        assertEquals(downloads, ProcessingNotificationTap.decode(NotificationTap.COMPONENT, downloads.data()))
+        assertNull(NotificationTap.decode(NotificationTap.COMPONENT, first.data()))
+    }
+
+    @Test
     fun processingResultIsScopedAndAndroidResultIsPublishedOnce() {
         val record = JobRecord("job-a", "Lecture", "content://fixture/a", "a", emptySet(), durationUs = 1,
             institutionId = "psb-academy", accountKey = AccountKey.of("_100_1"), status = JobStatus.COMPLETED)

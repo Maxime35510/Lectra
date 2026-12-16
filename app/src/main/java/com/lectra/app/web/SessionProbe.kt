@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import com.lectra.app.institution.Institution
 import com.lectra.app.institution.InstitutionEvidence
 
@@ -44,7 +43,7 @@ class SessionProbe(private val session: BlackboardSessionViewModel) {
         // Blackboard Ultra only routes to its pages with JavaScript.
         val view = WebSessions.create(context, institution)
         webView = view
-        view.webViewClient = object : WebViewClient() {
+        view.webViewClient = object : InstitutionWebViewClient(policy) {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.isForMainFrame && !policy.isAllowedTopLevelNavigation(request.url.toString())
 

@@ -7,7 +7,7 @@ import android.os.Looper
 import android.view.View
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.lectra.app.web.InstitutionWebViewClient
 import com.lectra.app.institution.Institution
 import com.lectra.app.web.BlackboardWebPolicy
 import com.lectra.app.web.WebSessions
@@ -128,7 +128,7 @@ private class PlayerSession(
         }
         // No file is ever accepted from a download prompt in this session.
         web.setDownloadListener { _, _, _, _, _ -> }
-        web.webViewClient = object : WebViewClient() {
+        web.webViewClient = object : InstitutionWebViewClient(policy) {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
                 val url = request.url.toString()
