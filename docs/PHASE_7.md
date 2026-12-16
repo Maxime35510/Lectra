@@ -200,7 +200,7 @@ Transcripts (Whisper and captions) now start with the known details:
 Lectra transcript
 Source: week1.vtt
 Title: Week 1
-Module: Distributed Systems    (Blackboard jobs, later)
+Module: Distributed Systems              (Blackboard jobs, later)
 Recorded: 11/24/26                        (Blackboard jobs, later)
 Duration: 02:37:16
 ```
@@ -681,7 +681,7 @@ clicked Collaborate's download item for a row whose `canDownload` is `true`.
 
 **Reproduced before the fix** (installed 7.4 build, owner's account, recording
 of 2 h 20): after a cold start, *Open in player* left the module on
-"Reading Distributed Systems…" for more than 40 s and no player
+"Reading <module name>…" for more than 40 s and no player
 opened (4 of 4 cold or warm attempts by script, one confirmed by screenshots).
 The hidden page had reached the Collaborate list (host and path checked,
 nothing else read), so the stall was in Lectra.
@@ -900,7 +900,7 @@ Executed locally: 218 unit tests (27 suites, 0 failures; new
 `assembleDebug`, `assembleRelease`.
 
 Executed on the HONOR 600 Pro (Lectra Debug, owner's account, real PSB
-recordings of *Distributed Systems*). Before the test the owner
+recordings of one of the owner's modules). Before the test the owner
 confirmed in chat that the lecturer/School allowed downloads for this module
 (it is a Coventry University partner programme, so the partner caveat
 applies); the confirmation was then ticked in New lecture.
@@ -990,7 +990,7 @@ phone (Cancel does not open Google's screens). Result with the real picker:
 the owner chose the folder *Lectra test* for the second account; Lectra saved
 it for that account only, the first account's folder was unchanged (same
 folder ID). Restored afterwards: second account back to *My Drive/Lectra*,
-default account owner-account, Google Drive destination, Audio output
+primary Drive account selected by default, Google Drive destination, Audio output
 (checked in the stored preferences).
 
 ### 5. Access controls, signed URLs, restrictions
@@ -1056,7 +1056,7 @@ are unchanged; Lectra has no in-app licences screen yet (Phase 12).
 | Change | Why | Measured |
 |---|---|---|
 | Session check (CookieManager + probe WebView) started just after the first frame; Home shows *Checking your session…* meanwhile | Loading Chromium on the main thread delayed the first screen | Cold start (`am start -W`, Lectra Debug, median of 5): **489 ms → 369 ms** (−25 %); session still reported *Connected* |
-| Lists show the recording's own name: *recording_4 · Distributed Systems* (Downloads, Home), *recording_4* (Courses, New lecture) | Every Collaborate title starts with the module name: all rows were cut to the same prefix | — |
+| Lists show the recording's own name: *recording_4 · Distributed Systems* (Downloads, Home; fictitious module name), *recording_4* (Courses, New lecture) | Every Collaborate title starts with the module name: all rows were cut to the same prefix | — |
 | E-mail addresses wrap after "@"; shorter subtitles (*Default account*, *Accepted 28 Nov 2026 · 1 module*), Drive folder rows titled by account, shorter Privacy text, no "personal revision" on every Downloads line | Text was cut in the middle of words and wrapped on 3–4 lines | — |
 | Status and navigation bar icons follow Lectra's own theme | With Lectra in Light and the phone in Dark, the status bar icons were white on white | Checked on the phone, both themes |
 | Downloads: row actions remembered; queue and history rows get a time that changes once a minute | While a job runs the screen ticks every second and every row was recomposed | Scrolling 26 jobs: p50 5 ms, p99 13–18 ms, ≤ 0.5 % janky frames, before and after (no scroll problem to fix) |
@@ -1071,4 +1071,16 @@ WebView/Chromium needed for Blackboard), Courses cache rules (Phase 7.3).
 first-launch screen (unchecked box, disabled button, version re-ask,
 acceptance), both themes, all five screens, Drive logo, credits, startup and
 scrolling measurements. Owner's preferences restored (theme System, Audio,
-Google Drive, default account owner-account).
+Google Drive, with the primary account selected).
+
+## Follow-up (17 December 2026): Collaborate's list is paginated
+
+Collaborate's recordings list in a module shows **ten recordings per page**
+(newest first, footer *Page 1 of N*, pager buttons
+`.recording-pagination button[ng-click="pagination.nextPage()"]` and
+`prevPage()`). Lectra read page 1 only, so modules with more than ten
+recordings lost their oldest ones in Courses and in background checks, and an
+older queued recording could not be found by the player route. Since v1.0.0,
+`RecordingsList.SCRIPT` reads every page and `CollaborateLaunch.seekScript`
+finds a recording's row on any page; authorization checks are unchanged.
+Evidence: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md).

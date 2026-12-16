@@ -370,7 +370,7 @@ class ProcessingService : Service() {
         latest = latest.copy(running = false, outcome = JobOutcome.INTERRUPTED, message = message, stageRemainingMs = null, totalRemainingMs = null)
         val final = latest
         ProcessingJobs.update { final }
-        notifyFinished()
+        notifyFinished(record)
     }
 
     /** Processing succeeded: the source is no longer needed; upload to Drive or finish. */
@@ -397,7 +397,7 @@ class ProcessingService : Service() {
         val accounts = DriveAccountsStore.get(applicationContext).state.value
         val account = accounts.find(start.googleAccount)
         if (account == null) {
-            endUpload(repository, start.id, JobStatus.AUTH_REQUIRED, "The Google account of this lecture is not connected. Connect it in Settings, then retry.")
+            endUpload(repository, start, JobStatus.AUTH_REQUIRED, "The Google account of this lecture is not connected. Connect it in Settings, then retry.")
             return
         }
         var job = repository.update(start.id) { it.copy(status = JobStatus.UPLOADING, message = null) } ?: return
@@ -446,22 +446,22 @@ class ProcessingService : Service() {
                 results = job.results.filter { !it.localDeleted }.map { MediaOutputFile(it.output, it.fileName, it.sizeBytes, contentUri = it.contentUri, partial = it.partial) },
             )
             ProcessingJobs.update { latest }
-            notifyFinished()
         } catch (e: SystemInterruption) {
-            endUpload(repository, job.id, JobStatus.UPLOAD_INTERRUPTED, "Android stopped the upload. It continues where it stopped.")
+            return endUpload(repository, job, JobStatus.UPLOAD_INTERRUPTED, "Android stopped the upload. It continues where it stopped.")
         } catch (e: CancellationException) {
-            endUpload(repository, job.id, JobStatus.CANCELLED, "Upload cancelled. The files stay on the phone; Retry uploads them.")
+            return endUpload(repository, job, JobStatus.CANCELLED, "Upload cancelled. The files stay on the phone; Retry uploads them.")
         } catch (e: WaitingForWifi) {
-            endUpload(repository, job.id, JobStatus.WAITING_FOR_WIFI, e.message)
+            return endUpload(repository, job, JobStatus.WAITING_FOR_WIFI, e.message)
         } catch (e: AuthRequired) {
-            endUpload(repository, job.id, JobStatus.AUTH_REQUIRED, e.message)
+            return endUpload(repository, job, JobStatus.AUTH_REQUIRED, e.message)
         } catch (e: UploadInterrupted) {
-            endUpload(repository, job.id, JobStatus.UPLOAD_INTERRUPTED, e.message)
+            return endUpload(repository, job, JobStatus.UPLOAD_INTERRUPTED, e.message)
         } catch (e: UploadStop) {
-            endUpload(repository, job.id, JobStatus.UPLOAD_FAILED, e.message)
+            return endUpload(repository, job, JobStatus.UPLOAD_FAILED, e.message)
         } catch (e: Exception) {
-            endUpload(repository, job.id, JobStatus.UPLOAD_FAILED, "The upload failed (${e.javaClass.simpleName}). The files stay on the phone.")
+            return endUpload(repository, job, JobStatus.UPLOAD_FAILED, "The upload failed (${e.javaClass.simpleName}). The files stay on the phone.")
         }
+        notifyFinished(job)
     }
 
     /**
@@ -482,8 +482,8 @@ class ProcessingService : Service() {
         return current
     }
 
-    private suspend fun endUpload(repository: JobRepository, id: String, status: JobStatus, message: String?) = withContext(NonCancellable) {
-        repository.update(id) { it.copy(status = status, message = message, finishedAt = if (status == JobStatus.CANCELLED || status == JobStatus.UPLOAD_FAILED) System.currentTimeMillis() else null) }
+    private suspend fun endUpload(repository: JobRepository, record: JobRecord, status: JobStatus, message: String?) = withContext(NonCancellable) {
+        repository.update(record.id) { it.copy(status = status, message = message, finishedAt = if (status == JobStatus.CANCELLED || status == JobStatus.UPLOAD_FAILED) System.currentTimeMillis() else null) }
         latest = latest.copy(
             running = false,
             outcome = if (status == JobStatus.CANCELLED) JobOutcome.CANCELLED else JobOutcome.FAILED,
@@ -491,14 +491,15 @@ class ProcessingService : Service() {
         )
         val final = latest
         ProcessingJobs.update { final }
-        notifyFinished()
+        notifyFinished(record)
     }
 
-    private suspend fun notifyFinished() {
-        if (canNotify(this@ProcessingService)) {
+    private suspend fun notifyFinished(record: JobRecord) = withContext(NonCancellable) {
+        com.lectra.app.notifications.tryPublish {
             val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
-            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
+            ProcessingNotifications.finished(this@ProcessingService, record, ProcessingJobs.state.value, sound)
         }
+        Unit
     }
 
     /** Smoothed remaining time of the current step, restarted for every new step. */
@@ -601,10 +602,7 @@ class ProcessingService : Service() {
         latest = latest.copy(running = false, outcome = outcome, message = message, results = results, stageRemainingMs = null, totalRemainingMs = null)
         val final = latest
         ProcessingJobs.update { final }
-        if (canNotify(this@ProcessingService)) {
-            val sound = DataStorePreferencesStore(applicationContext).preferences.first().notificationSound
-            ProcessingNotifications.showFinished(this@ProcessingService, ProcessingJobs.state.value, sound)
-        }
+        notifyFinished(record)
     }
 
     private fun processingType() = if (Build.VERSION.SDK_INT >= 35) {

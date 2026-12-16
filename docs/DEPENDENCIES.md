@@ -32,8 +32,9 @@ Plugin Portal and services.gradle.org on 2026-11-24.
 | `androidx.core:core-ktx` | 1.19.0 | Apache 2.0 | `NotificationCompat` for the processing notifications, `toUri()` (Phase 5) |
 | `androidx.datastore:datastore-preferences` | 1.3.0 | Apache 2.0 | Remembers the chosen outputs and destination (Phase 5) |
 | `androidx.webkit:webkit` | 1.18.0 (current stable, Nov 2026) | Apache 2.0 | WebView profiles (`ProfileStore`, `WebViewCompat.setProfile`, feature `MULTI_PROFILE`): one cookie jar, storage and cache per institution (multi-institution support, docs/MULTI_INSTITUTION.md). No other way exists in the platform API without one process per institution. Maintained by Google (AndroidX); AAR 289 KB; depends only on `androidx.core` (already present), `androidx.annotation`, `annotation-experimental` and `jspecify` |
+| `androidx.work:work-runtime` | 2.12.0 (23 Sep 2026, current stable) | Apache 2.0 | The checks for new recordings after each linked class (persisted one-time jobs with an initial delay, network and battery constraints, kept across reboots) and the planning of class reminders every 12 hours (Lectra v1, [PHASE_V1.md](PHASE_V1.md)); the reminders themselves are alarms, because a WorkManager job did not run in deep Doze on the owner's phone. Maintained by Google (AndroidX, regular releases). AAR 1.26 MB; brings `room-runtime` 2.7.0 and `sqlite` (WorkManager's own job database), `startup-runtime`, `lifecycle-service`/`-livedata`, `tracing`, `concurrent-futures`, `listenablefuture` (Kotlin coroutines were already present). Its manifest adds `RECEIVE_BOOT_COMPLETED` (re-plans jobs after a reboot), `WAKE_LOCK`, `ACCESS_NETWORK_STATE` and `FOREGROUND_SERVICE` (the last three were already declared by Lectra) and its own non-exported receivers and job service. Long processing stays in Lectra's foreground service (ARCHITECTURE.md) |
 | `com.google.android.gms:play-services-auth` | 22.0.0 (Aug 2026, current) | Android Software Development Kit License / Google APIs Terms of Service | Google Identity Services `AuthorizationClient` for the `drive.file` scope, account choice, revocation and the native Drive Picker (Phase 6). Brings `play-services-base`, `-basement`, `-tasks`, `-auth-base`, `-auth-api-phone`. About +2.7 MB to the unminified debug APK. Google Drive REST v3 is called over HTTPS with the platform `HttpURLConnection` and `org.json`: no Google API client library |
-| whisper.cpp (native, static) | v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037` | MIT | On-device speech recognition (Phase 5). Fetched by CMake `FetchContent`, archive checked by SHA-256 `ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720`. Adds 1.8 MB (`liblectra_whisper.so`, uncompressed) to the APK |
+| whisper.cpp (native, static) | v1.9.5, commit `d1be6fde11ac6e0407606b4e42fe72d34add8037` | MIT | On-device speech recognition. Fetched by CMake `FetchContent`, archive checked by SHA-256 `ff1a9053feb509ff9d7729703355541ae9690073a6b1c40eb692c962e0dc1720`. Builds for Android ARM64 with Armv8-A and Neon. The APK carries the upstream MIT notice at `assets/licenses/whisper.cpp.txt`. |
 
 ### Speech models (downloaded after install, never in the APK or the repository)
 
@@ -63,7 +64,7 @@ icon libraries are not needed.
 | Library | Version | Licence |
 |---|---|---|
 | JUnit | 4.13.2 | EPL 1.0 |
-| org.json:json | 20250517 | Public domain (JSON License removed since 20231013) — `testImplementation` only: Android's own `org.json` is a stub on the JVM, so the Drive integration tests and `FakeDriveServer` need the real implementation. Not in the APK |
+| org.json:json | 20260719 | Public domain | JVM tests use the library because the Android SDK test stub does not implement JSON parsing. The APK uses the Android platform library. This version fixes [GHSA-ghc9-756g-vrcv](https://github.com/advisories/GHSA-ghc9-756g-vrcv). |
 
 ## GitHub Actions
 
@@ -81,7 +82,8 @@ icon libraries are not needed.
 |---|---|
 | FFmpeg / FFmpegKit forks | Upstream retired; large native code; LGPL/GPL. Only with a verified need. |
 | yt-dlp / youtubedl-android | Embeds Python; would need session cookies. Only with a verified need. |
-| Hilt, Navigation, Room | Not justified at the current size. |
+| Hilt, Navigation, Room | Not justified at the current size. Room is present only as WorkManager's internal dependency; Lectra's own data stays in files. |
+| `USE_EXACT_ALARM` | Not used: exact class reminders rely on `SCHEDULE_EXACT_ALARM`, which the student grants and can withdraw (PHASE_V1.md, measured need). |
 | Room (re-evaluated for the calendar, Nov 2026) | Needs the KSP plugin and schema migrations for a few hundred records read whole; the calendar uses atomic JSON files like the rest of Lectra (docs/CALENDAR.md). |
 | PdfBox-Android, `androidx.pdf` | Several MB or Android 15+ only for text; the calendar's PDF text extraction is pure Kotlin (no dependency added). OCR libraries wait for Calendar milestone 2. |
 | Analytics / crash reporting SDKs | Privacy. |

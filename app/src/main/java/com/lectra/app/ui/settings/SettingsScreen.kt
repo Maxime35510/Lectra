@@ -101,6 +101,7 @@ fun SettingsScreen(
         )
     }
     LaunchedEffect(Unit) { viewModel.refreshStorage() }
+    val (notificationsAllowed, onAllowNotifications) = com.lectra.app.ui.notifications.rememberNotificationPermission()
 
     Scaffold(topBar = { TopAppBar(title = { Text(stringResource(R.string.settings)) }) }) { padding ->
         Column(
@@ -231,6 +232,9 @@ fun SettingsScreen(
             }
 
             SectionHeader("Notifications")
+            RowGroup {
+                com.lectra.app.ui.notifications.NotificationSettingsSection(notificationsAllowed, onAllowNotifications)
+            }
             RowGroup {
                 SwitchRow("Sound when a job finishes", null, prefs.notificationSound, onChange = viewModel::setNotificationSound)
                 Divider()

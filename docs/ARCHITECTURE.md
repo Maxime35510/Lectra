@@ -23,6 +23,8 @@ Material 3, organised by feature under `com.lectra.app`:
 | `storage`, `settings`, `util` | MediaStore output, DataStore, sanitising | as needed |
 | `institution` | Institution profiles, registry, Institution Manager, migration, Settings actions (docs/MULTI_INSTITUTION.md) | 10 |
 | `detection` | `VideoProviders`: one adapter per video provider (Collaborate only; Panopto, Kaltura, Microsoft Stream planned) | 10 |
+| `liveclass` | Join class: class-link validation, module ↔ Blackboard course suggestion, next class, verifiable statuses, join target ([PHASE_V1.md](PHASE_V1.md)) | v1 |
+| `notifications` | Notification categories and settings, Notification Center (deduplicated, on the phone), class reminders and new-recording checks with WorkManager ([PHASE_V1.md](PHASE_V1.md)) | v1 |
 | `calendar` | Intelligent calendar: document extraction (own PDF text extractor), layout and table recognition, timetable parsers (PSB first), normalization, validation, duplicate and update detection, import revisions, JSON storage per institution and account ([CALENDAR.md](CALENDAR.md)) | 8 (milestone 1) |
 
 Packages are created only when their phase needs them.
@@ -130,8 +132,9 @@ and `setPrompt(int)`, with `AuthorizationRequest.Prompt.SELECT_ACCOUNT`,
 2. Network transfers (download, Drive upload) run as UIDT jobs on Android
    14+, or inside the foreground service (`dataSync`) as a fallback. This must
    be validated on the owner's Android version.
-3. WorkManager is used only for short, deferrable housekeeping (temporary
-   file cleanup, checking for a resumable job). It never starts a foreground
+3. WorkManager (a dependency since Lectra v1, docs/PHASE_V1.md) is used only
+   for short, deferrable work: planning class reminders (delivered by alarms) and the checks for new
+   recordings after linked classes. It never runs the processing pipeline and never starts a foreground
    service from the background. If a job needs to resume, the user gets a
    "Tap to resume" notification.
 4. The job state (spec + checkpoints) is persisted, so any of the above can be

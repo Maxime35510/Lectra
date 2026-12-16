@@ -15,9 +15,14 @@ import com.lectra.app.calendar.model.EventKind
 import com.lectra.app.calendar.model.EventLinks
 import com.lectra.app.calendar.model.EventStatus
 import com.lectra.app.calendar.model.ImportRevision
+import com.lectra.app.calendar.model.ModuleLink
+import com.lectra.app.liveclass.ClassLinks
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption.ATOMIC_MOVE
+import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -59,8 +64,11 @@ class CalendarStore(private val root: File) {
 
     private fun read(file: File, institutionId: String): CalendarData? {
         if (!file.isFile || file.length() > MAX_FILE_BYTES) return null
-        return runCatching { CalendarCodec.decode(JSONObject(file.readText(Charsets.UTF_8))) }.getOrNull()
-            ?.takeIf { it.institutionId == institutionId }
+        val json = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
+        val data = runCatching { CalendarCodec.decode(json) }.getOrNull()?.takeIf { it.institutionId == institutionId } ?: return null
+        // Remove previously stored invitations without rewriting unrelated calendar fields.
+        if (CalendarCodec.sanitizeClassLinks(json)) runCatching { write(file, json) }
+        return data
     }
 
     /**
@@ -71,18 +79,16 @@ class CalendarStore(private val root: File) {
      */
     fun save(data: CalendarData) = synchronized(LOCK) {
         root.mkdirs()
-        val file = file(data.owner)
+        write(file(data.owner), CalendarCodec.encode(data))
+    }
+
+    private fun write(file: File, json: JSONObject) {
         val tmp = tmpFile(file)
         tmp.outputStream().use { out ->
-            out.write(CalendarCodec.encode(data).toString().toByteArray(Charsets.UTF_8))
+            out.write(json.toString().toByteArray(Charsets.UTF_8))
             out.fd.sync()
         }
-        if (!tmp.renameTo(file)) {
-            // Some file systems refuse to rename over an existing file. Until the second rename,
-            // only the temporary file exists, and load() recovers it.
-            file.delete()
-            if (!tmp.renameTo(file)) throw java.io.IOException("Calendar not saved")
-        }
+        Files.move(tmp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
     }
 
     fun delete(owner: String) = synchronized(LOCK) {
@@ -135,6 +141,8 @@ object CalendarCodec {
         put("events", JSONArray().apply { data.events.forEach { put(event(it)) } })
         put("notes", JSONArray().apply { data.notes.forEach { put(note(it)) } })
         put("revisions", JSONArray().apply { data.revisions.forEach { put(revision(it)) } })
+        // Added for Join class; older builds ignore the key (same schema, additive).
+        if (data.moduleLinks.isNotEmpty()) put("moduleLinks", JSONArray().apply { data.moduleLinks.forEach { put(moduleLink(it)) } })
     }
 
     fun decode(json: JSONObject): CalendarData? {
@@ -146,6 +154,8 @@ object CalendarCodec {
             events = json.optJSONArray("events").objects().mapNotNull { runCatching { event(it) }.getOrNull() },
             notes = json.optJSONArray("notes").objects().mapNotNull { runCatching { note(it) }.getOrNull() },
             revisions = json.optJSONArray("revisions").objects().mapNotNull { runCatching { revision(it) }.getOrNull() },
+            moduleLinks = json.optJSONArray("moduleLinks").objects().mapNotNull { runCatching { moduleLink(it) }.getOrNull() }
+                .filterNot { it.isEmpty }.distinctBy { it.moduleCode },
         )
     }
 
@@ -228,7 +238,7 @@ object CalendarCodec {
                 JSONObject().apply {
                     e.links.courseId?.let { put("courseId", it) }
                     e.links.recordingId?.let { put("recordingId", it) }
-                    e.links.classUrl?.let { put("classUrl", it.url); put("classUrlOrigin", it.origin.name) }
+                    putClassUrl(e.links.classUrl)
                 },
             )
         }
@@ -244,7 +254,7 @@ object CalendarCodec {
             EventLinks(
                 courseId = l.str("courseId"),
                 recordingId = l.str("recordingId"),
-                classUrl = l.str("classUrl")?.let { ClassUrl(it, ClassUrl.Origin.valueOf(l.getString("classUrlOrigin"))) },
+                classUrl = classUrl(l),
             )
         } ?: EventLinks()
         return CalendarEvent(
@@ -262,6 +272,53 @@ object CalendarCodec {
             missingSinceRevision = o.str("missingSinceRevision"),
             links = links,
         )
+    }
+
+    private fun moduleLink(m: ModuleLink) = JSONObject().apply {
+        put("moduleCode", m.moduleCode)
+        m.courseId?.let { put("courseId", it) }
+        m.courseName?.let { put("courseName", it) }
+        putClassUrl(m.classUrl)
+        put("updatedAt", m.updatedAt)
+    }
+
+    /** Values written by Lectra are validated again on reading: a file is never trusted blindly. */
+    private fun moduleLink(o: JSONObject) = ModuleLink(
+        moduleCode = o.getString("moduleCode").also { require(it.length in 1..32) },
+        courseId = o.str("courseId")?.takeIf { it.matches(COURSE_ID) },
+        courseName = o.str("courseName")?.take(200),
+        classUrl = classUrl(o),
+        updatedAt = o.optLong("updatedAt"),
+    )
+
+    private val COURSE_ID = Regex("_[0-9]{1,12}_1")
+
+    private fun classUrl(o: JSONObject): ClassUrl? {
+        val url = o.str("classUrl")?.let(ClassLinks::normalize) ?: return null
+        val origin = runCatching { ClassUrl.Origin.valueOf(o.getString("classUrlOrigin")) }.getOrNull() ?: return null
+        return ClassUrl(url, origin)
+    }
+
+    private fun JSONObject.putClassUrl(link: ClassUrl?) {
+        val url = link?.url?.let(ClassLinks::normalize) ?: return
+        put("classUrl", url)
+        put("classUrlOrigin", link.origin.name)
+    }
+
+    internal fun sanitizeClassLinks(json: JSONObject): Boolean {
+        val holders = json.optJSONArray("events").objects().mapNotNull { it.optJSONObject("links") } +
+            json.optJSONArray("moduleLinks").objects()
+        var changed = false
+        holders.filter { it.has("classUrl") }.forEach { holder ->
+            val link = classUrl(holder)
+            if (link == null || holder.str("classUrl") != link.url) {
+                holder.remove("classUrl")
+                holder.remove("classUrlOrigin")
+                holder.putClassUrl(link)
+                changed = true
+            }
+        }
+        return changed
     }
 
     private fun note(n: DayNote) = JSONObject().apply {

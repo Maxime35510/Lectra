@@ -158,20 +158,31 @@ Deterministic algorithms, structured extraction and local OCR come before any
 additional AI model. No Google Calendar permission is requested before that
 phase.
 
-### D5. Live Classes — Planned (Phase 8)
+### D5. Live Classes — Partially implemented (Lectra v1: Join class, [PHASE_V1.md](PHASE_V1.md))
 
 Detection of scheduled sessions and of an available *Join session*; direct
 access; notifications before the start and when a session becomes
 accessible; upcoming classes on Home. *Join available* does not mean the
 class or the recording has started.
 
-### D6. Blackboard Notification Center — Planned (next major phase after the PSB calendar)
+Done in v1: next class on Home, Calendar and Courses; module ↔ Blackboard
+course link; class link typed by the student; Join class in Lectra or the
+browser; reminders before classes; statuses only when verifiable. See
+PHASE_V1.md §5 for the detection of Collaborate sessions.
+
+### D6. Blackboard Notification Center — Partially implemented (Lectra v1, [PHASE_V1.md](PHASE_V1.md))
 
 Independently configurable notifications: New recording, New announcement,
 New course material, New assignment, Assignment deadline, New grade,
 Schedule change, Class starting, Attendance reminder, Processing completed.
 Respect Android background limits; never promise instant detection when it
 cannot be guaranteed.
+
+Done in v1: Notification Center (bell on Home), Class starting (reminders),
+New recording, Processing completed and failed, Schedule change (timetable
+imports), per-category settings and reminder delays. New course material,
+new assignment, deadlines, grades and attendance reminders stay planned;
+see PHASE_V1.md §5 for announcements and online classes.
 
 ### D7. Qwickly Attendance — Postponed (30 November 2026: nothing is developed for now)
 

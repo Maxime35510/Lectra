@@ -52,8 +52,10 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   signing key). Install over the existing app (`adb install -r`); never
   uninstall Lectra without approval: it holds the owner's Blackboard session
   and Google grants.
-- Phone tests are silent: never play audio, never change the media volume,
-  never touch the owner's personal files.
+- Phone tests may include audio playback, notification sounds and vibration
+  when required to validate a feature. Keep testing minimally disruptive. Do
+  not access unrelated applications or personal files. Restore any device
+  settings changed during testing.
 - Every deliverable must be buildable by GitHub Actions and installable as an
   APK downloaded on the phone.
 - Never ask for signing keys, passwords, tokens or other secrets in the
@@ -70,7 +72,7 @@ PROJECT_STATUS.md (and ROADMAP.md if needed) at the end of every phase.
   downloads manager, Google Drive) · 7 Blackboard Recording Engine (7.1–7.8 done, merged
   29 Nov 2026 in PR #6; real PSB downloads via the 7.6 route; Release
   build 60 at that merge) · 8 Live Classes & Schedule (PSB calendar: PDF
-  import implemented, PR #11, docs/CALENDAR.md; next, each after approval:
+  import done, PR #11 merged 30 Nov 2026, Release build 87, docs/CALENDAR.md; next, each after approval:
   Blackboard calendar sync, course/timetable association, Join class, Save
   recording when available, timetable updates; Excel/Word/OCR deferred) ·
   next major phase: Notification Center · 9 Attendance Assistant (Qwickly

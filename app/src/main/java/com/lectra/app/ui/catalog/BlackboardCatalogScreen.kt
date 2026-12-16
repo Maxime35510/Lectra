@@ -12,7 +12,7 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
-import android.webkit.WebViewClient
+import com.lectra.app.web.InstitutionWebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -124,6 +124,29 @@ private class HiddenPageWork {
 @Composable
 fun BlackboardCatalogScreen(
     /** The active institution; the screen is recreated (new WebView, new profile) when it changes. */
+    institution: Institution,
+    viewModel: BlackboardCatalogViewModel,
+    sessionViewModel: BlackboardSessionViewModel,
+    onConnect: () -> Unit,
+    onUseRecording: (BlackboardRecording) -> Unit,
+    onProcessSelection: (List<BlackboardRecording>) -> Unit,
+    onBrowserVisibleChange: (Boolean) -> Unit,
+    /** "Next class: …" of a module, from the student's calendar (Join class), or null. */
+    nextClass: (BlackboardCourse) -> String? = { null },
+    onOpenNextClass: (BlackboardCourse) -> Unit = {},
+) = androidx.compose.runtime.CompositionLocalProvider(LocalNextClass provides NextClassLookup(nextClass, onOpenNextClass)) {
+    CatalogScreenContent(institution, viewModel, sessionViewModel, onConnect, onUseRecording, onProcessSelection, onBrowserVisibleChange)
+}
+
+/** The calendar's next class of each module, for the module cards. */
+private class NextClassLookup(val line: (BlackboardCourse) -> String?, val open: (BlackboardCourse) -> Unit)
+
+private val LocalNextClass = androidx.compose.runtime.staticCompositionLocalOf { NextClassLookup({ null }, {}) }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
+@Composable
+private fun CatalogScreenContent(
     institution: Institution,
     viewModel: BlackboardCatalogViewModel,
     sessionViewModel: BlackboardSessionViewModel,
@@ -324,7 +347,7 @@ fun BlackboardCatalogScreen(
                                 allowed
                             },
                         )
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : InstitutionWebViewClient(policy) {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 if (!request.isForMainFrame) return false
                                 return !policy.isAllowedTopLevelNavigation(request.url.toString())
@@ -656,6 +679,17 @@ private fun ModuleCard(
                     )
                     if (newCount > 0) StatusChip("$newCount NEW", ChipTone.ACCENT)
                 }
+                val nextClass = LocalNextClass.current
+                nextClass.line(course)?.let { line ->
+                    Row(
+                        Modifier.clickable { nextClass.open(course) },
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(painterResource(R.drawable.ic_schedule), null, Modifier.size(14.dp), tint = MaterialTheme.colorScheme.primary)
+                        Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
             if (state.loadingModule == course.id) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -732,9 +766,14 @@ private fun RecordingRow(
             }
         }
         AnimatedVisibility(visible = showDetails) {
-            Row(Modifier.padding(start = 48.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen) { Text("Open in player") }
-                OutlinedButton(onClick = onUse) { Text("Use on Home") }
+            // The two actions wrap as a whole (never inside a label) on narrow screens or large text.
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(start = 48.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Button(onClick = onOpen) { Text("Open in player", maxLines = 1) }
+                OutlinedButton(onClick = onUse) { Text("Use on Home", maxLines = 1) }
             }
         }
     }
@@ -762,8 +801,9 @@ private fun parseCourses(view: WebView, policy: BlackboardWebPolicy, model: Blac
                 model.error()
             } else {
                 // The signed-in user's ID only separates accounts: it is hashed, never stored.
-                view.evaluateJavascript(ACCOUNT_SCRIPT) { identity ->
-                    model.coursesLoaded(policy.institution.id, courses, runCatching { JSONTokener(identity).nextValue() as? String }.getOrNull())
+                view.evaluateJavascript(com.lectra.app.catalog.BlackboardIdentity.SCRIPT) { identity ->
+                    if (!policy.isLearnPath(view.url, "/ultra/course")) return@evaluateJavascript
+                    model.coursesLoaded(policy.institution.id, courses, com.lectra.app.catalog.BlackboardIdentity.read(identity))
                     then()
                 }
             }
@@ -812,28 +852,14 @@ private fun readRecordings(
 ) {
     val courseId = read.courseId
     val courseName = model.state.value.course(courseId)?.name.orEmpty()
-    view.evaluateJavascript(RECORDINGS_SCRIPT) { raw ->
+    view.evaluateJavascript(com.lectra.app.catalog.RecordingsList.SCRIPT) { raw ->
         if (work.module !== read) return@evaluateJavascript
-        runCatching {
-            val array = resultArray(raw)
-            List(array.length()) { index ->
-                val item = array.getJSONObject(index)
-                BlackboardRecording(
-                    id = item.getString("id"),
-                    courseId = courseId,
-                    courseName = courseName,
-                    title = item.getString("title"),
-                    date = item.optString("date"),
-                    duration = item.optString("duration"),
-                    captions = RecordingAccess.captions(item.optFlag("subtitles"), item.optBoolean("noCaptionsText")),
-                    authorizedDownload = RecordingAccess.download(item.optFlag("canDownload")),
-                    sourcePath = "/ultra/courses/$courseId${CollaborateLaunch.LEARN_SUFFIX}",
-                )
-            }
-        }.onSuccess { recordings ->
+        runCatching { com.lectra.app.catalog.RecordingsList.read(raw, courseId, courseName) }.onSuccess { page ->
+            val recordings = page.recordings
             // Collaborate renders its table after its own fetch: an empty list is
             // accepted only after several reads (ModulePageRead.MAX_EMPTY_READS).
-            if (read.onListRead(recordings.size)) {
+            // A list with more pages is still being read (RecordingsList.SCRIPT).
+            if (page.complete && read.onListRead(recordings.size)) {
                 work.module = null
                 model.recordingsLoaded(policy.institution.id, courseId, recordings)
                 work.afterModule()
@@ -912,7 +938,7 @@ private fun securePopupClient(
             // Same profile as the opener (the institution's own session).
             val child = WebSessions.createChild(context, view) ?: return false
             var navigated = false
-            child.webViewClient = object : WebViewClient() {
+            child.webViewClient = object : InstitutionWebViewClient(policy) {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     if (!request.isForMainFrame) return false
                     navigated = true
@@ -948,41 +974,4 @@ private val COURSES_SCRIPT = """
     }))))()
 """.trimIndent()
 
-/**
- * Blackboard's internal user ID (for example "_12345_1") from the page's own
- * initial context, used only to keep accounts apart: it is hashed at once and
- * never stored. No other field is read. (The side menu that shows the user's
- * name is not rendered at phone width, measured on the owner's phone.)
- */
-private val ACCOUNT_SCRIPT = """
-    (() => { const id = window.__initialContext && window.__initialContext.user && window.__initialContext.user.id;
-      return (typeof id === 'string' && /^_[0-9]+_[0-9]+${'$'}/.test(id)) ? id : ''; })()
-""".trimIndent()
 
-/**
- * Reads the recordings table Collaborate rendered. Besides the visible text,
- * it reads three booleans from the row's own data, which Collaborate already
- * sent to the student's page: `canDownload` (the instructor's "Allow recording
- * downloads" setting) and whether uploaded, embedded or automatic subtitles
- * exist. No link, token or other field is read. A flag that is missing stays
- * null, so Lectra shows the download as unknown rather than guessing.
- */
-private val RECORDINGS_SCRIPT = """
-    (() => JSON.stringify([...document.querySelectorAll('tr.recording-row-all-recordings')].map(row => {
-      const button = row.querySelector('button[id^="recording-"][id${'$'}="-launch-dropdown-toggle"]');
-      const id = (button?.id || '').replace(/^recording-/, '').replace(/-launch-dropdown-toggle${'$'}/, '');
-      const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
-      const date = text.match(/Date:\s*(.*?)\s*Duration:/)?.[1] || '';
-      const duration = text.match(/Duration:\s*([0-9:]+)/)?.[1] || '';
-      let canDownload = null, subtitles = null;
-      try {
-        const scope = window.angular && angular.element(row).scope();
-        const rec = scope && (scope.recording || scope.row);
-        if (rec && rec.id === id) {
-          if (typeof rec.canDownload === 'boolean') canDownload = rec.canDownload;
-          subtitles = !!(rec.userSubtitles || rec.embeddedSubtitles || rec.asrSubtitles);
-        }
-      } catch (e) { }
-      return { id, title: (button?.innerText || '').trim(), date, duration, noCaptionsText: /No captions/i.test(text), canDownload, subtitles };
-    }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id))))()
-""".trimIndent()

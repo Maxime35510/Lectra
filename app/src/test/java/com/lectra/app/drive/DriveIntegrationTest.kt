@@ -277,6 +277,22 @@ class DriveIntegrationTest {
     }
 
     @Test
+    fun `an absent checksum blocks upload verification and local deletion`() = runBlocking {
+        val uploader = uploader()
+        val pending = job(file("t.txt", 800)).copy(deleteLocalAfterUpload = true)
+        server.omitChecksums = true
+        assertTrue(runCatching { uploader.upload(pending) }.exceptionOrNull() is UploadFailed)
+        assertFalse(saved.last().results.single().driveVerified)
+
+        server.omitChecksums = false
+        val done = uploader.upload(saved.last())
+        val ref = done.results.single()
+        assertTrue(uploader.stillOnDrive(ref))
+        server.omitChecksums = true
+        assertFalse(uploader.stillOnDrive(ref))
+    }
+
+    @Test
     fun `a chosen folder is used, and a deleted one is reported`() = runBlocking {
         val picked = server.createUserFolder(one, "Course folder")
         val done = uploader().upload(job(file("t.txt", 500), root = picked.id))

@@ -3,6 +3,8 @@ package com.lectra.app.acquisition
 import android.content.Context
 import android.os.StatFs
 import androidx.core.net.toUri
+import com.lectra.app.catalog.AccountKey
+import com.lectra.app.catalog.OffscreenModuleRead
 import com.lectra.app.media.MediaProbe
 import com.lectra.app.model.BlackboardCourse
 import com.lectra.app.model.BlackboardRecording
@@ -43,16 +45,6 @@ interface SimulatedCollaborate {
 
 object AcquisitionEnvironment {
     fun simulated(context: Context): SimulatedCollaborate? = DebugAcquisitionHooks.simulated(context.applicationContext)
-
-    fun provider(
-        context: Context,
-        institution: com.lectra.app.institution.Institution,
-        courseId: String,
-        recordingId: String,
-        route: DownloadRoute = DownloadRoute.PROVIDER_DOWNLOAD_ACTION,
-    ): RecordingProvider =
-        simulated(context)?.takeIf { it.owns(courseId) }?.provider(recordingId)
-            ?: CollaborateProvider(context.applicationContext, institution, courseId, recordingId, route)
 }
 
 /** Collaborate: its own download action, or (institution route) its player's media in the student's session. */
@@ -105,7 +97,8 @@ object RecordingAcquisition {
         // The job's own institution (never the active one): its session, hosts and rules.
         val institution = institutionOf(app, job)
         if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) checkInstitutionRoute(app, institution, job, courseId, recordingId)
-        val provider = AcquisitionEnvironment.provider(app, institution, courseId, recordingId, jobRoute)
+        val simulated = AcquisitionEnvironment.simulated(app)?.takeIf { it.owns(courseId) }
+        val provider = simulated?.provider(recordingId) ?: CollaborateProvider(app, institution, courseId, recordingId, jobRoute)
         // Route of the source being downloaded; every hop is checked against its hosts.
         var route: DownloadRoute? = null
         val downloader = ResumableDownloader(
@@ -121,6 +114,13 @@ object RecordingAcquisition {
             target = target,
             offer = {
                 onOffer()
+                val account = job.accountKey?.takeIf(AccountKey::isKnown)
+                if (simulated == null && account != null && !OffscreenModuleRead.verify(app, institution, account)) {
+                    throw AcquisitionException(
+                        AcquisitionException.Reason.SIGNED_OUT,
+                        "Lectra could not verify the Blackboard account that queued this recording. Sign in to that account from Courses, then retry.",
+                    )
+                }
                 when (val result = provider.discovery.discover(kind)) {
                     is DiscoveryResult.Found -> {
                         route = result.source.route
@@ -139,7 +139,11 @@ object RecordingAcquisition {
                     is DiscoveryResult.Refused -> throw AcquisitionException(AcquisitionException.Reason.NOT_ALLOWED, result.message)
                     DiscoveryResult.NoAnswer -> throw AcquisitionException(
                         AcquisitionException.Reason.PROVIDER,
-                        "Collaborate did not show its download option. Check your connection, then retry.",
+                        if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) {
+                            "Collaborate's player did not open this recording in time. Check your connection, then retry."
+                        } else {
+                            "Collaborate did not show its download option. Check your connection, then retry."
+                        },
                     )
                 }
             },
@@ -147,7 +151,7 @@ object RecordingAcquisition {
             onProgress = onProgress,
         )
         // Debug builds with the simulated provider only: byte-for-byte check against the synthetic source.
-        AcquisitionEnvironment.simulated(app)?.takeIf { it.owns(courseId) }?.verifyDownload(target)
+        simulated?.verifyDownload(target)
         if (captions) return AcquiredSource(target, null)
         val probe = withContext(Dispatchers.IO) { runCatching { MediaProbe.probe(app, target.toUri()) }.getOrNull() }
         val durationUs = probe?.durationUs ?: 0L

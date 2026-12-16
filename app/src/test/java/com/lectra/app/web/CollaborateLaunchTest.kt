@@ -51,4 +51,15 @@ class CollaborateLaunchTest {
         assertEquals(true, CollaborateLaunch.isPlayerPage("https://au.bbcollab.com/collab/ui/session/playback", psb))
         assertEquals(false, CollaborateLaunch.isPlayerPage("https://au-lti.bbcollab.com/collab/ui/scheduler/recording", psb))
     }
+
+    @Test
+    fun looksForARecordingOnEveryPageWithCollaboratesOwnPager() {
+        val id = "0123456789abcdef0123456789abcdef"
+        val seek = CollaborateLaunch.seekScript(id)
+        assertEquals(true, seek.contains("pagination.prevPage()") && seek.contains("pagination.nextPage()"))
+        assertEquals(true, seek.contains("'absent'"))
+        // Watch now looks on the other pages before it reports the recording missing.
+        assertEquals(true, CollaborateLaunch.watchNowScript(id, click = false).contains("window.__lectraSeek"))
+        assertThrows(IllegalArgumentException::class.java) { CollaborateLaunch.seekScript("x'); alert(1); ('") }
+    }
 }

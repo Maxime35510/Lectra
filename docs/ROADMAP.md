@@ -128,9 +128,9 @@ readable lists and settings, status bar in both themes, faster cold start
 
 Includes the **PSB calendar** (FEATURE_BACKLOG.md §D4, [CALENDAR.md](CALENDAR.md)):
 
-1. Calendar foundation and PSB PDF timetable import — **implemented**
-   (29–30 November 2026, PR #11: security review, month swipe and Today
-   added; awaiting the owner's final approval before merging).
+1. Calendar foundation and PSB PDF timetable import — **done**
+   (29–30 November 2026, PR #11 merged on 30 November 2026 as `7fc18ad`;
+   Lectra Release build 87 on the owner's phone).
 2. Next, to finish the PSB calendar (each step after the owner's approval):
    Blackboard calendar synchronization; association of courses and
    timetable classes; **Join class** (official class link only); **Save
@@ -149,6 +149,29 @@ published, configurable reminders, battery-friendly background checks.
 *Join available* does not prove the class started or that recording is on:
 distinguish **Scheduled**, **Join available** and **Recording active** (only
 when really observable). Never invent a status.
+
+## Lectra v1: Join class and Notifications (implemented, awaiting the owner's review)
+
+Requested by the owner on 30 November 2026 as the final feature
+development of Lectra v1 (branch `v1-join-class-notifications`,
+[PHASE_V1.md](PHASE_V1.md)). It takes the **Join class** step of Phase 8
+and the **Notification Center** phase:
+
+- Join class in Calendar, Courses and Home: next class, module ↔ Blackboard
+  course link (suggested from the student's own catalog, confirmed by the
+  student), class link typed by the student (validated, https only), Join
+  in Lectra (institution's pages, student's session) or in the browser,
+  statuses only when verifiable.
+- Notifications: Android notifications (one channel per category) and a
+  Notification Center behind a bell on Home (the five tabs are unchanged);
+  class reminders, new recordings, processing completed or failed,
+  timetable changes; Settings › Notifications with categories and reminder
+  delays; alarms (exact with the student's *Alarms & reminders* access) and
+  WorkManager, no server, no duplicates.
+
+Not in v1: Blackboard calendar sync, Save recording when available,
+Qwickly, the intelligent player, global search, new video providers,
+Google Calendar, OCR, automatic recording acquisition.
 
 ## Phase 9: Attendance Assistant — postponed (30 November 2026)
 
@@ -214,10 +237,10 @@ detection and installation with user confirmation; alpha with a few PSB
 students, student beta, first stable public release. The development
 repository is not made public without the owner's authorization.
 
-## Next major phase after the calendar: Notification Center
+## Notification Center
 
-FEATURE_BACKLOG.md §D6, for PSB's Blackboard. Starts only after the PSB
-calendar is finished and the owner approves it.
+FEATURE_BACKLOG.md §D6, for PSB's Blackboard. Brought into Lectra v1 by the
+owner on 30 November 2026 (section above, [PHASE_V1.md](PHASE_V1.md)).
 
 ## Later phases (order to be approved)
 

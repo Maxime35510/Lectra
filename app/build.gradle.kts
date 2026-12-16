@@ -36,7 +36,7 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = ciVersionCode ?: 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
 
         // whisper.cpp is built for 64-bit ARM phones only (the owner's phone
         // and nearly every Android 10+ phone). See docs/PHASE_5.md.
@@ -126,6 +126,8 @@ dependencies {
     // WebView profiles: one cookie jar and storage per institution (docs/MULTI_INSTITUTION.md).
     implementation(libs.androidx.webkit)
     implementation(libs.play.services.auth)
+    // Class reminders and battery-friendly background checks (docs/PHASE_V1.md).
+    implementation(libs.androidx.work.runtime)
 
     testImplementation(libs.junit)
     // Real org.json on the JVM (android.jar only has stubs) for the simulated-Drive tests.

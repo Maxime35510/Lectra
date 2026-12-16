@@ -136,6 +136,27 @@ data class ClassUrl(val url: String, val origin: Origin) {
     enum class Origin { OFFICIAL, ENTERED_BY_STUDENT }
 }
 
+/**
+ * The student's links for one module of the timetable (Join class): the
+ * Blackboard course it belongs to, confirmed by the student from their own
+ * catalog, and an optional class address the student typed. Stored per
+ * module code, so a newer timetable keeps them for every class of the module.
+ * Never filled by Lectra on its own.
+ */
+data class ModuleLink(
+    /** Module code as printed in the timetable (`901XY`). */
+    val moduleCode: String,
+    /** Blackboard course ID (`_12345_1`) of the student's own catalog, or null. */
+    val courseId: String? = null,
+    /** Course name as Blackboard shows it, for display only. */
+    val courseName: String? = null,
+    /** Class address the student entered for this module (validated, https only). */
+    val classUrl: ClassUrl? = null,
+    val updatedAt: Long = 0,
+) {
+    val isEmpty: Boolean get() = courseId == null && classUrl == null
+}
+
 enum class EventStatus {
     ACTIVE,
 
@@ -212,7 +233,21 @@ data class CalendarData(
     val events: List<CalendarEvent> = emptyList(),
     val notes: List<DayNote> = emptyList(),
     val revisions: List<ImportRevision> = emptyList(),
+    /** The student's module links (Join class), one per module code. */
+    val moduleLinks: List<ModuleLink> = emptyList(),
 ) {
+    fun moduleLink(moduleCode: String?): ModuleLink? = moduleCode?.let { code -> moduleLinks.firstOrNull { it.moduleCode == code } }
+
+    /** Blackboard course of [event]: its own link, else its module's. */
+    fun courseIdFor(event: CalendarEvent): String? = event.links.courseId ?: moduleLink(event.details.moduleCode)?.courseId
+
+    /** Class address of [event]: its own, else its module's. Never invented. */
+    fun classUrlFor(event: CalendarEvent): ClassUrl? = event.links.classUrl ?: moduleLink(event.details.moduleCode)?.classUrl
+
+    /** Replaces (or removes, when empty) the link of [link]'s module. */
+    fun withModuleLink(link: ModuleLink): CalendarData =
+        copy(moduleLinks = moduleLinks.filterNot { it.moduleCode == link.moduleCode } + listOfNotNull(link.takeUnless { it.isEmpty }))
+
     val activeEvents: List<CalendarEvent> get() = events.filter { it.status == EventStatus.ACTIVE }
     val lastRevision: ImportRevision? get() = revisions.lastOrNull()
 

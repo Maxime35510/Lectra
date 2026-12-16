@@ -2,8 +2,11 @@ package com.lectra.app.storage
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.StatFs
+import android.os.Process
 import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.lectra.app.media.MediaException
@@ -41,8 +44,9 @@ object SharedImports {
     fun isAcceptableShare(context: Context, uri: Uri): Boolean =
         uri.scheme == ContentResolver.SCHEME_CONTENT &&
             !uri.authority.isNullOrBlank() &&
-            uri.authority != "${context.packageName}.files" &&
-            !uri.authority!!.startsWith(context.packageName)
+            !uri.authority!!.startsWith(context.packageName) &&
+            context.checkUriPermission(uri, Process.myPid(), Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) ==
+            PackageManager.PERMISSION_GRANTED
 
     /** True when [uri] is a private copy made by [copy]. */
     fun isPrivateCopy(context: Context, uri: Uri): Boolean {

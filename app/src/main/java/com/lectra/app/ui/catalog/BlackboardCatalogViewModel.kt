@@ -22,6 +22,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class BlackboardCatalogState(
@@ -88,6 +90,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     private var cacheReady = CompletableDeferred<Unit>()
     private var coursesAttemptAt: Long? = null
     private val moduleAttemptAt = mutableMapOf<String, Long>()
+    private val persistLock = Mutex()
 
     init {
         viewModelScope.launch {
@@ -205,6 +208,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         viewModelScope.launch {
             val current = _state.value
             val stored = if (current.accountKey != key && AccountKey.isKnown(key)) withContext(Dispatchers.IO) { target.load(key) } else null
+            if (store !== target || _state.value.institution?.id != institutionId) return@launch
             val base = AccountKey.baseSnapshot(current.accountKey, current.snapshot, key) { stored ?: com.lectra.app.catalog.CatalogSnapshot() }
             val snapshot = NewRecordings.applyCourses(base, courses, System.currentTimeMillis())
             _state.update {
@@ -227,6 +231,7 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
     fun recordingsLoaded(institutionId: String, courseId: String, recordings: List<BlackboardRecording>) {
         CatalogPerf.end("module", "module read (${recordings.size} recordings)")
         if (_state.value.institution?.id != institutionId) return
+        val before = _state.value.snapshot.newIds
         _state.update {
             it.copy(
                 snapshot = NewRecordings.applyScan(it.snapshot, courseId, recordings, System.currentTimeMillis()),
@@ -235,6 +240,16 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
             )
         }
         persist()
+        // Recordings that appeared since the module was last read: recorded in the Notification
+        // Center (the student is looking at Courses, so no Android alert). Same key as the
+        // background check, so a recording is never notified twice.
+        val appeared = recordings.filter { it.id in _state.value.snapshot.newIds && it.id !in before }
+        val account = _state.value.accountKey
+        if (appeared.isNotEmpty() && AccountKey.isKnown(account)) {
+            viewModelScope.launch {
+                appeared.forEach { r -> com.lectra.app.notifications.NewRecordingNotices.post(getApplication(), institutionId, account, r, show = false) }
+            }
+        }
     }
 
     fun error() {
@@ -324,10 +339,21 @@ class BlackboardCatalogViewModel(application: Application) : AndroidViewModel(ap
         val s = _state.value
         val store = store ?: return
         val key = s.accountKey ?: return
-        viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                store.save(key, s.snapshot)
-                store.setLastAccount(key)
+        viewModelScope.launch {
+            persistLock.withLock {
+                val accountChanged = withContext(Dispatchers.IO) {
+                    if (!AccountKey.isKnown(key)) return@withContext false
+                    runCatching {
+                        store.save(key, s.snapshot)
+                        if (this@BlackboardCatalogViewModel.store !== store || _state.value.accountKey != key || store.lastAccount() == key) {
+                            false
+                        } else {
+                            store.setLastAccount(key)
+                            true
+                        }
+                    }.getOrDefault(false)
+                }
+                if (accountChanged) com.lectra.app.liveclass.CalendarChanges.notifyChanged()
             }
         }
     }

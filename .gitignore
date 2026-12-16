@@ -16,6 +16,7 @@ Thumbs.db
 
 # ---- Machine-specific configuration ----
 local.properties
+.local/
 
 # ---- Signing material and secrets: NEVER commit ----
 *.jks

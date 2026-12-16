@@ -37,8 +37,8 @@ object CalendarPipeline {
 }
 
 /*
- * Interfaces prepared for the next calendar milestones. They have no
- * implementation in milestone 1 and nothing in the app pretends otherwise.
+ * Interfaces prepared for later calendar steps. They have no
+ * implementation yet and nothing in the app pretends otherwise.
  */
 
 /** Milestone 2: text recognition of scanned or photographed timetables, on the phone. */
@@ -51,16 +51,12 @@ interface BlackboardCalendarSource {
     suspend fun events(institutionId: String, from: LocalDate, to: LocalDate): List<ParsedEvent>
 }
 
-/** Milestone 3: the official meeting address of a class, when the institution publishes one. Never invented. */
-interface ClassLinkResolver {
-    suspend fun officialUrl(event: CalendarEvent): String?
-}
-
-/** Milestone 3: configurable reminders before classes. */
-interface ClassReminderScheduler {
-    fun schedule(events: List<CalendarEvent>, minutesBefore: Int)
-    fun cancelAll()
-}
+/*
+ * Join class and class reminders (prepared here as ClassLinkResolver and
+ * ClassReminderScheduler) are implemented since Lectra v1 by
+ * liveclass/LiveClasses.joinTarget and notifications/ClassReminders
+ * (docs/PHASE_V1.md).
+ */
 
 /**
  * Milestone 4: the published recording of a class, once Blackboard shows one

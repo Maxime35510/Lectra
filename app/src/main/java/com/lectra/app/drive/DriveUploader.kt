@@ -206,9 +206,9 @@ class DriveUploader(
         }))
     }
 
-    /** MD5 when Drive reports one (binary files), always the size. */
+    /** Drive must report both size and checksum for every uploaded media or text file. */
     private fun matches(item: DriveItem, size: Long, md5: String): Boolean =
-        item.size == size && (item.md5 == null || item.md5.equals(md5, ignoreCase = true))
+        !item.trashed && item.size == size && md5.equals(item.md5, ignoreCase = true)
 
     /** Runs a Drive call with a valid token, renewing it once, and retrying network and server errors. */
     private suspend fun <T> call(block: suspend (DriveApi) -> T): T {
