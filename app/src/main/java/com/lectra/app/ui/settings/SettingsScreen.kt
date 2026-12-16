@@ -277,6 +277,8 @@ fun SettingsScreen(
                 Divider()
                 ListRow("Privacy", subtitle = stringResource(R.string.settings_privacy_value), icon = R.drawable.ic_info)
                 Divider()
+                PrivacyPolicyRow()
+                Divider()
                 ResponsibleUseRow()
             }
             CreatorCredits()
@@ -347,6 +349,25 @@ private fun ResponsibleUseRow() {
     if (open) ResponsibleUseDialog(acceptance) { open = false }
 }
 
+/** About › the full privacy policy, published with the website and opened in the browser. */
+@Composable
+private fun PrivacyPolicyRow() {
+    val context = LocalContext.current
+    ListRow(
+        "Privacy policy",
+        subtitle = "Read the full policy online",
+        icon = R.drawable.ic_link,
+        onClick = {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.content.Intent.ACTION_VIEW, PRIVACY_POLICY_URL.toUri())
+                        .addCategory(android.content.Intent.CATEGORY_BROWSABLE),
+                )
+            }
+        },
+    )
+}
+
 /** About › creator (Phase 7.8): minimal credits and two profile links, opened in the browser. */
 @Composable
 private fun CreatorCredits() {
@@ -376,3 +397,4 @@ private const val CREATOR_NAME = "Made by Lou-Ming"
 private const val CREATOR_TAGLINE = "Built for students, by a student."
 private const val GITHUB_URL = "https://github.com/Maxime35510"
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/lou-ming-dastot/"
+private const val PRIVACY_POLICY_URL = "https://maxime35510.github.io/lectra/privacy.html"

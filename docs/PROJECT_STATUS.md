@@ -24,6 +24,8 @@ user-facing changes.
 | Live class join, second real account, provider-enabled download | Not verified (no opportunity) |
 | Privacy review and history cleanup | Done with the owner's approval: rewritten history (noreply author address, study details and account handles replaced), rescanned clean ([PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)) |
 | Build numbers in this repository | CI `versionCode` = run number + 1000, above every development build (installed Release: 99) |
+| Website | Public at `https://maxime35510.github.io/lectra/` with the privacy policy and terms (separate repository `Maxime35510.github.io`, owner's approval) |
+| In-app privacy policy link | Release compliance correction (owner's approval): *Settings › About › Privacy policy* opens the online policy; the *Privacy* notice names Hugging Face and Google Safe Browsing |
 
 **Next:** the owner adds the release signing secrets to this repository
 (docs/SIGNING.md §6), then CI signs v1.0.0 from this source. Tagging
