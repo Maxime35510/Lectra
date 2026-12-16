@@ -24,7 +24,7 @@ WebView profile and allowlist, and goes with it when it is removed.
   - **Blackboard module**: the Blackboard course of the class's module.
     Lectra suggests it from the student's own catalog when exactly one course
     carries the timetable's module code (`901XY` in
-    `CU T999 PSB901XY Distributed Systems FT`), or, failing that,
+    `CU T999 PSB901XY Distributed Systems FT`, fictitious example), or, failing that,
     exactly the module's name. *Suggested: matched by module code* stays
     visible until the student taps **Confirm**; **Change** lists the
     student's own courses; **Unlink** removes it. The link is stored per
@@ -221,7 +221,8 @@ The follow-up to the independent review is recorded in [PHASE_V1_REVIEW.md](PHAS
 ## 5. Collaborate sessions and announcements (investigation)
 
 Observed on 30 November 2026 at 19:02–19:03 (Singapore), in Lectra Debug,
-with the owner's own Blackboard session, on the course of *Distributed Systems* (901XY), read only (nothing was joined, nothing clicked
+with the owner's own Blackboard session, on the course of one of the
+owner's modules (anonymized), read only (nothing was joined, nothing clicked
 except menus):
 
 - **Join class from a linked module works**: *Join class* opened the
@@ -273,8 +274,8 @@ only, new IDs only for modules read before), the shared list parser.
 | Test | Result | Evidence |
 |---|---|---|
 | Update over the existing install | Pass | `adb install -r`, first install date kept (25 Nov) |
-| Home: *Next class* card and bell | Pass | *Distributed Systems*, *Tomorrow, 3:30 PM – 6:30 PM*, *Room 5A (EX)*, *Scheduled*, *Starts in 20 h 30 min*; bell with unread count |
-| Module suggestion from the real catalog | Pass | *Suggested: matched by module code* (901XY → its Blackboard course), **Confirm** → *Linked by you*, applied to every 901XY class including online ones |
+| Home: *Next class* card and bell | Pass | *Module A* (anonymized), *Tomorrow, 3:30 PM – 6:30 PM*, *its room*, *Scheduled*, *Starts in 20 h 30 min*; bell with unread count |
+| Module suggestion from the real catalog | Pass | *Suggested: matched by module code* (module code → its Blackboard course), **Confirm** → *Linked by you*, applied to every class of the module including online ones |
 | Class link validation in the dialog | Pass | Zoom-style link with `pwd=` refused (message names the parameter, never its value); `http://` refused; valid `https` link saved as *Added by you*, fragment dropped; **Remove** |
 | Join class, link on another site | Pass | Confirmation *Open in your browser?* naming the host; cancelled (fictitious host) |
 | Join class, linked module | Pass | The course's Learn Ultra page opened in Lectra, signed in; *Class Collaborate · Join session* there (§5); nothing joined |
@@ -289,7 +290,7 @@ only, new IDs only for modules read before), the shared list parser.
 | Notification Center | Pass | Entry with title, text, category and age; unread dot and badge; tapping opens the class in Calendar |
 | Expired Blackboard session | Pass | Background check with the session expired overnight: stopped at the sign-in page, one *Blackboard session expired* entry (tap → sign-in), no Android alert; run again the same day: no second entry |
 | Background check, valid session, **phone locked** | Pass | Module read off-screen: 4 recordings, 0 new (matches Courses) |
-| New recording notified from the background, phone locked | Pass | With one recording ID temporarily removed from a copy of the catalog's known list: *New recording available · recording_4 · Distributed Systems*, silent; catalog restored (same MD5) |
+| New recording notified from the background, phone locked | Pass | With one recording ID temporarily removed from a copy of the catalog's known list: *New recording available · recording_4 · Module A* (anonymized), silent; catalog restored (same MD5) |
 | HONOR power manager | Noted | `cmd jobscheduler run -f` is refused by HONOR's *iAware* (phone locked or not); a normally scheduled job ran while locked. Debug builds have a DUMP-guarded test trigger (`DebugRecordingCheckReceiver`, absent from release) |
 | Owner data and settings | Restored, compared | Calendar file restored to its pre-test MD5 (`27e9e6a4…`, test corrections and module link removed); catalog MD5 unchanged; jobs, Drive accounts, preferences, agreement, personal-use confirmations and registry identical before and after; *Alarms & reminders* reset to its default (off); Doze and battery simulation reset; test Notification Center and debug files deleted. Changed: `notifications/alarms.txt` (new), ART profile and WebView's own preferences (reinstall, owner's sign-in) |
 

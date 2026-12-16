@@ -28,8 +28,8 @@ Over time Lectra also helps students follow their courses: course resources,
 an intelligent calendar, live classes, attendance reminders and Blackboard
 notifications, all locally on the phone.
 
-Origin: revision needs at PSB Academy (Singapore), where lectures are
-recorded in Blackboard Collaborate.
+Origin: revision needs at PSB Academy (Singapore), where
+lectures are recorded in Blackboard Collaborate.
 
 ## Users and institutions (PSB-first, 30 November 2026)
 

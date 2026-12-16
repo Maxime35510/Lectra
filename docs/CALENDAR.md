@@ -186,7 +186,9 @@ file only).
 The owner's timetable and personal documents are not in Git: tests use
 synthetic PDFs generated in code (`SyntheticTimetablePdf`, fictitious
 modules, people and rooms) and a local-only test reads the real file when
-`LECTRA_REAL_TIMETABLE` is set on the developer's PC.
+`LECTRA_REAL_TIMETABLE` is set on the developer's PC; its expected counts are
+in a local file named by `LECTRA_REAL_TIMETABLE_EXPECTED` (`.local/`, ignored
+by Git), so the repository holds no real timetable data.
 
 ### Supported PDF features
 
@@ -291,18 +293,18 @@ corrections kept and preview corrections, another series untouched);
 storage round trip, isolation per institution and account, local adoption,
 corrupted and foreign files, owner key validation.
 
-### The owner's real PSB timetable (25 November 2026, cohort 999)
+### The owner's real PSB timetable (25 November 2026; module names and codes anonymized)
 
 | Expected | Result |
 |---|---|
 | 16 weeks, 23 Nov 2026 – 14 Mar 2027 | Pass (16 weeks, coverage 23 Nov 2026 – 14 Mar 2027) |
-| 24 Distributed Systems (901XY) lectures | Pass (24) |
-| 20 Network Defence (902XY) lectures | Pass (20) |
+| 24 lectures of *Module A* | Pass (24) |
+| 20 lectures of *Module B* | Pass (20) |
 | 44 lectures, 37 physical, 7 online | Pass (44, 37, 7) |
 | Workshops and student activities separate | Pass: *Reference Workshop* (30 Nov, online, new students only), *SSO - GNET* (8 Dec, new students only), *SSO - Student Well-Being* (9 Dec, all students) |
-| 21 December: two distinct lectures of one module | Pass: 901XY lectures 17 (12:00–15:00) and 18 (15:30–18:30) |
+| 21 December: two distinct lectures of one module | Pass: *Module A* lectures 17 (12:00–15:00) and 18 (15:30–18:30) |
 | 8 and 9 December: activities and online lectures | Pass: one activity and one online lecture each day |
-| Network Defence: missing numbers never invented | Pass: lectures 3, 7, 11 and 14 reported as *not in this timetable* |
+| *Module B*: missing numbers never invented | Pass: lectures 3, 7, 11 and 14 reported as *not in this timetable* |
 | Crossing from 2026 into 2027 | Pass (dates and `+08:00[Asia/Singapore]` instants) |
 | Holidays and breaks never lectures | Pass: Christmas, New Year, Chinese New Year (2 days), mid-term breaks (9 days) and the assessment week (6 days) are day notes |
 | New-students-only activities | Pass: audience *New students only* |

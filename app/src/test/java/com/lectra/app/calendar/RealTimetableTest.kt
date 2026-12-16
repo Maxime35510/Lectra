@@ -13,12 +13,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import java.io.File
+import java.time.LocalDate
+import java.util.Properties
 import java.time.ZoneId
 
 /**
  * Checks against the owner's real timetable PDF, which is never committed.
  * Runs only when `LECTRA_REAL_TIMETABLE` points to the file on the developer's
  * PC; skipped everywhere else (CI included). Prints counts only.
+ *
+ * The owner's expected results are not in the repository either: they are read
+ * from the local properties file named by `LECTRA_REAL_TIMETABLE_EXPECTED`
+ * (keys below). Without it, only the general invariants are checked.
  */
 class RealTimetableTest {
     private fun parse(): ParsedTimetable? {
@@ -27,40 +33,57 @@ class RealTimetableTest {
         return TimetableParsers.parse(doc, ParseContext(KnownInstitutions.PSB_ACADEMY_ID, ZoneId.of("Asia/Singapore"), ZoneId.of("Europe/Paris")))
     }
 
-    /** The owner's expected results for the 25 November 2026 timetable (cohort 999). */
+    private fun expected(): Properties? =
+        System.getenv("LECTRA_REAL_TIMETABLE_EXPECTED")?.let(::File)?.takeIf { it.isFile }
+            ?.let { f -> Properties().apply { f.reader(Charsets.UTF_8).use(::load) } }
+
     @Test
     fun matchesTheOwnersExpectedCounts() {
         val t = parse()
         assumeTrue("LECTRA_REAL_TIMETABLE not set", t != null)
         t!!
         val lectures = t.events.filter { it.details.kind == EventKind.LECTURE }
-        assertEquals(16, t.weeks)
-        assertEquals(java.time.LocalDate.of(2026, 11, 23), t.coverageStart)
-        assertEquals(java.time.LocalDate.of(2027, 3, 14), t.coverageEnd)
-        assertEquals(44, lectures.size)
-        assertEquals(24, lectures.count { it.details.moduleCode == "901XY" })
-        assertEquals(20, lectures.count { it.details.moduleCode == "902XY" })
-        assertEquals(37, lectures.count { it.details.delivery == Delivery.IN_PERSON })
-        assertEquals(7, lectures.count { it.details.delivery == Delivery.ONLINE })
-        // Additional workshops and student activities, separate from lectures.
-        assertEquals(3, t.events.count { !it.details.kind.isModuleClass })
-        // 21 December: two distinct lectures of the same module.
-        assertEquals(2, lectures.count { it.details.date == java.time.LocalDate.of(2026, 12, 21) })
-        // 8 and 9 December: one student activity and one online lecture each.
-        for (day in listOf(8, 9)) {
-            val events = t.events.filter { it.details.date == java.time.LocalDate.of(2026, 12, day) }
-            assertEquals(1, events.count { it.details.kind == EventKind.ACTIVITY })
-            assertEquals(1, events.count { it.details.kind == EventKind.LECTURE && it.details.delivery == Delivery.ONLINE })
-        }
-        // Missing Network Defence numbers are reported, never invented.
-        assertEquals(listOf(1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24), lectures.filter { it.details.moduleCode == "902XY" }.map { it.details.sessionNumber })
-        assertTrue(t.issues.any { it.message.contains("3, 7, 11 and 14") })
-        // Holidays and breaks are not lectures; no class URL; no duplicates from the repeated header.
+        // General invariants: holidays and breaks are not lectures; no class URL;
+        // no duplicates from the repeated header.
         assertTrue(t.events.none { com.lectra.app.calendar.parse.TextValues.dayNoteKind(it.details.title) != null })
         assertTrue(t.events.none { (it.details.location ?: "").contains("http") })
         assertEquals(t.events.size, t.events.map { it.key }.distinct().size)
         assertEquals(0, t.duplicatesMerged)
-        assertEquals(java.time.ZoneId.of("Asia/Singapore"), t.zone)
+        assertEquals(ZoneId.of("Asia/Singapore"), t.zone)
+
+        val e = expected() ?: return
+        fun int(key: String) = e.getProperty(key)?.trim()?.toInt()
+        fun date(key: String) = e.getProperty(key)?.trim()?.let(LocalDate::parse)
+        int("weeks")?.let { assertEquals(it, t.weeks) }
+        date("coverageStart")?.let { assertEquals(it, t.coverageStart) }
+        date("coverageEnd")?.let { assertEquals(it, t.coverageEnd) }
+        int("lectures")?.let { assertEquals(it, lectures.size) }
+        int("inPerson")?.let { assertEquals(it, lectures.count { l -> l.details.delivery == Delivery.IN_PERSON }) }
+        int("online")?.let { assertEquals(it, lectures.count { l -> l.details.delivery == Delivery.ONLINE }) }
+        // Additional workshops and student activities, separate from lectures.
+        int("otherEvents")?.let { assertEquals(it, t.events.count { ev -> !ev.details.kind.isModuleClass }) }
+        for (key in e.stringPropertyNames()) {
+            val value = e.getProperty(key).trim()
+            when {
+                // module.<code>=<lecture count>
+                key.startsWith("module.") ->
+                    assertEquals(key, value.toInt(), lectures.count { it.details.moduleCode == key.removePrefix("module.") })
+                // sessions.<code>=<lecture numbers present>: missing numbers are reported, never invented.
+                key.startsWith("sessions.") ->
+                    assertEquals(key, value.split(',').map { it.trim().toInt() }, lectures.filter { it.details.moduleCode == key.removePrefix("sessions.") }.map { it.details.sessionNumber })
+                // lecturesOn.<date>=<count>, for example two distinct lectures of one module on one day.
+                key.startsWith("lecturesOn.") ->
+                    assertEquals(key, value.toInt(), lectures.count { it.details.date == LocalDate.parse(key.removePrefix("lecturesOn.")) })
+                // activityAndOnlineLectureOn.<date>=true
+                key.startsWith("activityAndOnlineLectureOn.") -> {
+                    val events = t.events.filter { it.details.date == LocalDate.parse(key.removePrefix("activityAndOnlineLectureOn.")) }
+                    assertEquals(key, 1, events.count { it.details.kind == EventKind.ACTIVITY })
+                    assertEquals(key, 1, events.count { it.details.kind == EventKind.LECTURE && it.details.delivery == Delivery.ONLINE })
+                }
+                // reportedIssue=<text of an expected issue>
+                key == "reportedIssue" -> assertTrue(key, t.issues.any { it.message.contains(value) })
+            }
+        }
     }
 
     @Test

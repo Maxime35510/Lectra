@@ -143,7 +143,10 @@ repository** (history was not rewritten): the commit author e-mail of most
 commits, earlier documentation revisions naming the owner's personal account
 handles, PSB module codes, and a product-vision example naming a personal
 assistant. A `.mailmap` hides an address in some views but not in the Git
-objects; only a history rewrite removes it.
+objects; only a history rewrite removes it. A second pass (17 December)
+also removed real module, cohort and classroom details from the current
+tree and proposed a cleanup strategy:
+[PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md).
 
 ### Final local validation (`1.0.0`)
 
