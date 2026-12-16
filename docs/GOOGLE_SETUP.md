@@ -71,6 +71,72 @@ What is verified and what is not:
 So v1.0.0 is distributable as an APK for phone-only use by anyone, and for
 Google Drive use by the owner and registered test users only.
 
+## Letting other students connect Google Drive
+
+### Why other students cannot connect today
+
+Lectra's Google project is in **Testing** status. In Testing, Google lets
+only the accounts listed under *Audience › Test users* (at most 100) sign in;
+everyone else gets an *access blocked* error on the consent screen. Test
+users see a warning that the app is in testing, and their grant can expire
+after about 7 days, after which Lectra shows *Authentication required*. None
+of this affects students who keep their files on the phone: Drive is
+optional.
+
+Nothing in Lectra itself blocks other students. The Android OAuth client is
+matched by the package name and the release signing certificate, which every
+copy of the signed release APK shares, and `drive.file` is a non-sensitive
+scope.
+
+### Option A: a small group now (no Google review)
+
+1. Google Cloud Console › Google Auth Platform › **Audience** › *Test users*
+   › **Add users**: the student's Google address.
+2. The student installs the signed release APK, then **Settings › Accounts ›
+   Connect Google Drive**.
+3. Expect the testing warning on the consent screen and a reconnection about
+   once a week. Remove test users who no longer need access.
+
+### Option B: any student (production)
+
+1. **Decide the project.** Google asks for separate projects for testing and
+   production. Either publish the current project, or create a production
+   project with the **Google Drive API** and **Google Picker API** enabled
+   and move the *Lectra Release* Android client to it (same package
+   `com.lectra.app`, same release SHA-1); keep the debug client in the
+   testing project. An Android package and certificate pair can be
+   registered in one project only, so delete it from the old project first.
+2. **Public pages.** Publish a home page and a privacy policy, for example
+   with GitHub Pages once the repository is public, on a domain the owner
+   verifies in Google Search Console and lists under *Branding › Authorized
+   domains*. The privacy policy must say what Lectra does with Drive data
+   (it creates and updates only the files and folders it makes or the student
+   picks, on the student's own Drive; no Lectra server) and include Google's
+   *Limited Use* statement from the Google API Services User Data Policy.
+3. **Branding.** App name *Lectra*, a **dedicated support e-mail** (it is
+   shown to every user, so not a personal address), developer contact, home
+   page and privacy policy links. A logo is optional; adding one requires
+   Google's brand verification.
+4. **Data access.** Keep only `.../auth/drive.file`. Being non-sensitive, it
+   needs no sensitive-scope or restricted-scope review and no security
+   assessment.
+5. **Publish.** *Audience* › **Publish app** (Testing → In production). Then
+   submit **brand verification** from the *Verification center*; Google
+   reviews the name, logo and domains, usually in a few business days. Check
+   the current requirements there before submitting, as Google changes them.
+6. **Check with a new account.** With a Google account that was never a test
+   user: Connect Google Drive, consent, pick a folder, upload a short
+   synthetic file, and confirm that Lectra reports it as uploaded only after
+   Drive confirms the checksum.
+
+No Lectra code change and no new APK are needed for either option. This is
+Phase 11 work in docs/ROADMAP.md and is not started without the owner's
+approval.
+
+Google references: [Choose Google Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
+[authentication policy compliance](https://developers.google.com/identity/verification/authentication-policy-compliance),
+[brand verification](https://developers.google.com/identity/verification/authentication-verification).
+
 ## Toward a public release (later, not needed for testing)
 
 - `drive.file` is a **non-sensitive** scope: it needs only basic OAuth app

@@ -1,7 +1,13 @@
 # Project status — 17 December 2026
 
-**Lectra v1.0.0 release candidate, awaiting the owner's approval** on
-[PR #12](https://github.com/Maxime35510/Lectra/pull/12). Feature freeze. The
+> Commit hashes, pull request and CI run numbers in this document refer to
+> the private development repository; its history was rewritten for
+> publication (docs/PUBLICATION_CHECKLIST.md), so the hashes differ here.
+
+**Lectra v1.0.0 release candidate.** PR #12 was merged on 17 December 2026
+with the owner's approval. This repository is the sanitized copy of the
+development history (kept private as `Lectra-dev`); v1.0.0 is built and
+signed from here. Feature freeze. The
 [final engineering audit](FINAL_ENGINEERING_AUDIT.md) holds the evidence
 (OpenAI Codex's candidate `1.0.0-rc.1`, then Claude Code's independent review
 and completion); [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) the
@@ -13,13 +19,16 @@ user-facing changes.
 | New lecture: unavailable output; recording row buttons | Fixed, tested on the phone |
 | Unit tests, lint, Debug and minified Release builds, release APK inspection | Pass (372 tests, 2 skipped) |
 | Whisper ARM64 (Armv8-A) | About 11× real time, no regression |
-| Signed release candidate | `lectra-1.0.0-build99-2218ebb-release.apk` from [CI run 49882821479](https://github.com/Maxime35510/Lectra/actions/runs/49882821479), SHA-256 `57d4dc9f39d3fa104106c30a42de79dc8700a3832df5255747f97036c56e359d`, signer `1051bd63…b586a6` (unchanged), checksum, signature, alignment, manifest and DEX checks pass. Installed with `adb install -r` over build 97 on 17 Dec: install date kept, Home, Calendar, Downloads and Settings identical before and after |
+| Signed release candidate | `lectra-1.0.0-build99-2218ebb-release.apk` from CI run 49882821479, SHA-256 `57d4dc9f39d3fa104106c30a42de79dc8700a3832df5255747f97036c56e359d`, signer `1051bd63…b586a6` (unchanged), checksum, signature, alignment, manifest and DEX checks pass. Installed with `adb install -r` over build 97 on 17 Dec: install date kept, Home, Calendar, Downloads and Settings identical before and after |
 | Google Drive for other students | **Blocked** by the OAuth *Testing* status: test users only ([GOOGLE_SETUP.md](GOOGLE_SETUP.md)) |
 | Live class join, second real account, provider-enabled download | Not verified (no opportunity) |
-| Privacy review of tree, history, screenshots, PRs and releases | Current tree cleaned; Git history still holds personal data: **owner decision** on the cleanup strategy ([PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)) before any public repository |
+| Privacy review and history cleanup | Done with the owner's approval: rewritten history (noreply author address, study details and account handles replaced), rescanned clean ([PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)) |
+| Build numbers in this repository | CI `versionCode` = run number + 1000, above every development build (installed Release: 99) |
 
-**Next:** the owner's decision on merging PR #12, tagging `v1.0.0` and the
-repository's visibility. Nothing is merged, tagged or published without it.
+**Next:** the owner adds the release signing secrets to this repository
+(docs/SIGNING.md §6), then CI signs v1.0.0 from this source. Tagging
+`v1.0.0`, publishing the release and making any repository public wait for
+the owner's final approval.
 
 ## Current work: Lectra v1 — Join class and Notifications — independent review follow-up
 

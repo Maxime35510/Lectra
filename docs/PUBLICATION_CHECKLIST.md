@@ -18,11 +18,11 @@ credit and the owner's GitHub and LinkedIn links (README, Settings › About).
 | Screenshots | Synthetic only: generated lecture, fictitious timetable, no account connected; status bar cropped |
 | Signed APKs (v1.0.0 candidate) | No personal data. Contains the intended LinkedIn link and a generic speech-model vocabulary prompt |
 | Current tree | Cleaned in this review: real module codes and names, cohort and programme codes, a classroom name and a personal account name replaced by fictitious or neutral wording; the owner's expected timetable results moved out of Git (`.local/`, ignored) |
-| **Git history** | **Still contains personal information** (below) |
+| Git history | Contained personal information (below); removed by the rewrite described in *Cleanup carried out* |
 | Pull request texts (#6, #11) | Mention real module names or codes |
 | GitHub Releases | Three obsolete `v0.1.0` prereleases (builds 2, 4, 5) from the first day |
 
-### Personal information still in Git history
+### Personal information found in the original history (removed here)
 
 1. **Commit author e-mail.** Most commits were authored with a personal
    e-mail address; the others use GitHub's `noreply` address.
@@ -36,45 +36,35 @@ credit and the owner's GitHub and LinkedIn links (README, Settings › About).
 A `.mailmap` only changes how names are displayed; the objects keep the
 original data. Only a history rewrite removes it.
 
-## Cleanup strategy (owner's approval required; nothing was rewritten)
+## Cleanup carried out (17 December 2026, owner's approval)
 
-**Recommended: publish a new public repository with rewritten history, and
-keep this repository private as the archive.**
+The owner approved the rewritten-history option (not a single snapshot).
 
-1. On GitHub: *Settings › Emails*, tick **Keep my email addresses private**
-   and **Block command line pushes that expose my email**. Locally, set
-   `git config user.email` to the GitHub `noreply` address.
-2. In a fresh mirror clone (never in this working copy), run
-   [`git filter-repo`](https://github.com/newren/git-filter-repo) with:
-   - `--mailmap`: map the personal author address to the `noreply` address;
-   - `--replace-text`: a private list (kept outside the repository) of the
-     account handles and study details to replace with the same fictitious
-     values used in the current tree.
-3. Re-run the scans (gitleaks, the identifier scan) on the rewritten clone
-   and check that the tree of its last commit is identical to the approved
-   commit.
-4. Rename this repository (for example `Lectra-dev`, private), create a new
-   `Lectra` repository, push only the default branch (renamed `main`) and the
-   `v1.0.0` tag. The owner adds the signing secrets to the new repository
-   (docs/SIGNING.md) so CI can sign the release there.
-5. Publish the release from the new repository's CI; keep it private until
-   the owner switches it to public.
+| Step | Result |
+|---|---|
+| Development repository | Renamed `Lectra-dev`, kept **private** with its complete original history, pull requests, CI runs, artifacts and old prereleases |
+| History rewrite | A fresh clone of the merged default branch only (65 commits, all kept), rewritten with `git filter-repo`: author and committer addresses mapped to the owner's GitHub `noreply` address; account handles, the programme, module codes and names, cohort codes, a classroom and enrolment statements replaced with fictitious or neutral text in every file revision and commit message. The replacement list is kept outside every repository |
+| Comparison | The rewritten final tree differs from the original merged tree only in four wording changes (CLAUDE.md, PRODUCT_VISION.md, ROADMAP.md, this file); all code is identical |
+| Rescan | Every blob, commit message and author/committer field: no personal e-mail, no account handle, no real module, cohort, programme or room; gitleaks finds only the 8 synthetic test fixtures; all screenshots synthetic |
+| New repository | `Lectra`, **private**, default branch `main`, no tags, no pull requests, no CI artifacts and no releases transferred |
+| Kept identities | Package `com.lectra.app`, the same release signing certificate (`1051bd63…b586a6`), the *Made by Lou-Ming* credit and the GitHub and LinkedIn links |
+| Build numbers | CI `versionCode` = run number + 1000 (docs/SIGNING.md) |
 
-Why not rewrite and publish this repository: GitHub keeps every pull
-request's commits (`refs/pull/*`), which cannot be rewritten, and its pull
-request texts, Actions logs and artifacts would become public with it.
+PSB Academy stays the reference tested institution. Statements that Lectra
+was built for the owner's own enrolment were reworded to "for PSB Academy
+students"; the documents still describe tests on a real PSB student account
+without naming its programme, modules or timetable.
 
-Alternative: a new repository with a **single snapshot commit** of the
-approved tree. Simplest and certain, but it drops the visible commit history
-that shows how the agents were steered (the documents still record it).
+## Before making the repository public (owner)
 
-## Decisions for the owner
+1. Settings › Emails: tick **Keep my email addresses private** and **Block
+   command line pushes that expose my email**; use the `noreply` address in
+   `git config user.email` for every future commit.
+2. Add the release signing secrets to the new repository (docs/SIGNING.md §6).
+3. Review the repository on GitHub, then change its visibility.
 
-- History: rewritten history in a new repository (recommended), single
-  snapshot, or keep everything private.
-- The documents (CLAUDE.md, PRODUCT_VISION.md) say Lectra was built for the
-  owner's own use at PSB Academy: part of the portfolio story, but it
-  states the owner's institution. Keep or neutralise.
-- The obsolete `v0.1.0` prereleases: delete before publication.
+## Remaining notes
+
+- The obsolete `v0.1.0` prereleases stay in the private `Lectra-dev` only.
 - The default speech-model prompt names general subject areas (programming,
   cyber security); harmless, kept unless the owner prefers otherwise.

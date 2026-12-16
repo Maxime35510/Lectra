@@ -36,6 +36,7 @@ jobs:
     timeout-minutes: 30
     outputs:
       version_name: ${{ steps.meta.outputs.version_name }}
+      version_code: ${{ steps.meta.outputs.version_code }}
       signed_release: ${{ steps.signing.outputs.enabled }}
     steps:
       - name: Check out
@@ -62,10 +63,15 @@ jobs:
         run: |
           version_name=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           echo "version_name=$version_name" >> "$GITHUB_OUTPUT"
+          # Android versionCode = run number + 1000. This repository's run
+          # numbers started again at 1, and an update must have a higher
+          # versionCode than every build already installed (the development
+          # repository reached about 100).
+          echo "version_code=$((GITHUB_RUN_NUMBER + 1000))" >> "$GITHUB_OUTPUT"
 
       - name: Lint, unit tests and debug APK
         env:
-          LECTRA_VERSION_CODE: ${{ github.run_number }}
+          LECTRA_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: ./gradlew lint testDebugUnitTest assembleDebug --stacktrace
 
       # Release signing is optional. It only runs when the four LECTRA_*
@@ -97,7 +103,7 @@ jobs:
       - name: Signed release APK
         if: steps.signing.outputs.enabled == 'true'
         env:
-          LECTRA_VERSION_CODE: ${{ github.run_number }}
+          LECTRA_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
           LECTRA_KEYSTORE_PATH: ${{ runner.temp }}/lectra-release.jks
           LECTRA_KEYSTORE_PASSWORD: ${{ secrets.LECTRA_KEYSTORE_PASSWORD }}
           LECTRA_KEY_ALIAS: ${{ secrets.LECTRA_KEY_ALIAS }}
@@ -153,10 +159,10 @@ jobs:
           short_sha="${GITHUB_SHA::7}"
           version="${{ steps.meta.outputs.version_name }}"
           cp app/build/outputs/apk/debug/app-debug.apk \
-            "dist/lectra-${version}-build${{ github.run_number }}-${short_sha}-debug.apk"
+            "dist/lectra-${version}-build${{ steps.meta.outputs.version_code }}-${short_sha}-debug.apk"
           if [ -f app/build/outputs/apk/release/app-release.apk ]; then
             cp app/build/outputs/apk/release/app-release.apk \
-              "dist/lectra-${version}-build${{ github.run_number }}-${short_sha}-release.apk"
+              "dist/lectra-${version}-build${{ steps.meta.outputs.version_code }}-${short_sha}-release.apk"
           fi
           (cd dist && sha256sum *.apk > SHA256SUMS.txt && cat SHA256SUMS.txt)
 
@@ -202,11 +208,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION_NAME: ${{ needs.build.outputs.version_name }}
           SIGNED_RELEASE: ${{ needs.build.outputs.signed_release }}
+          VERSION_CODE: ${{ needs.build.outputs.version_code }}
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             tag="${GITHUB_REF#refs/tags/}"
           else
-            tag="v${VERSION_NAME}-build.${GITHUB_RUN_NUMBER}"
+            tag="v${VERSION_NAME}-build.${VERSION_CODE}"
           fi
           if [ "$SIGNED_RELEASE" = "true" ]; then
             signing_note="Includes a release APK signed with the stable Lectra key."
@@ -214,7 +221,7 @@ jobs:
             signing_note="Debug APK only. It is signed with a temporary debug key, so uninstall any previous Lectra build before installing it."
           fi
           cat > notes.md <<EOF
-          Automated prerelease built from commit ${GITHUB_SHA::7} (workflow run ${GITHUB_RUN_NUMBER}).
+          Automated prerelease built from commit ${GITHUB_SHA::7} (build ${VERSION_CODE}, workflow run ${GITHUB_RUN_NUMBER}).
 
           ${signing_note}
 

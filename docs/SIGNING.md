@@ -165,6 +165,12 @@ files.
    uninstalling**: Android offers **Update**, the app opens, and Settings shows
    the higher build number.
 
+CI sets the Android `versionCode` to the workflow run number plus 1000
+(`.github/workflows/android.yml`, *Read version*). The offset keeps every
+build of this repository above the builds of the private development
+repository, whose run numbers reached about 100, so updates install over
+them without uninstalling.
+
 ## Phase 1.5 validation result
 
 **Completed on 2026-11-25 on the owner's HONOR 600 Pro (Android 17 / API 37).**
