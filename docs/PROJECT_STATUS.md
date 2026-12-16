@@ -13,6 +13,7 @@ user-facing changes.
 | New lecture: unavailable output; recording row buttons | Fixed, tested on the phone |
 | Unit tests, lint, Debug and minified Release builds, release APK inspection | Pass (372 tests, 2 skipped) |
 | Whisper ARM64 (Armv8-A) | About 11× real time, no regression |
+| Signed release candidate | `lectra-1.0.0-build99-2218ebb-release.apk` from [CI run 49882821479](https://github.com/Maxime35510/Lectra/actions/runs/49882821479), SHA-256 `57d4dc9f39d3fa104106c30a42de79dc8700a3832df5255747f97036c56e359d`, signer `1051bd63…b586a6` (unchanged), checksum, signature, alignment, manifest and DEX checks pass. Installed with `adb install -r` over build 97 on 17 Dec: install date kept, Home, Calendar, Downloads and Settings identical before and after |
 | Google Drive for other students | **Blocked** by the OAuth *Testing* status: test users only ([GOOGLE_SETUP.md](GOOGLE_SETUP.md)) |
 | Live class join, second real account, provider-enabled download | Not verified (no opportunity) |
 | Git history personal data (author e-mail, old account handles) | **Owner decision** before any public repository |
