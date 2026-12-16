@@ -1,4 +1,24 @@
-# Project status — 1 December 2026
+# Project status — 17 December 2026
+
+**Lectra v1.0.0 release candidate, awaiting the owner's approval** on
+[PR #12](https://github.com/Maxime35510/Lectra/pull/12). Feature freeze. The
+[final engineering audit](FINAL_ENGINEERING_AUDIT.md) holds the evidence
+(OpenAI Codex's candidate `1.0.0-rc.1`, then Claude Code's independent review
+and completion); [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) the
+user-facing changes.
+
+| Item | Status |
+|---|---|
+| Collaborate list paging (10 per page): Courses, background checks, player and acquisition read every page | Fixed and tested on the phone (14 of 14 recordings; page-2 recording opened and its authorized source found) |
+| New lecture: unavailable output; recording row buttons | Fixed, tested on the phone |
+| Unit tests, lint, Debug and minified Release builds, release APK inspection | Pass (372 tests, 2 skipped) |
+| Whisper ARM64 (Armv8-A) | About 11× real time, no regression |
+| Google Drive for other students | **Blocked** by the OAuth *Testing* status: test users only ([GOOGLE_SETUP.md](GOOGLE_SETUP.md)) |
+| Live class join, second real account, provider-enabled download | Not verified (no opportunity) |
+| Git history personal data (author e-mail, old account handles) | **Owner decision** before any public repository |
+
+**Next:** the owner's decision on merging PR #12, tagging `v1.0.0` and the
+repository's visibility. Nothing is merged, tagged or published without it.
 
 ## Current work: Lectra v1 — Join class and Notifications — independent review follow-up
 
@@ -45,7 +65,7 @@ Details, decisions and evidence: [CALENDAR.md](CALENDAR.md).
 | Default branch clean, CI | Pass | Working tree clean at `7fc18ad`; post-merge CI run #87 green (lint, unit tests, debug and signed release APK); the last PR commit's CI was green before the merge |
 | Signed release APK | Pass | `lectra-0.1.0-build87-7fc18ad-release.apk`, versionCode 87, SHA-256 `b111e4b7…0522ac` (matches `SHA256SUMS.txt`), certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
 | Update on the phone | Pass | `adb install -r` over Lectra Release (71 → 87), not uninstalled; first install date kept (25 Nov 2026); cold start 211 ms |
-| Data, accounts, preferences, history (Release) | Pass, compared on screen before and after | Home straight away (agreement not asked again, accepted 29 Nov 2026); PSB Academy active, *Tested institution*; Google Drive owner-account (default) and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off (as before the update); theme *System*; Downloads history identical (1 job); five tabs |
+| Data, accounts, preferences, history (Release) | Pass, compared on screen before and after | Home straight away (agreement not asked again, accepted 29 Nov 2026); PSB Academy active, *Tested institution*; default Google Drive account and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off (as before the update); theme *System*; Downloads history identical (1 job); five tabs |
 | Calendar in Release | Pass | The owner's PSB timetable imported in Lectra Release from the phone (44 lectures, 37 in person, 7 online, 3 activities, 16 weeks, Asia/Singapore); month and day views shown |
 | Month swipe in Release | Pass | Nov → Dec → Jan 2027 → Dec by swipes, Today back to Nov 2026, six quick swipes to May 2027; 381 frames, median 5 ms, 90th percentile 9 ms, 1.6 % slow frames |
 | Lectra Debug calendar | Intact | 47 events identical one by one; one more import revision recorded at 13:07 (an up-to-date re-import confirmed in the app, not by the tests) |
@@ -94,7 +114,7 @@ owner's approval.
 | Signed release APK | Pass | `lectra-0.1.0-build71-8888381-release.apk`, versionCode 71, SHA-256 `b9128aa3…3418196` (matches `SHA256SUMS.txt`), certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
 | Update on the phone | Pass | `adb install -r` over Lectra Release (60 → 71), not uninstalled; first install date kept (25 Nov 2026); Lectra Debug untouched |
 | Migration of the Release data | Pass | Opened straight on Home (no institution choice, agreement not asked again): PSB Academy created and active, *Tested institution*; cold start 244 ms |
-| Accounts, files, preferences, history | Pass, compared on screen before and after | Downloads history identical (1 job); Google Drive account owner-account (default) and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off; theme *System*; Responsible Use Agreement accepted 29 Nov 2026; *Personal revision* section for PSB Academy present. Release is not debuggable, so its private files were compared through the interface, not by checksum |
+| Accounts, files, preferences, history | Pass, compared on screen before and after | Downloads history identical (1 job); default Google Drive account and *My Drive/Lectra*; phone folder *Downloads/Lectra*; default destination *Both*; Wi-Fi only, charging only, delete after upload and sound off; theme *System*; Responsible Use Agreement accepted 29 Nov 2026; *Personal revision* section for PSB Academy present. Release is not debuggable, so its private files were compared through the interface, not by checksum |
 | Blackboard session (Release) | Unchanged: *Not connected* before and after | Its last use was 26 Nov, beyond Blackboard's ~3 h expiry; sign in again in the app when Release is used |
 | Lectra Debug after the tests | Clean | Fictitious institutions removed (their WebView profiles deleted); PSB Academy only, active and connected (`authenticated=true` after a restart) |
 
@@ -131,7 +151,7 @@ approved future features: [FEATURE_BACKLOG.md](FEATURE_BACKLOG.md).
 | Signed release APK | Pass | `lectra-0.1.0-build60-8a8ebb6-release.apk`, versionCode 60, certificate SHA-256 `1051bd63…b586a6`, same as the installed app |
 | Update on the phone | Pass | `adb install -r` over Lectra Release (33 → 60); first install date kept (25 Nov 2026), so app data kept; Lectra Debug untouched |
 | Lectra Release starts | Pass | "Study responsibly." shown once (agreement `rua-v2` was new to this app), then Home; cold start median of 5: 115 ms (release build, no stored Blackboard session); Settings shows *Version 0.1.0 (build 60)* |
-| Accounts and preferences | Pass, with a note | Google Drive account owner-account kept. Blackboard shows *Not connected* in Lectra Release: its last use was 26 Nov, beyond Blackboard's ~3 h expiry; sign in again in the app |
+| Accounts and preferences | Pass, with a note | Primary Google Drive account kept. Blackboard shows *Not connected* in Lectra Release: its last use was 26 Nov, beyond Blackboard's ~3 h expiry; sign in again in the app |
 | GitHub and LinkedIn links | Pass, partly | Each link opens the matching app (GitHub, LinkedIn); both apps are behind the phone's app lock, which was left to the owner, so the profile pages themselves were not seen |
 
 ## Status by feature
@@ -221,7 +241,7 @@ Earlier items:
 1. Owner: sign in to Blackboard again in Lectra Release if it is used
    instead of Lectra Debug; check the GitHub and LinkedIn links once the
    app lock is open.
-2. Owner: the second Google account (second-account) stays connected after the
+2. Owner: the second Google account stays connected after the
    picker test; disconnect it in Settings if it is not wanted.
 3. Owner: choose the next phase (Phase 8, Live Classes & Schedule, per
    [ROADMAP.md](ROADMAP.md)); nothing starts before that approval.

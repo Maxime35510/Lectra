@@ -54,6 +54,23 @@ certificate"). If the release key ever changes, update the client.
 - Lectra never asks for a Google password: account choice and consent happen
   in Google Play services' own screens.
 
+## v1.0.0 distribution readiness (assessed 17 December 2026)
+
+What is verified and what is not:
+
+| Item | State |
+|---|---|
+| Scope | `drive.file` only (non-sensitive). No restricted scope, so no CASA security assessment applies |
+| Android client for `com.lectra.app` | Bound to the stable release key (SHA-1 above). Any copy of the signed release APK, on any phone, matches it. No client secret exists |
+| Consent screen publishing status | **Testing** according to this document and the last owner setup. Not re-checked in the console during the final review (no console access): the owner confirms it |
+| Who can connect Drive today | Only Google accounts listed as **test users** (Google caps the list at 100). Their grants can expire after about 7 days; Lectra then shows *Authentication required* and the student reconnects |
+| Other students today | Lectra works fully **without** Google Drive (phone storage). Drive needs the owner to add their Google account as a test user first |
+| Public distribution | **Not ready.** Needs Phase 11: publishing status *In production*, branding (name, logo, support email), a public home page and privacy policy on a domain the owner verifies, and Google's brand verification when Google requires it for the consent screen. Re-check the current Google Auth Platform *Verification center* requirements before switching |
+| Google Play | Not used. With Play App Signing a third Android client (Play signing SHA-1) would be needed |
+
+So v1.0.0 is distributable as an APK for phone-only use by anyone, and for
+Google Drive use by the owner and registered test users only.
+
 ## Toward a public release (later, not needed for testing)
 
 - `drive.file` is a **non-sensitive** scope: it needs only basic OAuth app

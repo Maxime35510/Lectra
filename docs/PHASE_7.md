@@ -990,7 +990,7 @@ phone (Cancel does not open Google's screens). Result with the real picker:
 the owner chose the folder *Lectra test* for the second account; Lectra saved
 it for that account only, the first account's folder was unchanged (same
 folder ID). Restored afterwards: second account back to *My Drive/Lectra*,
-default account owner-account, Google Drive destination, Audio output
+primary Drive account selected by default, Google Drive destination, Audio output
 (checked in the stored preferences).
 
 ### 5. Access controls, signed URLs, restrictions
@@ -1071,4 +1071,16 @@ WebView/Chromium needed for Blackboard), Courses cache rules (Phase 7.3).
 first-launch screen (unchecked box, disabled button, version re-ask,
 acceptance), both themes, all five screens, Drive logo, credits, startup and
 scrolling measurements. Owner's preferences restored (theme System, Audio,
-Google Drive, default account owner-account).
+Google Drive, with the primary account selected).
+
+## Follow-up (17 December 2026): Collaborate's list is paginated
+
+Collaborate's recordings list in a module shows **ten recordings per page**
+(newest first, footer *Page 1 of N*, pager buttons
+`.recording-pagination button[ng-click="pagination.nextPage()"]` and
+`prevPage()`). Lectra read page 1 only, so modules with more than ten
+recordings lost their oldest ones in Courses and in background checks, and an
+older queued recording could not be found by the player route. Since v1.0.0,
+`RecordingsList.SCRIPT` reads every page and `CollaborateLaunch.seekScript`
+finds a recording's row on any page; authorization checks are unchanged.
+Evidence: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md).
