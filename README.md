@@ -57,9 +57,10 @@ added and are labelled *Not tested*.
 
 ## Install
 
-1. Open the latest release on the repository's **Releases** page and
-   download `lectra-<version>-release.apk` (64-bit ARM phone, Android 10 or
-   newer).
+1. Open the [latest release](https://github.com/Maxime35510/Lectra/releases/latest)
+   (or the [website](https://maxime35510.github.io/lectra/)) on your phone and
+   download `lectra-<version>-build<number>-<commit>-release.apk` (64-bit ARM
+   phone, Android 10 or newer).
 2. Open the file and allow your browser or Files app to install apps when
    Android asks. Play Protect may warn about an unknown developer: Lectra is
    not distributed through Google Play.
@@ -166,8 +167,10 @@ never bypasses DRM or access controls.
 
 ## Known limitations
 
-- **Google Drive** currently works only for Google accounts added as test
-  users of Lectra's Google project. Everything else works without Drive.
+- **Google Drive** is optional. Google's brand verification of Lectra is
+  still pending, so Google's consent screen may show Lectra as unverified or
+  without its logo. Drive has not yet been tested with an account that was
+  never a test user. Everything else works without Drive.
 - Tested with one institution (PSB Academy) and one Android phone. Joining a
   live class and a recording whose Collaborate download option is on could
   not be tested.
@@ -208,6 +211,7 @@ follow are in [CLAUDE.md](CLAUDE.md).
 
 **Made by Lou-Ming.** Built for students, by a student.
 [GitHub](https://github.com/Maxime35510) · [LinkedIn](https://www.linkedin.com/in/lou-ming-dastot/)
+· Support: malamax35510@gmail.com · [Website](https://maxime35510.github.io/lectra/)
 
 Speech recognition by [whisper.cpp](https://github.com/ggml-org/whisper.cpp)
 (MIT) with OpenAI's Whisper models (MIT). Blackboard, Collaborate and Google

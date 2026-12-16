@@ -226,6 +226,11 @@ switching. Prepare production OAuth, correctly signed Android clients,
 appropriate Google verification, distribution without requiring Google Play.
 Keep the current development configuration working.
 
+**Status (17 December 2026): Partially implemented.** OAuth app *In
+production*, `drive.file` only, both Android clients kept, website and
+privacy policy on a Search Console-verified site; brand verification pending
+at Google; a check with an account that was never a test user is still to do.
+
 ## Phase 12: Reliability, Security and Public Release
 
 Job recovery, network and Wi-Fi recovery; tests on several and on weaker
@@ -236,6 +241,10 @@ guide; privacy policy; GitHub Releases with signed APK and checksum; update
 detection and installation with user confirmation; alpha with a few PSB
 students, student beta, first stable public release. The development
 repository is not made public without the owner's authorization.
+
+**Status (17 December 2026):** v1.0.0 published (sanitized public
+repository, GitHub release with the signed APK and its checksum, user guide,
+privacy policy). Lectra is in maintenance mode; the other items stay planned.
 
 ## Notification Center
 

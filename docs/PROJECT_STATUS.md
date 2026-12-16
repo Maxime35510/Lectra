@@ -4,10 +4,11 @@
 > the private development repository; its history was rewritten for
 > publication (docs/PUBLICATION_CHECKLIST.md), so the hashes differ here.
 
-**Lectra v1.0.0 release candidate.** PR #12 was merged on 17 December 2026
-with the owner's approval. This repository is the sanitized copy of the
-development history (kept private as `Lectra-dev`); v1.0.0 is built and
-signed from here. Feature freeze. The
+**Lectra v1.0.0 released on 17 December 2026. Maintenance mode.** The owner
+approved the public release: this sanitized repository is public, tag
+`v1.0.0` points at `0762a07`, the exact source of the published APK, and the
+signed APK is on the [GitHub release](https://github.com/Maxime35510/Lectra/releases/tag/v1.0.0). The development repository
+`Lectra-dev` stays private. The
 [final engineering audit](FINAL_ENGINEERING_AUDIT.md) holds the evidence
 (OpenAI Codex's candidate `1.0.0-rc.1`, then Claude Code's independent review
 and completion); [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) the
@@ -15,22 +16,27 @@ user-facing changes.
 
 | Item | Status |
 |---|---|
+| Published APK | `lectra-1.0.0-build1006-0762a07-release.apk`: package `com.lectra.app`, version 1.0.0, versionCode 1006, built and signed by CI run 6 of this repository (manual run on `0762a07`: lint, unit tests, signed release, pinned-certificate check, all green). SHA-256 `331070f693a5f10c4f1adf3889dc022879ae28c3c426a9d13bb398cfb3123333`. APK Signature Scheme v2, signer `1051bd63…b586a6` (the same key as every earlier Release). Rechecked at publication with `apksigner` and `aapt2`; contents scanned: only the intended credit, GitHub and LinkedIn links, no e-mail address or personal data. No rebuild |
+| On the owner's phone | Build 1006 validated by the owner on the HONOR (owner's report). Read-only check at publication: `com.lectra.app` 1.0.0 (1006) installed, first install date 25 Nov 2026 kept |
 | Collaborate list paging (10 per page): Courses, background checks, player and acquisition read every page | Fixed and tested on the phone (14 of 14 recordings; page-2 recording opened and its authorized source found) |
 | New lecture: unavailable output; recording row buttons | Fixed, tested on the phone |
 | Unit tests, lint, Debug and minified Release builds, release APK inspection | Pass (372 tests, 2 skipped) |
 | Whisper ARM64 (Armv8-A) | About 11× real time, no regression |
-| Signed release candidate | `lectra-1.0.0-build99-2218ebb-release.apk` from CI run 49882821479, SHA-256 `57d4dc9f39d3fa104106c30a42de79dc8700a3832df5255747f97036c56e359d`, signer `1051bd63…b586a6` (unchanged), checksum, signature, alignment, manifest and DEX checks pass. Installed with `adb install -r` over build 97 on 17 Dec: install date kept, Home, Calendar, Downloads and Settings identical before and after |
-| Google Drive for other students | **Blocked** by the OAuth *Testing* status: test users only ([GOOGLE_SETUP.md](GOOGLE_SETUP.md)) |
+| Google Drive for other students | Google OAuth app **In production** (owner's report, 17 Dec): any Google account can connect, `drive.file` only, both Android clients kept. Brand verification submitted and **pending**: until Google approves it, the consent screen may show Lectra as unverified or without its name and logo. **Not yet tested** with an account that was never a test user ([GOOGLE_SETUP.md](GOOGLE_SETUP.md)) |
 | Live class join, second real account, provider-enabled download | Not verified (no opportunity) |
-| Privacy review and history cleanup | Done with the owner's approval: rewritten history (noreply author address, study details and account handles replaced), rescanned clean ([PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)) |
-| Build numbers in this repository | CI `versionCode` = run number + 1000, above every development build (installed Release: 99) |
-| Website | Public at `https://maxime35510.github.io/lectra/` with the privacy policy and terms (separate repository `Maxime35510.github.io`, owner's approval) |
+| Privacy review and history cleanup | Done with the owner's approval: rewritten history, rescanned clean, and rechecked before publication: commit metadata, branches, tags, documents, screenshots, CI log and the APK ([PUBLICATION_CHECKLIST.md](PUBLICATION_CHECKLIST.md)) |
+| GitHub Actions security | Reviewed before going public: `pull_request` (never `pull_request_target`), so pull requests from forks get no secrets and a read-only token; workflow token read-only by default, write only for the publish job on `v*` tags and manual runs; every action pinned by commit; checkout without persisted credentials. Set after going public: approval required before workflows run for outside contributors, SHA pinning enforced |
+| Build numbers in this repository | CI `versionCode` = run number + 1000, above every development build |
+| Website | `https://maxime35510.github.io/lectra/`: privacy policy, terms and Search Console verification file kept; *Download APK* and *Source code* links enabled at the release; support e-mail added to the contact sections |
 | In-app privacy policy link | Release compliance correction (owner's approval): *Settings › About › Privacy policy* opens the online policy; the *Privacy* notice names Hugging Face and Google Safe Browsing |
 
-**Next:** the owner adds the release signing secrets to this repository
-(docs/SIGNING.md §6), then CI signs v1.0.0 from this source. Tagging
-`v1.0.0`, publishing the release and making any repository public wait for
-the owner's final approval.
+Public support e-mail: malamax35510@gmail.com.
+
+**Next:** maintenance mode. Fixes only, each with the owner's approval.
+Real-world tests still outstanding: Google Drive with a Google account that
+was never a test user, Google's brand verification result, joining a live
+Collaborate class, a recording whose Collaborate download option is on, and a
+second real student account.
 
 ## Current work: Lectra v1 — Join class and Notifications — independent review follow-up
 

@@ -3,8 +3,9 @@
 *From lectures to knowledge.* The first complete version of Lectra, the
 student companion for Blackboard, built PSB-first.
 
-Status: **release candidate awaiting the owner's approval.** Publishing means
-tagging the approved commit `v1.0.0`; CI then builds and signs the same code.
+Status: **stable, released on 17 December 2026**
+([GitHub release](https://github.com/Maxime35510/Lectra/releases/tag/v1.0.0)). The published APK was built and signed by CI from
+commit `0762a07`, which the `v1.0.0` tag points at.
 
 ## Highlights
 
@@ -44,6 +45,7 @@ tagging the approved commit `v1.0.0`; CI then builds and signs the same code.
   whole buttons on narrow screens instead of breaking a label in two.
 - A clearer message when Collaborate's player does not open a recording in
   time.
+- *Settings › About › Privacy policy* opens the online privacy policy.
 
 ## Requirements
 
@@ -52,9 +54,11 @@ downloaded once after confirmation.
 
 ## Known limitations
 
-- Google Drive works only for Google accounts registered as test users of the
-  Lectra OAuth app (*Testing* status); grants may expire after about 7 days.
-  Production OAuth is planned (Phase 11). Phone-only use is not affected.
+- Google Drive is optional. Lectra's Google OAuth app is *In production*
+  (`drive.file` only), but Google's brand verification is still pending: the
+  consent screen may show Lectra as unverified or without its name and logo
+  until Google approves it. Drive has not yet been tested with an account
+  that was never a test user. Phone-only use is not affected.
 - Tested with one real PSB Academy account. Not verified in this release: a
   second real account, a recording whose Collaborate download option is on,
   joining a live class.
@@ -63,9 +67,12 @@ downloaded once after confirmation.
 
 ## Verification
 
+- APK: `lectra-1.0.0-build1006-0762a07-release.apk` (package `com.lectra.app`, version 1.0.0, versionCode 1006).
+- APK SHA-256: `331070f693a5f10c4f1adf3889dc022879ae28c3c426a9d13bb398cfb3123333`, also in `SHA256SUMS.txt` published with it.
 - Signed with the stable Lectra key; certificate SHA-256
   `1051bd6395d857f27c4e075b52bd71dfc606582ded8d7b12fcff437ac9b586a6`.
-- Check the APK against `SHA256SUMS.txt` published with it.
 - Evidence and test results: [FINAL_ENGINEERING_AUDIT.md](FINAL_ENGINEERING_AUDIT.md).
+
+Support: malamax35510@gmail.com.
 
 Built with Claude Code, OpenAI Codex and ChatGPT under the owner's direction.

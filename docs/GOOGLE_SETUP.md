@@ -54,7 +54,7 @@ certificate"). If the release key ever changes, update the client.
 - Lectra never asks for a Google password: account choice and consent happen
   in Google Play services' own screens.
 
-## v1.0.0 distribution readiness (assessed 17 December 2026)
+## v1.0.0 distribution readiness (assessed 17 December 2026, updated at the public release)
 
 What is verified and what is not:
 
@@ -62,16 +62,23 @@ What is verified and what is not:
 |---|---|
 | Scope | `drive.file` only (non-sensitive). No restricted scope, so no CASA security assessment applies |
 | Android client for `com.lectra.app` | Bound to the stable release key (SHA-1 above). Any copy of the signed release APK, on any phone, matches it. No client secret exists |
-| Consent screen publishing status | **Testing** according to this document and the last owner setup. Not re-checked in the console during the final review (no console access): the owner confirms it |
-| Who can connect Drive today | Only Google accounts listed as **test users** (Google caps the list at 100). Their grants can expire after about 7 days; Lectra then shows *Authentication required* and the student reconnects |
-| Other students today | Lectra works fully **without** Google Drive (phone storage). Drive needs the owner to add their Google account as a test user first |
-| Public distribution | **Not ready.** Needs Phase 11: publishing status *In production*, branding (name, logo, support email), a public home page and privacy policy on a domain the owner verifies, and Google's brand verification when Google requires it for the consent screen. Re-check the current Google Auth Platform *Verification center* requirements before switching |
+| Consent screen publishing status | **In production** (owner's report, 17 December 2026; not seen in the console by the agent). Owner's Google account protected by MFA |
+| Branding | App name *Lectra*, public support e-mail `malamax35510@gmail.com`, home page, privacy policy and terms on `maxime35510.github.io` (ownership verified in Search Console; the verification file stays at the site root). **Brand verification submitted, pending** at Google |
+| Consent screen until brand verification | May show Lectra as an unverified app, or without its name and logo. Users can still continue; `drive.file` being non-sensitive, no scope review applies |
+| Who can connect Drive | Any Google account (no test-user list in production, no 7-day grant expiry). **Not yet tested** with an account that was never a test user (step 6 below) |
+| Android clients | Both kept unchanged: *Lectra Release* (`com.lectra.app`) and *Lectra Debug (PC)* (`com.lectra.app.debug`) |
+| Drive in Lectra | Optional: Lectra works fully without it (phone storage) |
 | Google Play | Not used. With Play App Signing a third Android client (Play signing SHA-1) would be needed |
 
-So v1.0.0 is distributable as an APK for phone-only use by anyone, and for
-Google Drive use by the owner and registered test users only.
+So v1.0.0 is distributed publicly as an APK; Google Drive is open to any
+Google account, with the consent-screen caveat above until Google approves
+the brand verification.
 
 ## Letting other students connect Google Drive
+
+> **Done on 17 December 2026** (owner): Option B, in the current project.
+> Brand verification pending; step 6 (a check with a new account) not yet
+> done. The text below is kept for reference.
 
 ### Why other students cannot connect today
 

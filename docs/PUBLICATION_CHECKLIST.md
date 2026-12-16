@@ -71,10 +71,31 @@ without naming its programme, modules or timetable.
 | Pages | `index.html` (redirect), `lectra/index.html`, `lectra/privacy.html`, `lectra/terms.html` |
 | Content | synthetic screenshots from `docs/screenshots/` (WebP); only the *Made by Lou-Ming* credit and the GitHub and LinkedIn links; scanned for e-mail addresses, handles, module and cohort strings: none |
 | Privacy policy | written from the code: no server, no analytics, on-device transcription, `drive.file` only, tokens kept by Google Play services, stored account e-mail, name and folder IDs, revocation, Hugging Face model download, Safe Browsing, Limited Use and AI/ML statements |
-| Download button | disabled ("coming soon"); the release URL replaces it once the release is public |
-| Source link | text only until `Maxime35510/Lectra` is public |
+| Download button | links the v1.0.0 APK on the GitHub release (enabled at the release, 17 December 2026) |
+| Source link | links `https://github.com/Maxime35510/Lectra` (enabled at the release) |
+| Contact | privacy policy and terms name the public support e-mail `malamax35510@gmail.com` |
+| Search Console | verification file `google<token>.html` at the site root, kept |
 | Publication | GitHub Pages from `main`, folder `/`, HTTPS enforced. Checked from outside: `/lectra/`, `/lectra/privacy.html`, `/lectra/terms.html` answer 200; HTTP redirects to HTTPS; the path is case-sensitive (`/Lectra/` is 404) |
 | Google | Search Console and branding steps in [GOOGLE_SETUP.md](GOOGLE_SETUP.md#website-and-domain-verification-prepared-17-december-2026) |
+
+## Final check before publication (17 December 2026)
+
+Owner's approval to publish the sanitized repository, the `v1.0.0` tag and
+the signed APK. `Lectra-dev` stays private.
+
+| Area | Result |
+|---|---|
+| Repository state | Private before the switch; default branch `main` at `0762a07`; one merged pull request; no tag, no release |
+| Commit metadata | 69 commits: authors and committers are the owner's `noreply` address, GitHub's merge address and Claude's `noreply`; no personal e-mail |
+| Every file revision and commit message | Only synthetic e-mail addresses (`example.*`, test fixtures); no personal account name; module codes only the fictitious ones (901XY, 902XY, 777ZZ, 999XX). The test phone's model name (HONOR 600 Pro) appears, no serial number |
+| Branches and tags | `main` only after deleting the merged `fix/privacy-policy-link`; tag `v1.0.0` on `0762a07` |
+| Screenshots | 12 PNG files, no text or EXIF metadata chunks; synthetic content (earlier review) |
+| CI log (run 6) | Secrets masked; only the public certificate fingerprints printed; no e-mail address |
+| CI artifacts | The APKs and lint and test reports of the last runs (kept 14 days) become downloadable by signed-in GitHub users; nothing private in them |
+| Published APK | `lectra-1.0.0-build1006-0762a07-release.apk`, SHA-256 `331070f693a5f10c4f1adf3889dc022879ae28c3c426a9d13bb398cfb3123333`; strings scanned: the *Made by Lou-Ming* credit, the GitHub and LinkedIn links, the privacy-policy address and the PSB Academy profile; no e-mail address, no developer path except the CI runner's |
+| GitHub Actions | See PROJECT_STATUS.md, *GitHub Actions security* |
+
+Not checked by the agent: the Google Cloud console (owner's report only).
 
 ## Remaining notes
 
