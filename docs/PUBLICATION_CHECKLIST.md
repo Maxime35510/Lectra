@@ -63,6 +63,19 @@ without naming its programme, modules or timetable.
 2. Add the release signing secrets to the new repository (docs/SIGNING.md §6).
 3. Review the repository on GitHub, then change its visibility.
 
+## Website (prepared 17 December 2026)
+
+| Item | State |
+|------|-------|
+| Repository | `Maxime35510/Maxime35510.github.io`, **private**, one commit (noreply author), plain HTML and CSS, no JavaScript, no external requests |
+| Pages | `index.html` (redirect), `lectra/index.html`, `lectra/privacy.html`, `lectra/terms.html` |
+| Content | synthetic screenshots from `docs/screenshots/` (WebP); only the *Made by Lou-Ming* credit and the GitHub and LinkedIn links; scanned for e-mail addresses, handles, module and cohort strings: none |
+| Privacy policy | written from the code: no server, no analytics, on-device transcription, `drive.file` only, tokens kept by Google Play services, stored account e-mail, name and folder IDs, revocation, Hugging Face model download, Safe Browsing, Limited Use and AI/ML statements |
+| Download button | disabled ("coming soon"); the release URL replaces it once the release is public |
+| Source link | text only until `Maxime35510/Lectra` is public |
+| Publication | waits for the owner: making the website repository public enables Pages on GitHub Free (Settings › Pages › Deploy from branch `main`, folder `/`) |
+| Google | Search Console and branding steps in [GOOGLE_SETUP.md](GOOGLE_SETUP.md#website-and-domain-verification-prepared-17-december-2026) |
+
 ## Remaining notes
 
 - The obsolete `v0.1.0` prereleases stay in the private `Lectra-dev` only.

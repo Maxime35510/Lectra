@@ -106,17 +106,19 @@ scope.
    `com.lectra.app`, same release SHA-1); keep the debug client in the
    testing project. An Android package and certificate pair can be
    registered in one project only, so delete it from the old project first.
-2. **Public pages.** Publish a home page and a privacy policy, for example
-   with GitHub Pages once the repository is public, on a domain the owner
-   verifies in Google Search Console and lists under *Branding › Authorized
-   domains*. The privacy policy must say what Lectra does with Drive data
-   (it creates and updates only the files and folders it makes or the student
-   picks, on the student's own Drive; no Lectra server) and include Google's
-   *Limited Use* statement from the Google API Services User Data Policy.
+2. **Public pages.** The website is ready in its own repository,
+   `Maxime35510/Maxime35510.github.io` (private until the owner approves;
+   see *Website and domain verification* below): home page
+   `https://maxime35510.github.io/lectra/`, privacy policy
+   `.../lectra/privacy.html` (with the *Limited Use* statement and the AI/ML
+   affirmation), terms `.../lectra/terms.html`. The home page describes the
+   app and links the privacy policy, as Google requires.
 3. **Branding.** App name *Lectra*, a **dedicated support e-mail** (it is
-   shown to every user, so not a personal address), developer contact, home
-   page and privacy policy links. A logo is optional; adding one requires
-   Google's brand verification.
+   shown to every user, so not a personal address), developer contact, the
+   three links above, and the authorized domain `maxime35510.github.io`.
+   Showing the name and logo on the consent screen of a published app
+   requires Google's brand verification (automatic within minutes, or a
+   manual review of about 2 to 3 business days).
 4. **Data access.** Keep only `.../auth/drive.file`. Being non-sensitive, it
    needs no sensitive-scope or restricted-scope review and no security
    assessment.
@@ -136,6 +138,60 @@ approval.
 Google references: [Choose Google Drive API scopes](https://developers.google.com/workspace/drive/api/guides/api-specific-auth),
 [authentication policy compliance](https://developers.google.com/identity/verification/authentication-policy-compliance),
 [brand verification](https://developers.google.com/identity/verification/authentication-verification).
+
+## Website and domain verification (prepared 17 December 2026)
+
+**Why a user-site repository.** On GitHub Free, Pages only serves public
+repositories. Search Console's HTML-file method needs the file at the root of
+the property, and Google wants the home page and privacy policy on a domain
+the owner verifies. A project site (`/Lectra/` from the app repository)
+cannot put a file at `https://maxime35510.github.io/`; the account's single
+user site, `Maxime35510.github.io`, can, and serves its `lectra/` folder at
+the lowercase `/lectra/` path. GitHub always serves the host in lowercase.
+The app repository therefore does not need Pages, and it stays private until
+its own approval.
+
+**Domain.** `github.io` is on the Public Suffix List, so the top private
+domain Google asks to verify is `maxime35510.github.io` itself. A Search
+Console *Domain* property needs DNS access, which nobody has under
+`github.io`: use a **URL-prefix** property. (Inference from Google's
+"top private domain" rule; Google's console confirms it when the domain is
+accepted under *Authorized domains*.)
+
+**Steps (owner, after the website repository is public):**
+
+1. Sign in to Google Search Console with an account that is an **Owner or
+   Editor** of the Google Cloud project, add a **URL prefix** property
+   `https://maxime35510.github.io/`.
+2. Choose **HTML file**, download the `google<token>.html` file it generates
+   (do not rename or edit it), put it at the root of the website repository
+   (next to `index.html`, not in `lectra/`), commit and push, wait for Pages
+   to deploy, then click **Verify**. Alternative: the **HTML tag** method,
+   pasting the `<meta name="google-site-verification" ...>` tag into the
+   `<head>` of the root `index.html`.
+3. Keep the file (or tag) in place: Search Console re-checks it, and removing
+   it loses the verification.
+4. In Google Auth Platform › **Branding**: home page, privacy policy and terms
+   links above; **Authorized domains** › `maxime35510.github.io`.
+
+The verification token is not a secret (it only proves control of the site),
+but it is tied to the Google account that requested it.
+
+**Android OAuth client to confirm in the console (read only, nothing to
+change):** type *Android*; package `com.lectra.app`; SHA-1
+`44:E3:B0:6D:70:9A:7E:C5:8A:A4:91:B7:9F:17:BD:6C:AF:4A:81:1E` (release
+certificate, SHA-256 `1051bd63...b586a6`, rechecked on the signed v1.0.0
+candidate with `apksigner`); Data access lists only
+`https://www.googleapis.com/auth/drive.file`; Google Drive API and Google
+Picker API enabled. The debug client (`com.lectra.app.debug`, the PC's debug
+SHA-1) stays in the testing setup.
+
+**Gap to decide (app change, feature freeze):** Google asks for the privacy
+policy to be shown prominently in the app. *Settings › Privacy* has a short
+in-app notice but no link to the hosted policy, and its wording does not
+mention the Whisper model download from Hugging Face or WebView's Safe
+Browsing. Adding a "Privacy policy" link there is a small change for the
+owner to approve before production.
 
 ## Toward a public release (later, not needed for testing)
 
