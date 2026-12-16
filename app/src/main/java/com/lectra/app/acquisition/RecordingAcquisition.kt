@@ -139,7 +139,11 @@ object RecordingAcquisition {
                     is DiscoveryResult.Refused -> throw AcquisitionException(AcquisitionException.Reason.NOT_ALLOWED, result.message)
                     DiscoveryResult.NoAnswer -> throw AcquisitionException(
                         AcquisitionException.Reason.PROVIDER,
-                        "Collaborate did not show its download option. Check your connection, then retry.",
+                        if (jobRoute == DownloadRoute.INSTITUTION_AUTHORIZED_PLAYBACK) {
+                            "Collaborate's player did not open this recording in time. Check your connection, then retry."
+                        } else {
+                            "Collaborate did not show its download option. Check your connection, then retry."
+                        },
                     )
                 }
             },

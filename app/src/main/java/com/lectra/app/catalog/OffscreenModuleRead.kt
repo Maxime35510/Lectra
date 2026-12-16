@@ -134,11 +134,13 @@ object OffscreenModuleRead {
                 ModulePageRead.Next.READ_LIST -> {
                     web.evaluateJavascript(RecordingsList.SCRIPT) { raw ->
                         if (done) return@evaluateJavascript
-                        val recordings = runCatching { RecordingsList.parse(raw, read.courseId, courseName) }.getOrNull()
+                        val page = runCatching { RecordingsList.read(raw, read.courseId, courseName) }.getOrNull()
                         when {
-                            recordings == null -> finish(Result.NoAnswer)
-                            read.onListRead(recordings.size) -> {
-                                this.recordings = recordings
+                            page == null -> finish(Result.NoAnswer)
+                            // More pages to read: RecordingsList.SCRIPT has moved to the next one.
+                            !page.complete -> handler.postDelayed(::poll, ModulePageRead.POLL_MS)
+                            read.onListRead(page.recordings.size) -> {
+                                this.recordings = page.recordings
                                 loadIdentityPage(web)
                             }
                             else -> handler.postDelayed(::poll, ModulePageRead.POLL_MS)

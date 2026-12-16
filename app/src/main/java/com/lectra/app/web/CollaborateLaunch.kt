@@ -68,19 +68,46 @@ object CollaborateLaunch {
     }.getOrDefault(false)
 
     /**
+     * Collaborate lists ten recordings per page, so a recording can be on
+     * another page than the one shown. Run (repeatedly) while [id]'s row is not
+     * on the page: it goes back to the first page with Collaborate's own
+     * *Move to Previous Page*, then forward with *Move to Next Page*, one click
+     * per run, leaving 1.5 s after each click. Returns 'wait' (no rows yet, or
+     * a page is loading), 'paging' (a page button was pressed) or 'absent'
+     * (every page was shown without the row). Reads no link or token.
+     */
+    internal fun seekScript(id: String): String {
+        require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
+        return """
+            (() => { const rows = document.querySelectorAll('tr.recording-row-all-recordings').length;
+              let s = window.__lectraSeek;
+              if (!s || s.id !== '$id') s = window.__lectraSeek = { id: '$id', back: true, clicks: 0, at: 0 };
+              if (!rows || Date.now() - s.at < 1500) return 'wait';
+              if (s.clicks >= 40) return 'absent';
+              const prev = document.querySelector('${com.lectra.app.catalog.RecordingsList.PREVIOUS_PAGE_BUTTON}');
+              const next = document.querySelector('${com.lectra.app.catalog.RecordingsList.NEXT_PAGE_BUTTON}');
+              if (s.back && prev && !prev.disabled) { prev.click(); s.clicks++; s.at = Date.now(); return 'paging'; }
+              s.back = false;
+              if (next && !next.disabled) { next.click(); s.clicks++; s.at = Date.now(); return 'paging'; }
+              return 'absent'; })()
+        """.trimIndent()
+    }
+
+    /**
      * Collaborate's own "Watch now" for one recording. Opens the recording's menu
      * (again after 3 s if it closed), then reports whether Watch now is ready:
      * Collaborate fetches the playback link when the menu opens (measured 100 to
      * 400 ms, class `loading-button--not-allowed` meanwhile); clicking earlier
      * opens an empty window. With [click], clicks it once ready. Only the presence
      * of the link is checked, never its value. Returns 'missing', 'opening',
-     * 'loading', 'ready' or 'clicked'.
+     * 'loading', 'ready' or 'clicked', and 'wait' or 'paging' while the
+     * recording's row is looked for on another page ([seekScript]).
      */
     fun watchNowScript(id: String, click: Boolean): String {
         require(id.matches(Regex("[a-f0-9]{32}", RegexOption.IGNORE_CASE)))
         return """
             (() => { const toggle = document.querySelector('#recording-$id-launch-dropdown-toggle');
-              if (!toggle) return 'missing';
+              if (!toggle) { const seek = ${seekScript(id)}; return seek === 'absent' ? 'missing' : seek; }
               const row = toggle.closest('tr') || document;
               const holder = row.querySelector('.launch-button') || document.querySelector('.launch-button');
               const button = holder && holder.querySelector('button');

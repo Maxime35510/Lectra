@@ -26,4 +26,22 @@ class RecordingsListTest {
         assertTrue(RecordingsList.parse(raw(), "_101_1", "").isEmpty())
         assertTrue(RecordingsList.SCRIPT.contains("recording-row-all-recordings"))
     }
+
+    @Test
+    fun readsEveryPageBeforeTheListIsComplete() {
+        val first = "0123456789abcdef0123456789abcdef"
+        val older = "fedcba9876543210fedcba9876543210"
+        fun page(complete: Boolean, vararg ids: String) = JSONObject.quote(
+            JSONObject().put("complete", complete).put("rows", JSONArray(ids.map { JSONObject().put("id", it).put("title", "Example / $it") })).toString(),
+        )
+        val moving = RecordingsList.read(page(false), "_101_1", "Example")
+        assertEquals(false, moving.complete)
+        assertTrue(moving.recordings.isEmpty())
+        val done = RecordingsList.read(page(true, first, older), "_101_1", "Example")
+        assertTrue(done.complete)
+        assertEquals(listOf(first, older), done.recordings.map { it.id })
+        // The script presses Collaborate's own Next page button, a bounded number of times.
+        assertTrue(RecordingsList.SCRIPT.contains(RecordingsList.NEXT_PAGE_BUTTON))
+        assertTrue(RecordingsList.SCRIPT.contains("st.clicks < 20"))
+    }
 }

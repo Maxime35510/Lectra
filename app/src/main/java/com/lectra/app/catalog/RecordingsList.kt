@@ -18,9 +18,17 @@ object RecordingsList {
      * downloads" setting) and whether uploaded, embedded or automatic subtitles
      * exist. No link, token or other field is read. A flag that is missing stays
      * null, so Lectra shows the download as unknown rather than guessing.
+     *
+     * Collaborate shows ten recordings per page (newest first). The script is
+     * run on every poll: it keeps the rows of each page it has read in the
+     * page itself, presses Collaborate's own *Move to Next Page* while it is
+     * enabled, and reports `complete` only once the last page was read. Rows
+     * of a page that has not been replaced yet after a click are not read
+     * twice; a page that does not change within 8 s is accepted as it is.
      */
     val SCRIPT = """
-        (() => JSON.stringify([...document.querySelectorAll('tr.recording-row-all-recordings')].map(row => {
+        (() => {
+        const rows = [...document.querySelectorAll('tr.recording-row-all-recordings')].map(row => {
           const button = row.querySelector('button[id^="recording-"][id${'$'}="-launch-dropdown-toggle"]');
           const id = (button?.id || '').replace(/^recording-/, '').replace(/-launch-dropdown-toggle${'$'}/, '');
           const text = (row.innerText || '').replace(/\s+/g, ' ').trim();
@@ -36,12 +44,35 @@ object RecordingsList {
             }
           } catch (e) { }
           return { id, title: (button?.innerText || '').trim(), date, duration, noCaptionsText: /No captions/i.test(text), canDownload, subtitles };
-        }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id))))()
+        }).filter(x => /^[a-f0-9]{32}${'$'}/i.test(x.id));
+        const st = window.__lectraRead || (window.__lectraRead = { seen: {}, order: [], sig: null, at: 0, clicks: 0 });
+        const sig = rows.length ? rows[0].id + ':' + rows.length : '';
+        if (st.sig !== null && (sig === st.sig || !rows.length) && Date.now() - st.at < $PAGE_SETTLE_MS) return JSON.stringify({ complete: false, rows: [] });
+        rows.forEach(r => { if (!st.seen[r.id]) { st.seen[r.id] = r; st.order.push(r.id); } });
+        const next = document.querySelector('$NEXT_PAGE_BUTTON');
+        if (rows.length && next && !next.disabled && st.clicks < $MAX_PAGES) {
+          st.sig = sig; st.at = Date.now(); st.clicks++; next.click();
+          return JSON.stringify({ complete: false, rows: [] });
+        }
+        return JSON.stringify({ complete: true, rows: st.order.map(id => st.seen[id]) }); })()
     """.trimIndent()
 
-    /** Parses the script's result (a JSON string holding an array). Throws on a malformed result. */
-    fun parse(raw: String, courseId: String, courseName: String): List<BlackboardRecording> {
-        val array = JSONArray(JSONTokener(raw).nextValue() as String)
+    /** One run of [SCRIPT]: [complete] once every page was read, else poll again. */
+    class Page(val complete: Boolean, val recordings: List<BlackboardRecording>)
+
+    /** Parses the script's result (a JSON string). Throws on a malformed result. */
+    fun read(raw: String, courseId: String, courseName: String): Page {
+        val value = JSONTokener(JSONTokener(raw).nextValue() as String).nextValue()
+        // An array is the whole list (earlier single-page form, kept for its tests).
+        if (value is JSONArray) return Page(true, recordings(value, courseId, courseName))
+        val page = value as JSONObject
+        return Page(page.getBoolean("complete"), recordings(page.getJSONArray("rows"), courseId, courseName))
+    }
+
+    /** The recordings of a complete result. Throws on a malformed result. */
+    fun parse(raw: String, courseId: String, courseName: String): List<BlackboardRecording> = read(raw, courseId, courseName).recordings
+
+    private fun recordings(array: JSONArray, courseId: String, courseName: String): List<BlackboardRecording> {
         return List(array.length()) { index ->
             val item = array.getJSONObject(index)
             BlackboardRecording(
@@ -57,6 +88,12 @@ object RecordingsList {
             )
         }
     }
+
+    /** Collaborate's own pager buttons (Angular `ng-click`, not translated). */
+    const val NEXT_PAGE_BUTTON = """.recording-pagination button[ng-click="pagination.nextPage()"]"""
+    const val PREVIOUS_PAGE_BUTTON = """.recording-pagination button[ng-click="pagination.prevPage()"]"""
+    private const val PAGE_SETTLE_MS = 8_000
+    private const val MAX_PAGES = 20
 
     private fun JSONObject.optFlag(name: String): Boolean? = if (opt(name) is Boolean) getBoolean(name) else null
 }

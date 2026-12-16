@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -480,22 +481,31 @@ private fun ConfirmRow(text: String, checked: Boolean, onToggle: () -> Unit) {
 
 @Composable
 private fun OutputRow(label: String, checked: Boolean, availability: OutputAvailability?, onToggle: () -> Unit) {
+    // An output the file cannot give is skipped when the job starts (MediaViewModel), so it
+    // is shown unticked and disabled; the saved choice for other files is not changed.
     val unavailable = availability as? OutputAvailability.Unavailable
+    val enabled = unavailable == null
     Column(
         Modifier.fillMaxWidth()
-            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .toggleable(value = checked && enabled, enabled = enabled, role = Role.Checkbox, onValueChange = { onToggle() })
             .heightIn(min = 56.dp)
             .padding(horizontal = 4.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(12.dp))
-            Text(label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (checked && unavailable != null) {
+            Checkbox(checked = checked && enabled, onCheckedChange = null, enabled = enabled, modifier = Modifier.padding(12.dp))
             Text(
-                "Not possible for this file: ${unavailable.reason}",
+                label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = if (enabled) Color.Unspecified else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (unavailable != null) {
+            Text(
+                "Not available for this file: ${unavailable.reason}",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 52.dp, end = 12.dp, bottom = 8.dp),
             )
         }

@@ -76,12 +76,17 @@ object CollaboratePlayerSource {
     /** Stops the player's own buffering once the address is known. */
     internal const val STOP_SCRIPT = """(() => { document.querySelectorAll('video,audio').forEach(m => { m.pause(); m.muted = true; m.removeAttribute('src'); m.load(); }); })()"""
 
-    /** Checks the recording's own row before Watch now: 'ok', 'missing' or 'restricted'. Reads no link or token. */
+    /**
+     * Checks the recording's own row before Watch now: 'ok', 'missing',
+     * 'restricted', or while the row is on another page of Collaborate's list,
+     * 'wait' or 'paging' ([CollaborateLaunch.seekScript]), then 'absent' once
+     * every page was shown without it. Reads no link or token.
+     */
     internal fun rowScript(id: String): String {
         require(id.matches(Regex("[a-f0-9]{32}")))
         return """
             (() => { const t = document.querySelector('#recording-$id-launch-dropdown-toggle');
-              if (!t) return 'missing';
+              if (!t) return ${CollaborateLaunch.seekScript(id)};
               const row = t.closest('tr');
               let rec;
               try { const sc = window.angular && angular.element(row).scope(); rec = sc && (sc.recording || sc.row); } catch (e) { }
@@ -192,6 +197,7 @@ private class PlayerSession(
                 when (raw?.trim('"')) {
                     "ok" -> rowChecked = true
                     "restricted" -> finish(DiscoveryResult.Refused("Collaborate marks this recording as restricted, so Lectra will not download it."))
+                    "absent" -> finish(DiscoveryResult.Refused("Collaborate no longer lists this recording in its module. Refresh Courses, then choose the recording again."))
                 }
             }
             return

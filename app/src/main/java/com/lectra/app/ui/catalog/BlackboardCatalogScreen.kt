@@ -766,9 +766,14 @@ private fun RecordingRow(
             }
         }
         AnimatedVisibility(visible = showDetails) {
-            Row(Modifier.padding(start = 48.dp, top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpen) { Text("Open in player") }
-                OutlinedButton(onClick = onUse) { Text("Use on Home") }
+            // The two actions wrap as a whole (never inside a label) on narrow screens or large text.
+            androidx.compose.foundation.layout.FlowRow(
+                Modifier.padding(start = 48.dp, top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Button(onClick = onOpen) { Text("Open in player", maxLines = 1) }
+                OutlinedButton(onClick = onUse) { Text("Use on Home", maxLines = 1) }
             }
         }
     }
@@ -849,10 +854,12 @@ private fun readRecordings(
     val courseName = model.state.value.course(courseId)?.name.orEmpty()
     view.evaluateJavascript(com.lectra.app.catalog.RecordingsList.SCRIPT) { raw ->
         if (work.module !== read) return@evaluateJavascript
-        runCatching { com.lectra.app.catalog.RecordingsList.parse(raw, courseId, courseName) }.onSuccess { recordings ->
+        runCatching { com.lectra.app.catalog.RecordingsList.read(raw, courseId, courseName) }.onSuccess { page ->
+            val recordings = page.recordings
             // Collaborate renders its table after its own fetch: an empty list is
             // accepted only after several reads (ModulePageRead.MAX_EMPTY_READS).
-            if (read.onListRead(recordings.size)) {
+            // A list with more pages is still being read (RecordingsList.SCRIPT).
+            if (page.complete && read.onListRead(recordings.size)) {
                 work.module = null
                 model.recordingsLoaded(policy.institution.id, courseId, recordings)
                 work.afterModule()
