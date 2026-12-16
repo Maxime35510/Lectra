@@ -107,7 +107,7 @@ scope.
    testing project. An Android package and certificate pair can be
    registered in one project only, so delete it from the old project first.
 2. **Public pages.** The website is ready in its own repository,
-   `Maxime35510/Maxime35510.github.io` (private until the owner approves;
+   `Maxime35510/Maxime35510.github.io` (public since 17 December 2026;
    see *Website and domain verification* below): home page
    `https://maxime35510.github.io/lectra/`, privacy policy
    `.../lectra/privacy.html` (with the *Limited Use* statement and the AI/ML
@@ -186,12 +186,12 @@ candidate with `apksigner`); Data access lists only
 Picker API enabled. The debug client (`com.lectra.app.debug`, the PC's debug
 SHA-1) stays in the testing setup.
 
-**Gap to decide (app change, feature freeze):** Google asks for the privacy
-policy to be shown prominently in the app. *Settings › Privacy* has a short
-in-app notice but no link to the hosted policy, and its wording does not
-mention the Whisper model download from Hugging Face or WebView's Safe
-Browsing. Adding a "Privacy policy" link there is a small change for the
-owner to approve before production.
+**In-app link (release compliance correction, owner's approval, 17 December
+2026):** Google asks for the privacy policy to be shown prominently in the
+app. *Settings › About* now has a *Privacy policy* row that opens
+`https://maxime35510.github.io/lectra/privacy.html` in the browser, and the
+short *Privacy* notice above it names the Hugging Face model download and
+Google Safe Browsing.
 
 ## Toward a public release (later, not needed for testing)
 

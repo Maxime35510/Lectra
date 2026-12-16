@@ -45,5 +45,5 @@
 
     <!-- Settings screen -->
     <string name="settings_version">Version %1$s (build %2$d)</string>
-    <string name="settings_privacy_value">Lectra only connects to your institution\'s Blackboard, Collaborate and sign-in pages and, if you connect it, Google Drive. It never reads or exports passwords, cookies or access tokens.</string>
+    <string name="settings_privacy_value">Lectra connects to your institution\'s Blackboard, Collaborate and sign-in pages, to Hugging Face when you download a speech model and, if you connect it, to Google Drive. Pages are checked by Google Safe Browsing. Lectra never reads or exports passwords, cookies or access tokens.</string>
 </resources>
